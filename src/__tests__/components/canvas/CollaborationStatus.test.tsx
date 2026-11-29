@@ -10,12 +10,15 @@ describe('CollaborationStatus', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['connecting', 'disconnected'] as const)('says the connection is lost, and that changes are kept, when it is %s', (status) => {
+  it.each(['connecting', 'disconnected'] as const)('says the connection is lost, and how long changes are kept, when it is %s', (status) => {
     render(<CollaborationStatus {...live} status={status} synced={false} />);
 
     const message = screen.getByRole('status');
     expect(message).toHaveTextContent('Connection lost');
-    expect(message).toHaveTextContent('changes are kept');
+    expect(message).toHaveTextContent('stay in this tab and are sent when it is back');
+    // The server keeps the project open only for a while after everyone left, and not across a restart.
+    expect(message).toHaveTextContent('up to a day after everyone left it');
+    expect(message).toHaveTextContent('not across a restart');
   });
 
   it('shows why the last changes could not be saved', () => {

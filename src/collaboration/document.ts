@@ -57,7 +57,8 @@ export const EPOCH = 'epoch';
 export const EPOCH_PARAM = 'epoch';
 /**
  * WebSocket close code with which the server closes the connection of a client whose document
- * belongs to an earlier room of the project. The client must start again with a new, empty document.
+ * belongs to an earlier room of the project that is no longer kept. The client must start again with
+ * a new, empty document. Changes made in that document and not sent yet are lost.
  */
 export const OUTDATED_DOCUMENT_CLOSE_CODE = 4409;
 /**
