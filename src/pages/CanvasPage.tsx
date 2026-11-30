@@ -96,6 +96,7 @@ import { canvasCollaborationProps, shownLoadState } from '../collaboration/canva
 import {
   CollaborationStatus,
   collaborationStatusProps,
+  OFFLINE_CHANGES_LOST_MESSAGE,
   PROJECT_REMOVED_MESSAGE,
 } from '../components/canvas/CollaborationStatus';
 import { useToast } from '../components/ui/ToastProvider';
@@ -1273,6 +1274,18 @@ export const CanvasPage: React.FC = () => {
     if (instanceId) performCloseTab(instanceId);
     else navigate('/');
   }, [removedProject, showError, performCloseTab, navigate]);
+
+  // The connection came back, but the server no longer had the project open (`4409`): the canvas now
+  // shows the project as it was last saved, and the changes made while the connection was lost are
+  // gone. The connection only says so if there were any. Each new document is reported once; the
+  // toast stays until the user closes it.
+  const projectWithLostChanges = collaboration.connection?.lostChanges ? collaboration.connection.project : null;
+  const reportedLostChangesRef = useRef<ProjectDocument | null>(null);
+  useEffect(() => {
+    if (projectWithLostChanges === null || reportedLostChangesRef.current === projectWithLostChanges) return;
+    reportedLostChangesRef.current = projectWithLostChanges;
+    showError(OFFLINE_CHANGES_LOST_MESSAGE);
+  }, [projectWithLostChanges, showError]);
 
   // Switch tabs: capture leaving tab, restore or load active tab
   useEffect(() => {

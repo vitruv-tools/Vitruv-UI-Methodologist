@@ -20,6 +20,23 @@ type Tone = 'warning' | 'error';
 export const PROJECT_REMOVED_MESSAGE =
   'This project was moved to the trash or deleted. Changes that were not saved yet are lost.';
 
+/**
+ * What the user is told when the connection came back, but the server no longer had the project
+ * open, so the changes made meanwhile could not be applied (close code `4409`).
+ */
+export const OFFLINE_CHANGES_LOST_MESSAGE =
+  'The changes you made while the connection was lost could not be applied: the server no longer had '
+  + 'the project open, so it was opened again as it was last saved. Please make those changes again.';
+
+/**
+ * What the user is told while the connection is lost. The changes stay in this tab only, and the
+ * server keeps the project open for a while after everyone left it, but not across a restart.
+ */
+export const CONNECTION_LOST_MESSAGE =
+  'Connection lost. Changes you make now stay in this tab and are sent when it is back, if the server '
+  + 'still has the project open then. It keeps a project open for up to a day after everyone left it, '
+  + 'but not across a restart.';
+
 const TONES: Record<Tone, { background: string; color: string; border: string }> = {
   warning: { background: '#fff8e1', color: '#7a5200', border: '#f0c24b' },
   error: { background: '#fdecea', color: '#8a1f17', border: '#e57373' },
@@ -57,7 +74,7 @@ export const CollaborationStatus: React.FC<CollaborationStatusProps> = ({
     );
   }
   if (status !== 'connected' || !synced) {
-    return banner('warning', 'status', 'Connection lost. Your changes are kept and sent when it is back.');
+    return banner('warning', 'status', CONNECTION_LOST_MESSAGE);
   }
   if (writebackError !== null) {
     return banner('warning', 'status', writebackError);

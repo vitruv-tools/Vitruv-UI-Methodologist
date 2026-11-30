@@ -244,6 +244,80 @@ describe('a document of an earlier room (close code 4409)', () => {
     expect(new Set(generations)).toContain(1);
   });
 
+  describe('changes made while the connection was lost', () => {
+    const modelName = (doc: Y.Doc, id: number) => (doc.getMap('models').get(String(id)) as Y.Map<unknown>).get('name');
+    const newRoom = (epoch: string) => buildDocument({ models: [{ id: 1, name: 'Car' }], epoch });
+    /** Goes online with the room created again meanwhile, and waits for the next document. */
+    async function comeBackToNewRoom(connection: ProjectConnection, epoch: string) {
+      const generation = connection.getSnapshot().generation;
+      server.recreateRoom(ROOM, newRoom(epoch));
+      goOnline();
+      await vi.waitFor(() => expect(connection.getSnapshot().generation).toBe(generation + 1));
+      return connection.getSnapshot();
+    }
+
+    it('says that they were lost, since the new document does not have them', async () => {
+      const connection = await syncedConnection();
+      expect(connection.getSnapshot().lostChanges).toBe(false);
+      await goOffline(connection);
+
+      connection.getSnapshot().project.renameModel(1, 'Edited offline');
+      const after = await comeBackToNewRoom(connection, 'epoch-2');
+
+      expect(after.lostChanges).toBe(true);
+      await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+      expect(connection.getSnapshot().lostChanges).toBe(true);
+      expect(modelName(server.room(ROOM), 1)).toBe('Car');
+    });
+
+    it('says nothing if nothing was changed while the connection was lost', async () => {
+      const connection = await syncedConnection();
+      await goOffline(connection);
+
+      const after = await comeBackToNewRoom(connection, 'epoch-2');
+
+      expect(after.lostChanges).toBe(false);
+    });
+
+    it('says nothing about changes the server got before the connection was lost', async () => {
+      const connection = await syncedConnection();
+      connection.getSnapshot().project.renameModel(1, 'Edited online');
+      await vi.waitFor(() => expect(modelName(server.room(ROOM), 1)).toBe('Edited online'));
+      await goOffline(connection);
+
+      const after = await comeBackToNewRoom(connection, 'epoch-2');
+
+      expect(after.lostChanges).toBe(false);
+    });
+
+    it('says nothing about offline changes that were sent when the connection came back before', async () => {
+      const connection = await syncedConnection();
+      await goOffline(connection);
+      connection.getSnapshot().project.renameModel(1, 'Edited offline');
+      goOnline();
+      await vi.waitFor(() => expect(modelName(server.room(ROOM), 1)).toBe('Edited offline'));
+      await goOffline(connection);
+
+      const after = await comeBackToNewRoom(connection, 'epoch-2');
+
+      expect(after.lostChanges).toBe(false);
+    });
+
+    it('tells it for the document that replaced the one with the changes, not for the next one', async () => {
+      const connection = await syncedConnection();
+      await goOffline(connection);
+      connection.getSnapshot().project.renameModel(1, 'Edited offline');
+      expect((await comeBackToNewRoom(connection, 'epoch-2')).lostChanges).toBe(true);
+      await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+      await goOffline(connection);
+
+      const after = await comeBackToNewRoom(connection, 'epoch-3');
+
+      expect(after.generation).toBe(2);
+      expect(after.lostChanges).toBe(false);
+    });
+  });
+
   it('gives up if the server keeps closing it, instead of connecting in a loop', async () => {
     const connection = await syncedConnection();
     server.forceOutdated = true;

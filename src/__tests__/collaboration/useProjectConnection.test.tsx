@@ -14,6 +14,7 @@ function fakeConnection() {
     writebackError: null,
     project: new ProjectDocument(new Y.Doc()),
     generation: 0,
+    lostChanges: false,
     failure: null,
     awareness: new Awareness(new Y.Doc()),
   };

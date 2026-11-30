@@ -117,6 +117,7 @@ const connection = (changes: Partial<NonNullable<CollaborationState['connection'
   writebackError: null,
   project: {} as any,
   generation: 0,
+  lostChanges: false,
   failure: null,
   ...changes,
 });
@@ -352,5 +353,55 @@ describe('when the project is moved to the trash or deleted', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/canvas/10', { replace: true });
     expect(mockNavigate).not.toHaveBeenCalledWith('/');
     expect(toast.showError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('when the connection comes back, but the server no longer has the project open', () => {
+  /** The connection started again with a new document, as it does after `4409`. */
+  const replaced = (generation: number, lostChanges: boolean) => ({ project: { generation } as any, generation, lostChanges });
+
+  beforeEach(() => {
+    collaboration.current = live();
+  });
+
+  it('says that the changes made while the connection was lost could not be applied, once, and stays on the project', async () => {
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    const next = replaced(1, true);
+
+    collaboration.current = live({ ...next, status: 'connecting', synced: false });
+    rerender(<CanvasPage />);
+    collaboration.current = live(next);
+    rerender(<CanvasPage />);
+
+    await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+    expect(toast.showError).toHaveBeenCalledWith(expect.stringContaining('while the connection was lost could not be applied'));
+    expect(toast.showError).toHaveBeenCalledWith(expect.stringContaining('opened again as it was last saved'));
+    expect(screen.getByRole('tab', { name: /Project A/ })).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/');
+  });
+
+  it('says nothing if no changes were lost', async () => {
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    collaboration.current = live(replaced(1, false));
+    rerender(<CanvasPage />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(toast.showError).not.toHaveBeenCalled();
+  });
+
+  it('says it again when changes are lost again, with the next document', async () => {
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    collaboration.current = live(replaced(1, true));
+    rerender(<CanvasPage />);
+    await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(1));
+    collaboration.current = live(replaced(2, true));
+    rerender(<CanvasPage />);
+
+    await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(2));
   });
 });

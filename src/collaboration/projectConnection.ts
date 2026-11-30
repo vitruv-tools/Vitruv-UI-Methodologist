@@ -68,6 +68,13 @@ export interface ConnectionSnapshot {
    */
   project: ProjectDocument;
   generation: number;
+  /**
+   * Whether changes of the user were thrown away when the connection started again with this
+   * document: they were made in the previous one while the connection was lost, and the server never
+   * got them. It no longer had the room they belonged to, so they could not be applied. `false` for
+   * the first document, and when nothing was lost.
+   */
+  lostChanges: boolean;
   failure: ConnectionFailure | null;
   /**
    * Live state of the users who are connected, such as their cursors. Nothing in it is saved. It
@@ -88,8 +95,10 @@ export interface ProjectConnection {
  * The provider of one project's document. It builds the URL anew every time it connects:
  *
  * - with the current token, since a connection that is made again later may need a renewed one, and
- * - with the epoch of the document, if it has one. The server closes the connection with `4409` if
- *   the room was created again since, instead of taking the outdated document into it.
+ * - with the epoch of the document, if it has one. The server takes the changes made offline from
+ *   the document if it still has its room, or still keeps the document of that room after everyone
+ *   left. Otherwise it closes the connection with `4409`, instead of taking the outdated document
+ *   into a room that was created again since.
  */
 class ProjectProvider extends WebsocketProvider {
   constructor(
@@ -129,6 +138,12 @@ class ProjectProvider extends WebsocketProvider {
 interface Session {
   project: ProjectDocument;
   provider: ProjectProvider;
+  /**
+   * Whether the document has changes of the user that the server may not have: they were made while
+   * the connection was not synced, and it has not synced since. Syncing sends the server all it is
+   * missing; after that, a change is sent as it is made.
+   */
+  hasUnsentChanges: () => boolean;
   stop: () => void;
 }
 
@@ -180,12 +195,35 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     const onStatus = () => update({ writebackError: readWritebackError() });
     status.observe(onStatus);
 
-    const current: Session = { project, provider, stop: () => {} };
+    // The provider applies what comes from the server; every other change is the user's. It is sent
+    // right away only over a connection that is open and synced (as the provider sends it). A change
+    // sent just before the connection broke can't be told from one the server got, so it doesn't
+    // count as unsent.
+    let unsent = false;
+    const isSending = () => {
+      const { ws } = provider;
+      return provider.wsconnected && provider.synced && ws !== null && ws.readyState === ws.OPEN;
+    };
+    const onUpdate = (_update: Uint8Array, origin: unknown) => {
+      if (origin !== provider && !isSending()) {
+        unsent = true;
+      }
+    };
+    doc.on('update', onUpdate);
+
+    const current: Session = { project, provider, hasUnsentChanges: () => unsent, stop: () => {} };
     // An answer from a session that was replaced meanwhile is of no interest.
     const isCurrent = () => session === current && !destroyed;
 
     provider.on('status', ({ status: next }) => isCurrent() && update({ status: next }));
-    provider.on('sync', (synced) => isCurrent() && update({ synced }));
+    provider.on('sync', (synced) => {
+      if (synced) {
+        unsent = false;
+      }
+      if (isCurrent()) {
+        update({ synced });
+      }
+    });
     provider.on('connection-close', () => {
       if (isCurrent()) {
         void renewToken();
@@ -206,6 +244,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     });
     current.stop = () => {
       status.unobserve(onStatus);
+      doc.off('update', onUpdate);
       provider.destroy();
     };
     session = current;
@@ -218,7 +257,10 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     return current;
   }
 
-  /** Throws the outdated document away and connects with a new, empty one. */
+  /**
+   * Throws the outdated document away and connects with a new, empty one. Changes of the user that
+   * the server never got are thrown away with it, which the snapshot tells.
+   */
   function startAgain(): void {
     const now = Date.now();
     restarts.splice(0, restarts.length, ...restarts.filter((time) => now - time < RESTART_WINDOW_MS), now);
@@ -228,12 +270,14 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     }
     const previous = session;
     const generation = snapshot.generation + 1;
+    const lostChanges = previous.hasUnsentChanges();
     const next = startSession();
     previous.stop();
     update({
       project: next.project,
       awareness: next.provider.awareness,
       generation,
+      lostChanges,
       status: 'connecting',
       synced: false,
       writebackError: null,
@@ -255,6 +299,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     project: first.project,
     awareness: first.provider.awareness,
     generation: 0,
+    lostChanges: false,
     failure: null,
   };
 
