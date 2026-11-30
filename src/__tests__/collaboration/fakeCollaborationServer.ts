@@ -44,6 +44,11 @@ export interface FakeCollaborationServer {
   disconnectAll(): void;
   /** The tokens that are accepted; every token if `undefined`. */
   acceptedTokens: Set<string> | undefined;
+  /**
+   * Connections the server refuses like the collaboration server does: accepted and closed right
+   * away with the close code, by token (e.g. `4401` for an expired token, `4403` without access).
+   */
+  refusals: Map<string, number>;
   /** Closes every connection with `4409`, also those without epoch. */
   forceOutdated: boolean;
   close(): Promise<void>;
@@ -65,6 +70,7 @@ export async function startFakeCollaborationServer(
   /** Awareness is relayed between the clients of a room, like y-websocket's server does; it isn't saved. */
   const awarenesses = new Map<Y.Doc, awarenessProtocol.Awareness>();
   const connections: Connection[] = [];
+  const refusals = new Map<string, number>();
   const state: { acceptedTokens: Set<string> | undefined; forceOutdated: boolean } = {
     acceptedTokens: undefined,
     forceOutdated: false,
@@ -81,8 +87,13 @@ export async function startFakeCollaborationServer(
     const token = url.searchParams.get('token');
     const epoch = url.searchParams.get(EPOCH_PARAM);
     const authorized = state.acceptedTokens === undefined || (token !== null && state.acceptedTokens.has(token));
-    const accepted = authorized && !removedRooms.has(room);
+    const refusal = token === null ? undefined : refusals.get(token);
+    const accepted = authorized && !removedRooms.has(room) && refusal === undefined;
     connections.push({ room, token, epoch, accepted });
+    if (authorized && refusal !== undefined) {
+      webSockets.handleUpgrade(request, socket, head, (webSocket: ServerSocket) => webSocket.close(refusal, 'Refused'));
+      return;
+    }
     if (!authorized) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
@@ -201,6 +212,7 @@ export async function startFakeCollaborationServer(
         client.terminate();
       }
     },
+    refusals,
     get acceptedTokens() {
       return state.acceptedTokens;
     },

@@ -2,11 +2,13 @@ import { WebsocketProvider } from 'y-websocket';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import {
+  ACCESS_REVOKED_CLOSE_CODE,
   EPOCH,
   EPOCH_PARAM,
   OUTDATED_DOCUMENT_CLOSE_CODE,
   PROJECT_REMOVED_CLOSE_CODE,
   STATUS,
+  UNAUTHORIZED_CLOSE_CODE,
   WRITEBACK_ERROR,
 } from './document';
 import { ProjectDocument } from './projectDocument';
@@ -32,6 +34,16 @@ export type ConnectionFailure =
    * writing it back, so changes that weren't saved yet are lost.
    */
   | 'removed'
+  /**
+   * The user has no access to the project anymore (`4403`): removed from it, or refused when
+   * connecting. Changes that weren't sent yet are lost.
+   */
+  | 'revoked'
+  /**
+   * The server didn't accept the access token, also after it was renewed (`4401`): the user has to
+   * sign in again. Changes that weren't sent yet are lost.
+   */
+  | 'unauthorized'
   /** The server refused the connection in a way that connecting again can't change. */
   | 'rejected';
 
@@ -150,7 +162,9 @@ interface Session {
 /**
  * Connects to the room of a project on the collaboration server and keeps the connection: the
  * client reconnects by itself, and starts again with a new document if the server says the old one
- * belongs to an earlier room. It stops for good if the project was moved to the trash or deleted.
+ * belongs to an earlier room, and once more with a renewed token if the server didn't accept the
+ * token. It stops for good if the project was moved to the trash or deleted, if the user has no
+ * access to it, and if the server doesn't accept the renewed token either.
  */
 export function createProjectConnection(options: ProjectConnectionOptions): ProjectConnection {
   const { serverUrl, projectId, getToken, refreshToken, WebSocketPolyfill, maxBackoffMs = DEFAULT_MAX_BACKOFF_MS } = options;
@@ -215,10 +229,15 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     // An answer from a session that was replaced meanwhile is of no interest.
     const isCurrent = () => session === current && !destroyed;
 
+    // Whether the token was renewed because the server didn't accept it (`4401`), and no connection
+    // synced since. If the server doesn't accept the renewed one either, renewing can't help.
+    let renewedAfterRefusal = false;
+
     provider.on('status', ({ status: next }) => isCurrent() && update({ status: next }));
     provider.on('sync', (synced) => {
       if (synced) {
         unsent = false;
+        renewedAfterRefusal = false;
       }
       if (isCurrent()) {
         update({ synced });
@@ -238,6 +257,19 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       } else if (code === PROJECT_REMOVED_CLOSE_CODE) {
         // The server refuses every new connection until the project is restored from the trash.
         giveUp('removed');
+      } else if (code === ACCESS_REVOKED_CLOSE_CODE) {
+        giveUp('revoked');
+      } else if (code === UNAUTHORIZED_CLOSE_CODE && !renewedAfterRefusal) {
+        // Most likely an expired token. The provider stopped reconnecting; connect again once the
+        // token is renewed.
+        renewedAfterRefusal = true;
+        void renewToken().then(() => {
+          if (isCurrent()) {
+            provider.connect();
+          }
+        });
+      } else if (code === UNAUTHORIZED_CLOSE_CODE) {
+        giveUp('unauthorized');
       } else {
         giveUp('rejected');
       }
