@@ -61,6 +61,12 @@ export interface ProjectConnectionOptions {
    * a connection closes, so the next attempt has a valid token. A failure is ignored.
    */
   refreshToken?: () => Promise<unknown>;
+  /**
+   * Gets a new token although the current one may not have expired yet. Called after the server
+   * didn't accept the token (`4401`): the backend may reject a token the client still takes for
+   * valid, e.g. if the clock is off. Defaults to {@link refreshToken}. A failure is ignored.
+   */
+  replaceToken?: () => Promise<unknown>;
   /** Defaults to the browser's `WebSocket`. */
   WebSocketPolyfill?: typeof WebSocket;
   /** Defaults to {@link DEFAULT_MAX_BACKOFF_MS}. */
@@ -168,19 +174,22 @@ interface Session {
  */
 export function createProjectConnection(options: ProjectConnectionOptions): ProjectConnection {
   const { serverUrl, projectId, getToken, refreshToken, WebSocketPolyfill, maxBackoffMs = DEFAULT_MAX_BACKOFF_MS } = options;
+  const replaceToken = options.replaceToken ?? refreshToken;
   const listeners = new Set<() => void>();
   const restarts: number[] = [];
   let destroyed = false;
   let session: Session;
   let snapshot: ConnectionSnapshot;
 
-  const renewToken = (): Promise<void> =>
+  /** Calls `renew`; connecting is tried anyway if it fails, the server decides about the token. */
+  const ignoringFailure = (renew: (() => Promise<unknown>) | undefined): Promise<void> =>
     Promise.resolve()
-      .then(() => refreshToken?.())
+      .then(() => renew?.())
       .then(
         () => undefined,
-        () => undefined, // connecting is tried anyway; the server decides about the token
+        () => undefined,
       );
+  const renewToken = () => ignoringFailure(refreshToken);
 
   function update(changes: Partial<ConnectionSnapshot>): void {
     const next = { ...snapshot, ...changes };
@@ -260,10 +269,10 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       } else if (code === ACCESS_REVOKED_CLOSE_CODE) {
         giveUp('revoked');
       } else if (code === UNAUTHORIZED_CLOSE_CODE && !renewedAfterRefusal) {
-        // Most likely an expired token. The provider stopped reconnecting; connect again once the
-        // token is renewed.
+        // Most likely an expired token. The provider stopped reconnecting; connect again with a new
+        // one, also if the current one looks valid here.
         renewedAfterRefusal = true;
-        void renewToken().then(() => {
+        void ignoringFailure(replaceToken).then(() => {
           if (isCurrent()) {
             provider.connect();
           }

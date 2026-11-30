@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ConnectionSnapshot, ProjectConnection, ProjectConnectionOptions } from '../../collaboration/projectConnection';
 import { useProjectConnection } from '../../collaboration/useProjectConnection';
+import { AuthService } from '../../services/auth';
 import { ProjectDocument } from '../../collaboration/projectDocument';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -77,6 +78,19 @@ describe('useProjectConnection', () => {
     expect(created[0].options.getToken()).toBe('the-token');
     expect(typeof created[0].options.refreshToken).toBe('function');
     expect(result.current?.status).toBe('connecting');
+  });
+
+  it('gets a new token when the server did not accept the current one, although it looks valid', async () => {
+    const { created, createConnection } = setup();
+    localStorage.setItem('auth.access_token', 'the-token');
+    localStorage.setItem('auth.access_expires_at', String(Date.now() + 60_000));
+    const refresh = vi.spyOn(AuthService, 'refreshToken').mockResolvedValue(null);
+    renderHook(() => useProjectConnection(12, { serverUrl: 'ws://localhost:1234', createConnection }));
+
+    await created[0].options.replaceToken?.();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    refresh.mockRestore();
   });
 
   it('follows the connection', () => {

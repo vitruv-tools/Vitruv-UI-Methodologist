@@ -42,6 +42,7 @@ export function useProjectConnection(
       projectId,
       getToken: () => AuthService.getAccessToken(),
       refreshToken: () => AuthService.ensureValidToken(),
+      replaceToken: () => AuthService.refreshToken(),
     });
     setConnection(opened);
     return () => {

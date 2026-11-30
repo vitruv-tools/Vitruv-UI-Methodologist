@@ -398,6 +398,25 @@ describe('a refused connection', () => {
     expect(connection.getSnapshot().failure).toBeNull();
   });
 
+  it('gets a new token after 4401 although the current one looks valid, e.g. with a clock that is off', async () => {
+    let token = 'looks-valid';
+    server.refusals.set(token, 4401);
+    // Renews only an expired token, like the app's: this one doesn't look expired.
+    const refreshToken = vi.fn().mockResolvedValue(undefined);
+    const replaceToken = vi.fn(async () => {
+      token = 'replaced';
+    });
+    const connection = connect({ getToken: () => token, refreshToken, replaceToken });
+
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+
+    expect(replaceToken).toHaveBeenCalledTimes(1);
+    expect(server.connections.map((c) => [c.token, c.accepted])).toEqual([
+      ['looks-valid', false],
+      ['replaced', true],
+    ]);
+  });
+
   it('asks the user to sign in again if the server does not accept the renewed token either', async () => {
     server.refusals.set('token-1', 4401);
     const refreshToken = vi.fn().mockResolvedValue(undefined);
