@@ -20,6 +20,19 @@ type Tone = 'warning' | 'error';
 export const PROJECT_REMOVED_MESSAGE =
   'This project was moved to the trash or deleted. Changes that were not saved yet are lost.';
 
+/** What the user is told when they have no access to the open project anymore (close code `4403`). */
+export const ACCESS_REVOKED_MESSAGE =
+  'You no longer have access to this project. Changes that were not saved yet are lost.';
+
+/**
+ * What the user is told when the collaboration server doesn't accept their sign-in, also after it
+ * was renewed (close code `4401`). Signing in again reloads the project, without the changes the
+ * server didn't get.
+ */
+export const SIGNED_OUT_MESSAGE =
+  'Your sign-in has expired, so your changes can no longer be saved. Sign in again to go on; changes '
+  + 'made since the connection was lost are not saved.';
+
 /**
  * What the user is told when the connection came back, but the server no longer had the project
  * open, so the changes made meanwhile could not be applied (close code `4409`).
@@ -55,9 +68,16 @@ export const CollaborationStatus: React.FC<CollaborationStatusProps> = ({
   failure,
   unavailable = false,
 }) => {
-  // A removed project can't be joined either; that it was removed is what the user needs to know.
+  // A project that was removed, or that the user may no longer open, can't be joined either; why
+  // is what the user needs to know.
   if (failure === 'removed') {
     return banner('error', 'alert', PROJECT_REMOVED_MESSAGE);
+  }
+  if (failure === 'revoked') {
+    return banner('error', 'alert', ACCESS_REVOKED_MESSAGE);
+  }
+  if (failure === 'unauthorized') {
+    return banner('error', 'alert', SIGNED_OUT_MESSAGE);
   }
   if (unavailable) {
     return banner(

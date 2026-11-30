@@ -367,6 +367,115 @@ describe('a project moved to the trash or deleted (close code 4410)', () => {
   });
 });
 
+describe('a refused connection', () => {
+  /**
+   * A token that renewing replaces once the server refused it, like an expired one: the client
+   * doesn't know it expired before the server says so.
+   */
+  function expiringToken(first: string) {
+    let token = first;
+    return {
+      getToken: () => token,
+      refreshToken: vi.fn(async () => {
+        if (server.connections.some((c) => c.token === token && !c.accepted)) {
+          token = `${token}+renewed`;
+        }
+      }),
+    };
+  }
+  const attempts = () => server.connections.length;
+
+  it('is connected again with a renewed token if the server did not accept the token (4401)', async () => {
+    server.refusals.set('expired', 4401);
+    const connection = connect(expiringToken('expired'));
+
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+
+    expect(server.connections.map((c) => [c.token, c.accepted])).toEqual([
+      ['expired', false],
+      ['expired+renewed', true],
+    ]);
+    expect(connection.getSnapshot().failure).toBeNull();
+  });
+
+  it('gets a new token after 4401 although the current one looks valid, e.g. with a clock that is off', async () => {
+    let token = 'looks-valid';
+    server.refusals.set(token, 4401);
+    // Renews only an expired token, like the app's: this one doesn't look expired.
+    const refreshToken = vi.fn().mockResolvedValue(undefined);
+    const replaceToken = vi.fn(async () => {
+      token = 'replaced';
+    });
+    const connection = connect({ getToken: () => token, refreshToken, replaceToken });
+
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+
+    expect(replaceToken).toHaveBeenCalledTimes(1);
+    expect(server.connections.map((c) => [c.token, c.accepted])).toEqual([
+      ['looks-valid', false],
+      ['replaced', true],
+    ]);
+  });
+
+  it('asks the user to sign in again if the server does not accept the renewed token either', async () => {
+    server.refusals.set('token-1', 4401);
+    const refreshToken = vi.fn().mockResolvedValue(undefined);
+    const connection = connect({ refreshToken });
+
+    await vi.waitFor(() => expect(connection.getSnapshot().failure).toBe('unauthorized'));
+    const tried = attempts();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(tried).toBe(2);
+    expect(attempts()).toBe(tried);
+    expect(connection.getSnapshot()).toMatchObject({ status: 'disconnected', synced: false });
+  });
+
+  it('renews the token again for a later refusal, once a connection synced in between', async () => {
+    server.refusals.set('expired', 4401);
+    const { getToken, refreshToken } = expiringToken('expired');
+    const connection = connect({ getToken, refreshToken });
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+    const lost = nextDisconnect(connection);
+
+    server.refusals.set('expired+renewed', 4401);
+    server.disconnectAll();
+    await lost;
+
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+    expect(getToken()).toBe('expired+renewed+renewed');
+    expect(connection.getSnapshot().failure).toBeNull();
+  });
+
+  it('stops for good if the user has no access to the project (4403)', async () => {
+    const connection = await syncedConnection();
+    const before = connection.getSnapshot();
+    const lost = nextDisconnect(connection);
+    server.refusals.set('token-1', 4403);
+
+    server.disconnectAll();
+    await lost;
+    await vi.waitFor(() => expect(connection.getSnapshot().failure).toBe('revoked'));
+    const tried = attempts();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(attempts()).toBe(tried);
+    expect(connection.getSnapshot()).toMatchObject({ status: 'disconnected', synced: false, generation: before.generation });
+  });
+
+  it('keeps trying while the server is unavailable (4503), and is connected once it is back', async () => {
+    server.refusals.set('token-1', 4503);
+    const connection = connect();
+
+    await vi.waitFor(() => expect(attempts()).toBeGreaterThan(2));
+    expect(connection.getSnapshot().failure).toBeNull();
+    server.refusals.delete('token-1');
+
+    await vi.waitFor(() => expect(isSynced(connection)).toBe(true));
+    expect(connection.getSnapshot().failure).toBeNull();
+  });
+});
+
 describe('what the server reports', () => {
   it('shows the reason of a failed writeback, and clears it', async () => {
     const connection = await syncedConnection();

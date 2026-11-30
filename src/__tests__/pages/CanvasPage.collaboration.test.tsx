@@ -405,3 +405,35 @@ describe('when the connection comes back, but the server no longer has the proje
     await waitFor(() => expect(toast.showError).toHaveBeenCalledTimes(2));
   });
 });
+
+describe('when the server refuses the connection for good', () => {
+  beforeEach(() => {
+    collaboration.current = live();
+  });
+
+  it('says that the user no longer has access, and leaves the project', async () => {
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    collaboration.current = live({ status: 'disconnected', synced: false, failure: 'revoked' });
+    rerender(<CanvasPage />);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
+    expect(toast.showError).toHaveBeenCalledTimes(1);
+    expect(toast.showError).toHaveBeenCalledWith(expect.stringContaining('no longer have access to this project'));
+    expect(screen.queryByRole('tab', { name: /Project A/, hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('asks to sign in again if the server does not accept the sign-in, and stays on the project', async () => {
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    collaboration.current = live({ status: 'disconnected', synced: false, failure: 'unauthorized' });
+    rerender(<CanvasPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in again');
+    expect(screen.getByRole('tab', { name: /Project A/ })).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/');
+    expect(toast.showError).not.toHaveBeenCalled();
+  });
+});

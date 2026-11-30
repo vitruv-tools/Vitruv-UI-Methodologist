@@ -63,10 +63,28 @@ export const EPOCH_PARAM = 'epoch';
 export const OUTDATED_DOCUMENT_CLOSE_CODE = 4409;
 /**
  * WebSocket close code with which the server closes the connections of a project that was moved to
- * the trash or deleted. Changes that weren't written back are lost. Reconnecting is rejected with
- * `403` until the project is restored from the trash, so clients shouldn't reconnect on their own.
+ * the trash or deleted. Changes that weren't written back are lost. A connection to a project the
+ * backend doesn't have is refused with it too, until the project is restored from the trash, so
+ * clients shouldn't reconnect on their own.
  */
 export const PROJECT_REMOVED_CLOSE_CODE = 4410;
+/**
+ * WebSocket close code with which the server closes the connections of a user who is no longer a
+ * member of the project, and refuses a connection of a user without access. Changes not sent yet
+ * are lost. Clients must not reconnect on their own.
+ */
+export const ACCESS_REVOKED_CLOSE_CODE = 4403;
+/**
+ * WebSocket close code with which the server refuses a connection without an access token, or with
+ * one the backend doesn't accept (e.g. an expired one). Clients renew the token and connect again;
+ * if it is still refused, the user has to sign in again.
+ *
+ * The server refuses a connection by accepting it and closing it right away: browsers can read
+ * close codes, but not the status of a rejected handshake. Codes from `4400` to `4499` make the
+ * provider stop reconnecting. After `4500` (unexpected error) and `4503` (the backend failed or the
+ * project could not be loaded), it reconnects with a growing delay.
+ */
+export const UNAUTHORIZED_CLOSE_CODE = 4401;
 
 /** Fields every element has. */
 export interface SoftDeletable {

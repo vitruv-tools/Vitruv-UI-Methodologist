@@ -45,6 +45,25 @@ describe('CollaborationStatus', () => {
     expect(alert).not.toHaveTextContent('collaboration server');
   });
 
+  it.each([false, true])('says the user no longer has access to the project, and that unsaved changes are lost (joined: %s)', (joined) => {
+    render(<CollaborationStatus {...live} status="disconnected" synced={false} failure="revoked" unavailable={!joined} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('no longer have access to this project');
+    expect(alert).toHaveTextContent('not saved yet are lost');
+    expect(alert).not.toHaveTextContent('collaboration server');
+  });
+
+  it.each([false, true])('asks to sign in again if the server does not accept the sign-in, and says that changes are not saved (joined: %s)', (joined) => {
+    render(<CollaborationStatus {...live} status="disconnected" synced={false} failure="unauthorized" unavailable={!joined} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Sign in again');
+    expect(alert).toHaveTextContent('can no longer be saved');
+    expect(alert).not.toHaveTextContent('Reload the page');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('says the project can be looked at but not changed if it could not be joined', () => {
     render(<CollaborationStatus {...live} status="connecting" synced={false} unavailable />);
 

@@ -94,6 +94,7 @@ import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
 import { canvasCollaborationProps, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
+  ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
   collaborationStatusProps,
   OFFLINE_CHANGES_LOST_MESSAGE,
@@ -1259,21 +1260,25 @@ export const CanvasPage: React.FC = () => {
     };
   }, [isViewOnly, activeProjectId, activeInstanceId, loadVsum, navigate, showPopup, collaboration.sync]);
 
-  // The project was moved to the trash or deleted: the collaboration server dropped its room and
-  // refuses to connect again, so its tab is closed. The message is a toast, since the page is left
-  // when it was the last tab.
-  const removedProject = collaboration.connection?.failure === 'removed' ? collaboration.connection.project : null;
-  const leftRemovedProjectRef = useRef<ProjectDocument | null>(null);
+  // The project was moved to the trash or deleted, or the user no longer has access to it: the
+  // collaboration server refuses to connect again, so its tab is closed. The message is a toast,
+  // since the page is left when it was the last tab.
+  const connectionFailure = collaboration.connection?.failure ?? null;
+  const projectToLeave = connectionFailure === 'removed' || connectionFailure === 'revoked'
+    ? collaboration.connection?.project ?? null
+    : null;
+  const leaveMessage = connectionFailure === 'revoked' ? ACCESS_REVOKED_MESSAGE : PROJECT_REMOVED_MESSAGE;
+  const leftProjectRef = useRef<ProjectDocument | null>(null);
   useEffect(() => {
     // Until the next tab has its own connection, the page still gets this one, and this runs again
     // when `navigate` changes with the location: leave the project only once.
-    if (removedProject === null || leftRemovedProjectRef.current === removedProject) return;
-    leftRemovedProjectRef.current = removedProject;
-    showError(PROJECT_REMOVED_MESSAGE);
+    if (projectToLeave === null || leftProjectRef.current === projectToLeave) return;
+    leftProjectRef.current = projectToLeave;
+    showError(leaveMessage);
     const instanceId = activeInstanceIdRef.current;
     if (instanceId) performCloseTab(instanceId);
     else navigate('/');
-  }, [removedProject, showError, performCloseTab, navigate]);
+  }, [projectToLeave, leaveMessage, showError, performCloseTab, navigate]);
 
   // The connection came back, but the server no longer had the project open (`4409`): the canvas now
   // shows the project as it was last saved, and the changes made while the connection was lost are
