@@ -173,6 +173,10 @@ describe('over the collaboration server', () => {
     const aliceAwareness = alice.getSnapshot().awareness;
     const bobAwareness = bob.getSnapshot().awareness;
     const alicePresence = new CursorPresence(aliceAwareness, { name: 'Alice Anders' });
+    // Bob picks a color that nobody has once he knows Alice's; picked earlier, both may get the same.
+    await vi.waitFor(() =>
+      expect([...bobAwareness.getStates().values()].some((state) => state.user?.name === 'Alice Anders')).toBe(true),
+    );
     const bobPresence = new CursorPresence(bobAwareness, { name: 'Bob' });
 
     alicePresence.move({ x: 120, y: -45 });
