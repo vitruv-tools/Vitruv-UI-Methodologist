@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { CanvasSync, SEED_CONFIRM_MS, type CanvasPort } from '../../collaboration/canvasSync';
 import { LAYOUT, LAYOUT_VSUM_CIRCLE, type VsumCircle } from '../../collaboration/document';
 import { ProjectDocument } from '../../collaboration/projectDocument';
-import { pairKey, type ProjectChanges, type ProjectState } from '../../collaboration/projectState';
+import { pairKey, type DeletedState, type ProjectChanges, type ProjectState } from '../../collaboration/projectState';
 import { buildDocument, copyOf, saveCopy, sync } from './testDocuments';
 
 const LOW_CODE = { id: 5, sourceId: 'a', targetId: 'b', lowCodeReactionRequestBase: { name: 'x' } };
@@ -25,6 +25,7 @@ class FakeCanvas implements CanvasPort {
   async apply(changes: ProjectChanges): Promise<void> {
     await this.held;
     this.applied.push(changes);
+    this.events.push('apply');
     // Like the real canvas, it doesn't know the project's copy of a metamodel.
     for (const { copy: _copy, ...model } of changes.addedModels) this.state.models.set(model.sourceId, model);
     for (const id of changes.removedModels) this.state.models.delete(id);
@@ -43,6 +44,20 @@ class FakeCanvas implements CanvasPort {
 
   showVsumCircle(circle: VsumCircle, confirmed: boolean): void {
     this.circles.push([circle, confirmed]);
+  }
+
+  /** What it was told to show as deleted, each time, as `models | relations`; and every call in order with the applies. */
+  deleted: DeletedState[] = [];
+  events: string[] = [];
+  showDeleted(deleted: DeletedState): void {
+    this.deleted.push(deleted);
+    this.events.push('deleted');
+  }
+
+  /** What it shows as deleted now. */
+  shownDeleted(): { models: number[]; relations: string[] } {
+    const last = this.deleted.at(-1);
+    return { models: [...(last?.models.keys() ?? [])], relations: [...(last?.relations.keys() ?? [])] };
   }
 
   /** Makes the next applies wait until {@link unhold}. */
@@ -662,5 +677,168 @@ describe('the VSUM circle', () => {
     await theirs.canvasSync.whenIdle();
 
     expect(theirs.canvas.circles.at(-1)).toEqual([{ ...CIRCLE, r: 500 }, true]);
+  });
+});
+
+describe('deleted metamodels', () => {
+  /** The user deletes the box of a metamodel, which takes its relations along, like the real canvas. */
+  function deleteBox(c: { canvas: FakeCanvas }, id: number) {
+    c.canvas.state.models.delete(id);
+    for (const [pair, relation] of c.canvas.state.relations) {
+      if (relation.sourceId === id || relation.targetId === id) c.canvas.state.relations.delete(pair);
+    }
+  }
+
+  it('are shown when it starts, after the project, as the server loads them after a reload', async () => {
+    const server = buildDocument({
+      models: [{ id: 1, x: 0, y: 0 }, { id: 2, x: 100, y: 0, softDeleted: true }],
+      relations: [{ backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' }],
+    });
+    const c = await started(client(server));
+
+    expect(c.canvas.events).toEqual(['apply', 'deleted']);
+    expect(c.canvas.shownDeleted()).toEqual({ models: [2], relations: [pairKey(1, 2)] });
+    expect(c.canvas.deleted[0].models.get(2)?.position).toEqual({ x: 100, y: 0 });
+  });
+
+  it('are shown on the canvas of the user who deleted them', async () => {
+    const c = await started();
+    deleteBox(c, 2);
+
+    c.canvasSync.removeModels([2]);
+
+    expect(c.canvas.shownDeleted()).toEqual({ models: [2], relations: [pairKey(1, 2)] });
+  });
+
+  it('are shown for other users once the deleted box is gone from their canvas', async () => {
+    const server = serverDocument();
+    const mine = await started(client(server));
+    const theirs = client(server);
+    mine.canvas.events.length = 0;
+
+    theirs.project.removeModels([2]);
+    sync(theirs.doc, mine.doc);
+    await mine.canvasSync.whenIdle();
+
+    expect(mine.canvas.events).toEqual(['apply', 'deleted']);
+    expect(mine.canvas.state.models.has(2)).toBe(false);
+    expect(mine.canvas.shownDeleted()).toEqual({ models: [2], relations: [pairKey(1, 2)] });
+  });
+
+  it('come back with their relations when the user restores them, and are no longer shown as deleted', async () => {
+    const c = await started();
+    deleteBox(c, 2);
+    c.canvasSync.removeModels([2]);
+    c.canvas.events.length = 0;
+
+    c.canvasSync.restoreModel(2);
+    await c.canvasSync.whenIdle();
+
+    expect(c.canvas.events).toEqual(['apply', 'deleted']);
+    expect(c.canvas.applied.at(-1)?.addedModels.map((m) => m.copy)).toEqual([copyOf(2)]);
+    expect(c.canvas.state.models.get(2)).toEqual({ sourceId: 2, name: 'Brake', position: { x: 100, y: 0 } });
+    expect([...c.canvas.state.relations.keys()]).toEqual([pairKey(1, 2)]);
+    expect(c.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
+  });
+
+  it('come back for other users when one restores them', async () => {
+    const server = serverDocument();
+    const mine = await started(client(server));
+    const theirs = await started(client(server));
+    deleteBox(theirs, 2);
+    theirs.canvasSync.removeModels([2]);
+    sync(theirs.doc, mine.doc);
+    await mine.canvasSync.whenIdle();
+
+    theirs.canvasSync.restoreModel(2);
+    sync(theirs.doc, mine.doc);
+    await mine.canvasSync.whenIdle();
+
+    expect(mine.canvas.state.models.has(2)).toBe(true);
+    expect([...mine.canvas.state.relations.keys()]).toEqual([pairKey(1, 2)]);
+    expect(mine.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
+  });
+
+  it('are no longer shown once deleted for good, by this user or another, and the others stay', async () => {
+    const server = serverDocument();
+    const mine = await started(client(server));
+    const theirs = await started(client(server));
+    deleteBox(theirs, 2);
+    theirs.canvasSync.removeModels([2]);
+    sync(theirs.doc, mine.doc);
+    await mine.canvasSync.whenIdle();
+    expect(mine.canvas.shownDeleted().models).toEqual([2]);
+
+    theirs.canvasSync.deleteModelPermanently(2);
+    sync(theirs.doc, mine.doc);
+    await mine.canvasSync.whenIdle();
+
+    expect(theirs.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
+    expect(mine.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
+    expect([...mine.canvas.state.models.keys()]).toEqual([1, 3]);
+  });
+
+  it('come back with their relations when the user adds the same metamodel again', async () => {
+    const c = await started();
+    deleteBox(c, 2);
+    c.canvasSync.removeModels([2]);
+
+    c.canvas.addModel(2, 'Brake', 100, 0);
+    c.canvasSync.pushLocalChanges();
+    await c.canvasSync.whenIdle();
+
+    expect([...c.canvas.state.relations.keys()]).toEqual([pairKey(1, 2)]);
+    expect(c.project.read().relations.get(pairKey(1, 2))?.key).toBe('7');
+    expect(c.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
+  });
+
+  it('are moved by the user where all positions are, in one step, so others see it and it stays after a reload', async () => {
+    const server = serverDocument();
+    const mine = await started(client(server));
+    const theirs = await started(client(server));
+    deleteBox(mine, 2);
+    mine.canvasSync.removeModels([2]);
+    sync(mine.doc, theirs.doc);
+    await theirs.canvasSync.whenIdle();
+    const undoSteps = mine.project.history();
+
+    mine.canvasSync.moveDeletedModels(new Map([[2, { x: 300, y: 50 }], [1, { x: 9, y: 9 }]]));
+    sync(mine.doc, theirs.doc);
+    await theirs.canvasSync.whenIdle();
+
+    expect(mine.project.readDeleted().models.get(2)?.position).toEqual({ x: 300, y: 50 });
+    expect(theirs.canvas.deleted.at(-1)?.models.get(2)?.position).toEqual({ x: 300, y: 50 });
+    // Only deleted metamodels are moved this way; the live ones go with the canvas.
+    expect(mine.project.read().models.get(1)?.position).toEqual({ x: 0, y: 0 });
+    expect(undoSteps.canUndo).toBe(true);
+    expect([mine.canvasSync.undo(), mine.project.readDeleted().models.get(2)?.position]).toEqual([true, { x: 100, y: 0 }]);
+  });
+
+  it('are deleted again after being restored, and shown as deleted again', async () => {
+    const c = await started();
+    deleteBox(c, 2);
+    c.canvasSync.removeModels([2]);
+    c.canvasSync.restoreModel(2);
+    await c.canvasSync.whenIdle();
+    expect(c.canvas.state.models.has(2)).toBe(true);
+
+    deleteBox(c, 2);
+    c.canvasSync.removeModels([2]);
+
+    expect(c.project.read().models.has(2)).toBe(false);
+    expect(c.canvas.shownDeleted()).toEqual({ models: [2], relations: [pairKey(1, 2)] });
+    c.canvasSync.restoreModel(2);
+    await c.canvasSync.whenIdle();
+    expect([...c.canvas.state.relations.keys()]).toEqual([pairKey(1, 2)]);
+  });
+
+  it('are taken off the canvas when it stops', async () => {
+    const c = await started();
+    deleteBox(c, 2);
+    c.canvasSync.removeModels([2]);
+
+    c.canvasSync.stop();
+
+    expect(c.canvas.shownDeleted()).toEqual({ models: [], relations: [] });
   });
 });

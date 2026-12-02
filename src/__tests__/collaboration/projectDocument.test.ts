@@ -351,3 +351,139 @@ describe('origin of local changes', () => {
     expect(origins).toEqual([LOCAL_ORIGIN, LOCAL_ORIGIN]);
   });
 });
+
+describe('restoring a deleted metamodel', () => {
+  it('brings it back with its copy, and the relations deleted with it', () => {
+    const p = project();
+    p.removeModel(2);
+
+    p.restoreModel(2);
+
+    expect(p.read().models.get(2)).toEqual({ sourceId: 2, name: 'Brake', position: { x: 100, y: 0 }, copy: copyOf(2) });
+    expect(p.read().relations.get(pairKey(1, 2))).toMatchObject({ key: '7', reactionFileId: 30 });
+    expect(model(p, 2).get('softDeletedVia')).toBeNull();
+    expect(p.readDeleted().models.size).toBe(0);
+  });
+
+  it('brings back two metamodels deleted together in either order, the relation once both are live', () => {
+    for (const [first, second] of [[1, 2], [2, 1]]) {
+      const p = project();
+      p.removeModels([1, 2]);
+
+      p.restoreModel(first);
+      expect(p.read().relations.size).toBe(0);
+      expect([...p.readDeleted().relations.keys()]).toEqual([pairKey(1, 2)]);
+
+      p.restoreModel(second);
+      expect(p.read().relations.get(pairKey(1, 2))?.key).toBe('7');
+    }
+  });
+
+  it('brings back relations as the server loads them after a reload, deleted with the other metamodel', () => {
+    const p = new ProjectDocument(
+      buildDocument({
+        models: [{ id: 1 }, { id: 2, softDeleted: true }, { id: 3, softDeleted: true }],
+        relations: [
+          { backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' },
+          { backendId: 8, sourceId: 2, targetId: 3, softDeleted: true, softDeletedVia: '3' },
+        ],
+      }),
+    );
+
+    p.restoreModel(2);
+
+    expect([...p.read().relations.keys()]).toEqual([pairKey(1, 2)]);
+    p.restoreModel(3);
+    expect([...p.read().relations.keys()]).toEqual([pairKey(1, 2), pairKey(2, 3)]);
+  });
+
+  it('leaves a relation deleted that was deleted itself', () => {
+    const p = project();
+    p.removeRelation(1, 2);
+    p.removeModel(2);
+
+    p.restoreModel(2);
+
+    expect(p.read().models.has(2)).toBe(true);
+    expect(p.read().relations.size).toBe(0);
+  });
+
+  it('takes back a deletion for good that was not carried out yet', () => {
+    const p = project();
+    p.removeModel(2);
+    p.deleteModelPermanently(2);
+
+    p.restoreModel(2);
+
+    expect(model(p, 2).has('permanentlyDeleted')).toBe(false);
+    expect(p.read().models.has(2)).toBe(true);
+  });
+
+  it('does nothing for a metamodel that is live or not there', () => {
+    const p = project();
+    const updates = vi.fn();
+    p.doc.on('update', updates);
+
+    p.restoreModel(1);
+    p.restoreModel(9);
+
+    expect(updates).not.toHaveBeenCalled();
+  });
+
+  it('brings back the relations of a metamodel added again from the library, like a restore', () => {
+    const p = project();
+    p.removeModels([1, 2]);
+    p.addModel({ sourceId: 1, name: 'Car', position: { x: 0, y: 0 } });
+    expect(p.read().relations.size).toBe(0);
+
+    p.addModel({ sourceId: 2, name: 'Brake', position: { x: 100, y: 0 } });
+
+    expect(p.read().relations.get(pairKey(1, 2))).toMatchObject({ key: '7', reactionFileId: 30 });
+  });
+});
+
+describe('deleting a metamodel for good', () => {
+  it('marks a deleted metamodel, which is then no longer shown as deleted', () => {
+    const p = project();
+    p.removeModel(2);
+
+    p.deleteModelPermanently(2);
+
+    expect(model(p, 2).get('permanentlyDeleted')).toBe(true);
+    expect(p.readDeleted().models.size).toBe(0);
+    expect(p.readDeleted().relations.size).toBe(0);
+    // Connected metamodels stay.
+    expect([...p.read().models.keys()]).toEqual([1, 3]);
+  });
+
+  it('leaves a metamodel that is not deleted as it is', () => {
+    const p = project();
+
+    p.deleteModelPermanently(1);
+
+    expect(model(p, 1).has('permanentlyDeleted')).toBe(false);
+    expect(p.read().models.has(1)).toBe(true);
+  });
+});
+
+describe('what is deleted', () => {
+  it('is reported when it changes, whoever changes it', () => {
+    const p = project();
+    const listener = vi.fn();
+    const { deleted, stop } = p.onDeletedChange(listener);
+    expect(deleted.models.size).toBe(0);
+
+    p.removeModel(2);
+    expect([...listener.mock.calls[0][0].models.keys()]).toEqual([2]);
+    p.moveModels(new Map([[1, { x: 9, y: 9 }]]));
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // The server removes a metamodel that was deleted for good.
+    p.doc.transact(() => p.doc.getMap(MODELS).delete('2'), 'server');
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    stop();
+    p.removeModel(3);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});

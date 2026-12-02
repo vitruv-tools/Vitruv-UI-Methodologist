@@ -1,6 +1,16 @@
 import type { Edge, Node } from 'reactflow';
 import {
+  DELETED_META_MODEL_NODE_TYPE,
+  DELETED_RELATION_EDGE_TYPE,
   applyRelationToStore,
+  buildDeletedMetaModelNodes,
+  buildDeletedRelationEdges,
+  deletedMetaModelMoves,
+  deletedMetaModelNodeId,
+  isDeletedElementId,
+  moveDeletedMetaModels,
+  placeDeletedMetaModels,
+  withoutDeletedElementChanges,
   moveMetaModelBoxes,
   removeMetaModelFromCanvas,
   removeReactionEdge,
@@ -201,5 +211,110 @@ describe('the relations of the Low Code store', () => {
     expect(removeRelationFromStore([stored(1, 2), stored(2, 3)], 1, 2).map((r) => r.targetId)).toEqual([3]);
     const relations = [stored(2, 3)];
     expect(removeRelationFromStore(relations, 1, 2)).toBe(relations);
+  });
+});
+
+describe('deleted metamodels', () => {
+  const deleted = [
+    { sourceId: 4, name: 'Seat', position: { x: 400, y: 0 } },
+    { sourceId: 5, name: 'Door', position: { x: 500, y: 0 } },
+  ];
+  const actions = { onRestore: vi.fn(), onRequestDeletePermanently: vi.fn() };
+
+  it('are nodes of their own type that cannot be selected, connected or deleted, and that editors can move', () => {
+    const [node] = buildDeletedMetaModelNodes(deleted, nodes, { actions });
+
+    expect(node).toMatchObject({
+      id: deletedMetaModelNodeId(4),
+      type: DELETED_META_MODEL_NODE_TYPE,
+      position: { x: 400, y: 0 },
+      data: { sourceId: 4, name: 'Seat', actions },
+      draggable: true,
+      selectable: false,
+      connectable: false,
+      deletable: false,
+      hidden: false,
+    });
+    expect(node.type).not.toBe('ecoreFile');
+  });
+
+  it('get no menu for a user who may only look, and cannot be moved by them', () => {
+    const shown = buildDeletedMetaModelNodes(deleted, nodes);
+
+    expect(shown.every((node) => node.data.actions === undefined && node.draggable === false)).toBe(true);
+    expect(buildDeletedMetaModelNodes(deleted, nodes, { actions }).every((node) => node.draggable)).toBe(true);
+    expect(buildDeletedMetaModelNodes(deleted, nodes, { actions, hidden: true }).every((node) => !node.draggable)).toBe(true);
+  });
+
+  it('are moved by the position changes React Flow reports for them while they are dragged', () => {
+    const moves = deletedMetaModelMoves([
+      { id: deletedMetaModelNodeId(4), type: 'position', position: { x: 7, y: 8 }, dragging: true },
+      { id: deletedMetaModelNodeId(5), type: 'position', dragging: false },
+      { id: deletedMetaModelNodeId(4), type: 'dimensions' },
+      { id: 'ecore-1001', type: 'position', position: { x: 1, y: 1 }, dragging: true },
+    ]);
+
+    expect(moves).toEqual([
+      { sourceId: 4, position: { x: 7, y: 8 }, dragging: true },
+      { sourceId: 5, dragging: false },
+    ]);
+    const moved = moveDeletedMetaModels(deleted, new Map([[4, { x: 7, y: 8 }]]));
+    expect(moved.map((model) => model.position)).toEqual([{ x: 7, y: 8 }, { x: 500, y: 0 }]);
+    expect(moveDeletedMetaModels(deleted, new Map([[4, { x: 400, y: 0 }]]))).toBe(deleted);
+  });
+
+  it('are not shown as deleted while the metamodel has a live box, and are hidden when asked', () => {
+    const shown = buildDeletedMetaModelNodes(deleted, [...nodes, box('ecore-1004', 4)], { hidden: true });
+
+    expect(shown.map((node) => node.id)).toEqual([deletedMetaModelNodeId(5)]);
+    expect(shown[0].hidden).toBe(true);
+  });
+
+  it('keep their place: from the project, else where they were, else a free one', () => {
+    const occupiedCounts: number[] = [];
+    const findPlace = vi.fn((occupied: { position: { x: number; y: number } }[]) => {
+      occupiedCounts.push(occupied.length);
+      return { x: 900, y: 900 };
+    });
+
+    const placed = placeDeletedMetaModels(
+      [
+        { sourceId: 4, name: 'Seat', position: { x: 1, y: 2 } },
+        { sourceId: 5, name: 'Door', position: null },
+        { sourceId: 6, name: 'Roof', position: null },
+      ],
+      [{ sourceId: 5, name: 'Door', position: { x: 50, y: 60 } }],
+      nodes,
+      findPlace,
+    );
+
+    expect(placed.map((model) => model.position)).toEqual([{ x: 1, y: 2 }, { x: 50, y: 60 }, { x: 900, y: 900 }]);
+    expect(findPlace).toHaveBeenCalledTimes(1);
+    // The free place is found next to the live boxes and the deleted metamodels that have a position.
+    expect(occupiedCounts).toEqual([nodes.length + 1]);
+  });
+
+  it('have greyed relations, ending at live boxes and at deleted metamodels; those with an end not shown are left out', () => {
+    const deletedNodes = buildDeletedMetaModelNodes(deleted, nodes);
+
+    const edges = buildDeletedRelationEdges(
+      [{ sourceId: 1, targetId: 4 }, { sourceId: 4, targetId: 5 }, { sourceId: 5, targetId: 9 }],
+      nodes,
+      deletedNodes,
+    );
+
+    expect(edges.map(({ type, source, target, deletable, interactionWidth }) => ({ type, source, target, deletable, interactionWidth }))).toEqual([
+      { type: DELETED_RELATION_EDGE_TYPE, source: 'ecore-1001', target: deletedMetaModelNodeId(4), deletable: false, interactionWidth: 0 },
+      { type: DELETED_RELATION_EDGE_TYPE, source: deletedMetaModelNodeId(4), target: deletedMetaModelNodeId(5), deletable: false, interactionWidth: 0 },
+    ]);
+    expect(edges.every((edge) => isDeletedElementId(edge.id))).toBe(true);
+  });
+
+  it("are left out of React Flow's changes, which only concern the canvas's own nodes and edges", () => {
+    const own = [{ id: 'ecore-1001', type: 'select' }, { type: 'reset' }];
+    const changes = [...own, { id: deletedMetaModelNodeId(4), type: 'dimensions' }, { id: 'deleted-relation-1-4', type: 'select' }];
+
+    expect(withoutDeletedElementChanges(changes)).toEqual(own);
+    expect(withoutDeletedElementChanges(own)).toBe(own);
   });
 });

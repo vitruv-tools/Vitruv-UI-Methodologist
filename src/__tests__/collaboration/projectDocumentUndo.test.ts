@@ -311,3 +311,18 @@ describe('telling when the history changes', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('undoing a restore', () => {
+  it('deletes the metamodel again with its relations, in one step', () => {
+    const p = project();
+    p.removeModel(2);
+    p.restoreModel(2);
+
+    p.undo();
+
+    expect([...p.read().models.keys()]).toEqual([1, 3]);
+    expect([...p.readDeleted().relations.keys()]).toEqual([pairKey(1, 2)]);
+    p.redo();
+    expect(p.read().relations.get(pairKey(1, 2))?.reactionFileId).toBe(30);
+  });
+});

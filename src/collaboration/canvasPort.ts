@@ -1,6 +1,6 @@
 import type { CanvasPort } from './canvasSync';
 import { projectCanvasState } from './canvasProjection';
-import type { ModelState, ProjectChanges, ProjectState } from './projectState';
+import type { DeletedState, ModelState, ProjectChanges, ProjectState } from './projectState';
 import {
   applyRelationToStore,
   removeRelationFromStore,
@@ -21,6 +21,7 @@ export type CanvasHandle = Pick<
   | 'upsertReactionRelation'
   | 'removeReactionRelation'
   | 'setVsumCircle'
+  | 'setDeletedMetaModels'
 >;
 
 /** A metamodel with its ecore file, ready to be put on the canvas. */
@@ -124,6 +125,13 @@ export function createCanvasPort(deps: CanvasPortDeps): CanvasPort {
 
     showVsumCircle(circle, confirmed): void {
       deps.getCanvas()?.setVsumCircle(circle, confirmed);
+    },
+
+    showDeleted(deleted: DeletedState): void {
+      deps.getCanvas()?.setDeletedMetaModels({
+        metaModels: [...deleted.models.values()].map(({ sourceId, name, position }) => ({ sourceId, name, position })),
+        relations: [...deleted.relations.values()].map(({ sourceId, targetId }) => ({ sourceId, targetId })),
+      });
     },
   };
 

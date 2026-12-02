@@ -41,6 +41,8 @@ function fakeCanvas() {
     setEcorePositions: vi.fn(),
     upsertReactionRelation: vi.fn(),
     removeReactionRelation: vi.fn(),
+    setVsumCircle: vi.fn(),
+    setDeletedMetaModels: vi.fn(),
   };
   return { handle, added };
 }

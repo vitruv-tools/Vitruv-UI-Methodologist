@@ -18,9 +18,12 @@ import {
   canonicalJson,
   diffProjectState,
   hasChanges,
+  isSameDeletedState,
   isSameVsumCircle,
   pairKey,
+  readDeletedState,
   readProjectState,
+  type DeletedState,
   type ProjectChanges,
   type ProjectState,
 } from './projectState';
@@ -64,7 +67,8 @@ export interface RelationInput {
  * whole: a state that lacks something another user just added would delete it.
  *
  * Deleting only marks elements as deleted (`softDeleted`); the server leaves those out when it
- * writes the project back.
+ * writes the project back. A deleted metamodel can be restored, with the relations deleted with it,
+ * or deleted for good (`permanentlyDeleted`), which the server then does.
  */
 export class ProjectDocument {
   /**
@@ -132,16 +136,41 @@ export class ProjectDocument {
     return readProjectState(this.doc);
   }
 
+  /** What is deleted but can be restored. */
+  readDeleted(): DeletedState {
+    return readDeletedState(this.doc);
+  }
+
+  /**
+   * Calls the listener when what is deleted changes, whoever changed it (also this user, and the
+   * server when it removes a metamodel deleted for good). Returns what is deleted at this moment and
+   * a function that stops listening.
+   */
+  onDeletedChange(listener: (deleted: DeletedState) => void): { deleted: DeletedState; stop: () => void } {
+    let previous = this.readDeleted();
+    const onUpdate = () => {
+      const next = this.readDeleted();
+      if (!isSameDeletedState(previous, next)) {
+        previous = next;
+        listener(next);
+      }
+    };
+    this.doc.on('update', onUpdate);
+    return { deleted: previous, stop: () => this.doc.off('update', onUpdate) };
+  }
+
   addModel(model: { sourceId: number; name: string; position: Position }): void {
     this.write('add a metamodel', () => {
       const models = this.doc.getMap(MODELS);
       const key = String(model.sourceId);
       const existing = models.get(key);
       if (existing instanceof Y.Map) {
-        // Deleted before: it comes back, with the name and position it is added with now.
+        // Deleted before: it comes back, with the name and position it is added with now, and with
+        // its relations, as if it was restored.
         setIfChanged(existing, 'name', model.name);
-        setIfChanged(existing, 'softDeleted', false);
-        setIfChanged(existing, 'softDeletedVia', null);
+        if (isDeletedModel(existing)) {
+          this.reviveModel(existing, model.sourceId);
+        }
       } else {
         // Without the copy's IDs: only the server writes them, once the backend made the copy.
         models.set(key, element<Omit<ModelFields, keyof CopyFields>>({ name: model.name, ...NOT_DELETED }));
@@ -180,6 +209,60 @@ export class ProjectDocument {
       if (isTouched && relation.get('softDeleted') !== true) {
         relation.set('softDeleted', true);
         relation.set('softDeletedVia', key);
+      }
+    }
+  }
+
+  /**
+   * Brings back a deleted metamodel, in one step for undo, together with the relations that were
+   * deleted together with a metamodel and whose other metamodel is live: those deleted with this one,
+   * and those deleted with another one that was restored before. So two metamodels deleted together
+   * can be restored in either order. A relation that was deleted itself stays deleted.
+   */
+  restoreModel(sourceId: number): void {
+    this.write('restore a metamodel', () => {
+      const existing = this.doc.getMap(MODELS).get(String(sourceId));
+      if (existing instanceof Y.Map && isDeletedModel(existing)) {
+        this.reviveModel(existing, sourceId);
+      }
+    });
+  }
+
+  /**
+   * Deletes a deleted metamodel for good: the server deletes it in the backend, with its copy and
+   * its relations, and then removes it from the document. A metamodel that isn't deleted is left
+   * as it is.
+   */
+  deleteModelPermanently(sourceId: number): void {
+    this.write('delete a metamodel permanently', () => {
+      const existing = this.doc.getMap(MODELS).get(String(sourceId));
+      if (existing instanceof Y.Map && existing.get('softDeleted') === true) {
+        setIfChanged(existing, 'permanentlyDeleted', true);
+      }
+    });
+  }
+
+  /** Makes a deleted metamodel live again, with its relations (see {@link restoreModel}). */
+  private reviveModel(existing: Y.Map<unknown>, sourceId: number): void {
+    setIfChanged(existing, 'softDeleted', false);
+    setIfChanged(existing, 'softDeletedVia', null);
+    if (existing.has('permanentlyDeleted')) {
+      existing.delete('permanentlyDeleted');
+    }
+    const models = this.doc.getMap(MODELS);
+    const isLive = (id: unknown): boolean => {
+      const model = typeof id === 'number' ? models.get(String(id)) : undefined;
+      return model instanceof Y.Map && !isDeletedModel(model);
+    };
+    for (const [, relation] of this.relationElements()) {
+      const sourceOfRelation = relation.get('sourceId');
+      const targetOfRelation = relation.get('targetId');
+      const other = sourceOfRelation === sourceId ? targetOfRelation : sourceOfRelation;
+      const isTouched = sourceOfRelation === sourceId || targetOfRelation === sourceId;
+      const deletedWithMetaModel = relation.get('softDeleted') === true && typeof relation.get('softDeletedVia') === 'string';
+      if (isTouched && deletedWithMetaModel && isLive(other)) {
+        relation.set('softDeleted', false);
+        relation.set('softDeletedVia', null);
       }
     }
   }
@@ -359,6 +442,11 @@ export class ProjectDocument {
     const key = readProjectState(this.doc).relations.get(pairKey(sourceId, targetId))?.key;
     return key === undefined ? undefined : this.relationElements().find(([k]) => k === key)?.[1];
   }
+}
+
+/** Whether a metamodel element is deleted: soft-deleted, or to be deleted for good. */
+function isDeletedModel(model: Y.Map<unknown>): boolean {
+  return model.get('softDeleted') === true || model.get('permanentlyDeleted') === true;
 }
 
 function element<T>(fields: T): Y.Map<unknown> {
