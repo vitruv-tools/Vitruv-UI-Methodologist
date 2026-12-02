@@ -709,7 +709,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const [circleConfirmed, setCircleConfirmed] = useState(false);
 
     // Metamodels the shared project has deleted. They are drawn, but aren't part of `nodes`/`edges`.
-    const [deletedMetaModels, setDeletedMetaModelsState] = useState<{
+    const [shownDeleted, setShownDeleted] = useState<{
       metaModels: PlacedDeletedMetaModel[];
       relations: DeletedMetaModels['relations'];
     }>({ metaModels: [], relations: [] });
@@ -725,8 +725,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     useEffect(() => {
       if (!deletedMetaModelActions) setPendingPermanentDelete(null);
     }, [deletedMetaModelActions]);
-    const deletedMetaModelsRef = useRef(deletedMetaModels);
-    deletedMetaModelsRef.current = deletedMetaModels;
+    const shownDeletedRef = useRef(shownDeleted);
+    shownDeletedRef.current = shownDeleted;
     /** Deleted metamodels the user is dragging; the project's positions don't move them meanwhile. */
     const draggedDeletedRef = useRef<Set<number>>(new Set());
 
@@ -742,19 +742,19 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         return;
       }
       const positions = new Map(moves.flatMap(move => (move.position ? [[move.sourceId, move.position] as const] : [])));
-      const current = deletedMetaModelsRef.current;
+      const current = shownDeletedRef.current;
       const next = moveDeletedMetaModels(current.metaModels, positions);
       if (next !== current.metaModels) {
         const moved = { ...current, metaModels: next };
-        deletedMetaModelsRef.current = moved;
-        setDeletedMetaModelsState(moved);
+        shownDeletedRef.current = moved;
+        setShownDeleted(moved);
       }
       const letGo = new Map<number, SharedPosition>();
       for (const move of moves) {
         if (move.dragging) {
           draggedDeletedRef.current.add(move.sourceId);
         } else if (draggedDeletedRef.current.delete(move.sourceId) || move.position) {
-          const placed = deletedMetaModelsRef.current.metaModels.find(model => model.sourceId === move.sourceId);
+          const placed = shownDeletedRef.current.metaModels.find(model => model.sourceId === move.sourceId);
           if (placed) letGo.set(move.sourceId, placed.position);
         }
       }
@@ -2135,7 +2135,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [setEdges]);
 
     const setDeletedMetaModels = useCallback((deleted: DeletedMetaModels) => {
-      setDeletedMetaModelsState(previous => {
+      setShownDeleted(previous => {
         // A deleted metamodel the user is dragging stays under the pointer.
         const dragged = new Map(previous.metaModels
           .filter(model => draggedDeletedRef.current.has(model.sourceId))
@@ -2147,7 +2147,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           occupied => findFreeEcorePosition(occupied),
         );
         const next = { metaModels: moveDeletedMetaModels(placed, dragged), relations: deleted.relations };
-        deletedMetaModelsRef.current = next;
+        shownDeletedRef.current = next;
         return next;
       });
     }, []);
@@ -2318,15 +2318,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     // Deleted metamodels and the relations to them, drawn on top of the canvas's own nodes and edges.
     // Like the live boxes, they are hidden while the reaction view shows the classes.
     const deletedNodes = useMemo(
-      () => buildDeletedMetaModelNodes(deletedMetaModels.metaModels, nodes, {
+      () => buildDeletedMetaModelNodes(shownDeleted.metaModels, nodes, {
         actions: deletedMetaModelActions,
         hidden: !!addReactionMode,
       }),
-      [deletedMetaModels.metaModels, nodes, deletedMetaModelActions, addReactionMode],
+      [shownDeleted.metaModels, nodes, deletedMetaModelActions, addReactionMode],
     );
     const deletedEdges = useMemo(
-      () => buildDeletedRelationEdges(deletedMetaModels.relations, nodes, deletedNodes),
-      [deletedMetaModels.relations, nodes, deletedNodes],
+      () => buildDeletedRelationEdges(shownDeleted.relations, nodes, deletedNodes),
+      [shownDeleted.relations, nodes, deletedNodes],
     );
     const drawnNodes = deletedNodes.length > 0 ? [...mappedNodes, ...deletedNodes] : mappedNodes;
     const drawnEdges = useMemo(
