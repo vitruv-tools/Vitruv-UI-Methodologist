@@ -175,3 +175,193 @@ export function removeRelationFromStore(
   const remaining = relations.filter((r) => !(r.sourceId === sourceId && r.targetId === targetId));
   return remaining.length === relations.length ? relations : remaining;
 }
+
+/*
+ * Deleted metamodels. A metamodel that is deleted in the shared project stays on the canvas, greyed
+ * out, until it is restored or deleted for good. It is a node of its own type, which the rest of the
+ * canvas (saving, relations, views, metrics) doesn't know, kept apart from the canvas's nodes and
+ * edges and only added to what React Flow draws.
+ */
+
+/** Node type of a deleted metamodel. */
+export const DELETED_META_MODEL_NODE_TYPE = 'deletedMetaModel';
+/** Edge type of a relation to a deleted metamodel. */
+export const DELETED_RELATION_EDGE_TYPE = 'deletedRelation';
+
+/**
+ * Size of the box of a deleted metamodel, the same as a live box. It is given to React Flow with the
+ * node: its measurements arrive as changes, which aren't kept, since the node isn't in the canvas's state.
+ */
+export const DELETED_META_MODEL_SIZE = { width: 118, height: 126 } as const;
+
+const DELETED_META_MODEL_ID_PREFIX = 'deleted-metamodel-';
+const DELETED_RELATION_ID_PREFIX = 'deleted-relation-';
+
+/** What the shared project has deleted, as the canvas shows it. */
+export interface DeletedMetaModels {
+  metaModels: { sourceId: number; name: string; position: Position | null }[];
+  /** Relations to at least one deleted metamodel, by library IDs. */
+  relations: { sourceId: number; targetId: number }[];
+}
+
+/** A deleted metamodel with the place the canvas shows it at. */
+export interface PlacedDeletedMetaModel {
+  sourceId: number;
+  name: string;
+  position: Position;
+}
+
+/** What a user can do with a deleted metamodel; nothing for a user who may only look. */
+export interface DeletedMetaModelActions {
+  onRestore: (sourceId: number) => void;
+  onRequestDeletePermanently: (sourceId: number, name: string) => void;
+}
+
+/** What the node of a deleted metamodel shows. */
+export interface DeletedMetaModelNodeData {
+  sourceId: number;
+  name: string;
+  /** Without them, there is no menu. */
+  actions?: DeletedMetaModelActions;
+}
+
+export function deletedMetaModelNodeId(sourceId: number): string {
+  return `${DELETED_META_MODEL_ID_PREFIX}${sourceId}`;
+}
+
+/** The library ID of the deleted metamodel a node ID belongs to, if it is one. */
+export function deletedMetaModelSourceId(id: string): number | undefined {
+  if (!id.startsWith(DELETED_META_MODEL_ID_PREFIX)) return undefined;
+  const sourceId = Number(id.slice(DELETED_META_MODEL_ID_PREFIX.length));
+  return Number.isSafeInteger(sourceId) && sourceId > 0 ? sourceId : undefined;
+}
+
+/** A deleted metamodel the user drags: where it is now (if the change says), and whether the drag goes on. */
+export interface DeletedMetaModelMove {
+  sourceId: number;
+  position?: Position;
+  dragging: boolean;
+}
+
+/** The moves of deleted metamodels among React Flow's node changes. */
+export function deletedMetaModelMoves(changes: unknown[]): DeletedMetaModelMove[] {
+  return changes.flatMap((change) => {
+    const { id, type, position, dragging } = change as { id?: unknown; type?: unknown; position?: Position; dragging?: unknown };
+    const sourceId = typeof id === 'string' && type === 'position' ? deletedMetaModelSourceId(id) : undefined;
+    if (sourceId === undefined) return [];
+    return [{ sourceId, dragging: dragging === true, ...(position ? { position: { x: position.x, y: position.y } } : {}) }];
+  });
+}
+
+/** Moves deleted metamodels; returns the same array if none moves. */
+export function moveDeletedMetaModels(
+  placed: PlacedDeletedMetaModel[],
+  positions: ReadonlyMap<number, Position>,
+): PlacedDeletedMetaModel[] {
+  let changed = false;
+  const moved = placed.map((model) => {
+    const position = positions.get(model.sourceId);
+    if (position === undefined || (position.x === model.position.x && position.y === model.position.y)) return model;
+    changed = true;
+    return { ...model, position: { x: position.x, y: position.y } };
+  });
+  return changed ? moved : placed;
+}
+
+/** Whether a node or edge ID is one of a deleted metamodel or of a relation to one. */
+export function isDeletedElementId(id: string): boolean {
+  return id.startsWith(DELETED_META_MODEL_ID_PREFIX) || id.startsWith(DELETED_RELATION_ID_PREFIX);
+}
+
+/** Leaves out the React Flow changes of deleted metamodels and their relations, which aren't in the canvas's state. */
+export function withoutDeletedElementChanges<T>(changes: T[]): T[] {
+  const kept = changes.filter((change) => {
+    const id = (change as { id?: unknown }).id;
+    return typeof id !== 'string' || !isDeletedElementId(id);
+  });
+  return kept.length === changes.length ? changes : kept;
+}
+
+/**
+ * Gives each deleted metamodel a place: its position in the project, else where it was shown
+ * before, else a free place found by `findPlace` next to what is already placed.
+ */
+export function placeDeletedMetaModels(
+  deleted: DeletedMetaModels['metaModels'],
+  previous: readonly PlacedDeletedMetaModel[],
+  occupied: { position: Position }[],
+  findPlace: (occupied: { position: Position }[]) => Position,
+): PlacedDeletedMetaModel[] {
+  const before = new Map(previous.map((model) => [model.sourceId, model.position]));
+  const taken = [...occupied, ...deleted.flatMap((model) => (model.position === null ? [] : [{ position: model.position }]))];
+  return deleted.map(({ sourceId, name, position }) => {
+    let place = position ?? before.get(sourceId);
+    if (place === undefined) {
+      place = findPlace(taken);
+      taken.push({ position: place });
+    }
+    return { sourceId, name, position: { x: place.x, y: place.y } };
+  });
+}
+
+/**
+ * The nodes of deleted metamodels. A metamodel that also has a live box on the canvas (e.g. one the
+ * user just added again) isn't shown as deleted. They can't be selected, connected or deleted by
+ * React Flow; a user who may change the project (who gets `actions`) can drag them.
+ */
+export function buildDeletedMetaModelNodes(
+  deleted: readonly PlacedDeletedMetaModel[],
+  nodes: Node[],
+  { actions, hidden = false }: { actions?: DeletedMetaModelActions; hidden?: boolean } = {},
+): Node<DeletedMetaModelNodeData>[] {
+  return deleted
+    .filter(({ sourceId }) => findBox(nodes, sourceId) === undefined)
+    .map(({ sourceId, name, position }) => ({
+      id: deletedMetaModelNodeId(sourceId),
+      type: DELETED_META_MODEL_NODE_TYPE,
+      position,
+      data: { sourceId, name, ...(actions === undefined ? {} : { actions }) },
+      width: DELETED_META_MODEL_SIZE.width,
+      height: DELETED_META_MODEL_SIZE.height,
+      draggable: actions !== undefined && !hidden,
+      selectable: false,
+      connectable: false,
+      deletable: false,
+      focusable: false,
+      hidden,
+    }));
+}
+
+/**
+ * The greyed edges of relations to deleted metamodels. An end at a live metamodel is its box, an end
+ * at a deleted one the node of the deleted metamodel; a relation with an end that isn't shown is
+ * left out.
+ */
+export function buildDeletedRelationEdges(
+  relations: DeletedMetaModels['relations'],
+  nodes: Node[],
+  deletedNodes: Node<DeletedMetaModelNodeData>[],
+): Edge[] {
+  const deletedIds = new Map(deletedNodes.map((node) => [node.data.sourceId, node.id]));
+  const nodeIdOf = (sourceId: number): string | undefined => findBox(nodes, sourceId)?.id ?? deletedIds.get(sourceId);
+  return relations.flatMap(({ sourceId, targetId }) => {
+    const source = nodeIdOf(sourceId);
+    const target = nodeIdOf(targetId);
+    if (source === undefined || target === undefined) {
+      return [];
+    }
+    // Edges have no `selectable` in React Flow 11: a click selects nothing, since the line takes no
+    // pointer events, and select changes are left out (see withoutDeletedElementChanges).
+    const edge: Edge = {
+      id: `${DELETED_RELATION_ID_PREFIX}${sourceId}-${targetId}`,
+      type: DELETED_RELATION_EDGE_TYPE,
+      source,
+      target,
+      deletable: false,
+      focusable: false,
+      updatable: false,
+      interactionWidth: 0,
+    };
+    return [edge];
+  });
+}

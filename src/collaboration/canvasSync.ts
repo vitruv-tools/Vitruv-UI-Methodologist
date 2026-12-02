@@ -1,10 +1,12 @@
 import { computeInitialCircle } from '../hooks/useCircleContainment';
-import type { VsumCircle } from './document';
+import type { Position, VsumCircle } from './document';
 import type { ProjectDocument, UndoHistory } from './projectDocument';
 import {
   diffProjectState,
+  isSameDeletedState,
   isSameVsumCircle,
   pairKey,
+  type DeletedState,
   type ProjectChanges,
   type ProjectState,
 } from './projectState';
@@ -23,7 +25,14 @@ export interface CanvasPort {
    * the canvas must not move metamodels because of it.
    */
   showVsumCircle(circle: VsumCircle, confirmed: boolean): void;
+  /**
+   * Shows what is deleted but can be restored, greyed out, instead of what it showed as deleted
+   * before. Never part of {@link read}.
+   */
+  showDeleted(deleted: DeletedState): void;
 }
+
+const NOTHING_DELETED: DeletedState = { models: new Map(), relations: new Map() };
 
 /**
  * How long a circle this client seeded waits for the seed of another client that opened the project
@@ -48,6 +57,12 @@ export const SEED_CONFIRM_MS = 2000;
  *
  * Nothing is written while changes of other users are still being applied. The canvas doesn't show
  * them completely yet, and writing from it could overwrite their newer values.
+ *
+ * **Deleted metamodels.** What is deleted but can be restored is shown on the canvas apart from the
+ * rest ({@link CanvasPort.showDeleted}), whoever deleted it, until it is restored
+ * ({@link restoreModel}) or deleted for good ({@link deleteModelPermanently}). While changes are
+ * being applied, it waits for them, so that a restored metamodel stops being shown as deleted when
+ * its box is back.
  */
 export class CanvasSync {
   /** What the canvas and the document agree on: the document, and what was written into it. */
@@ -59,6 +74,10 @@ export class CanvasSync {
   private pushAfter: 'changes' | 'mappings' | undefined;
   private stopped = false;
   private seedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The state the queued changes lead to, once they are applied. */
+  private queuedState: ProjectState | undefined;
+  /** What the canvas shows as deleted; `undefined` before it was told. */
+  private shownDeleted: DeletedState | undefined;
 
   constructor(
     private readonly project: ProjectDocument,
@@ -74,8 +93,13 @@ export class CanvasSync {
     if (!this.project.isLoaded()) {
       throw new Error('The project is not loaded into the shared document yet');
     }
+    // Changes of others are queued before what is deleted is looked at, so that it waits for them.
     const { state, stop } = this.project.onRemoteChange((changes, next) => this.enqueue(changes, next));
-    this.stopListening = stop;
+    const { stop: stopDeleted } = this.project.onDeletedChange(() => this.showDeleted());
+    this.stopListening = () => {
+      stop();
+      stopDeleted();
+    };
     this.enqueue(diffProjectState(this.canvas.read(), state), state);
     await this.whenIdle();
   }
@@ -87,6 +111,15 @@ export class CanvasSync {
     this.stopListening?.();
     this.stopListening = undefined;
     this.known = undefined;
+    if (this.shownDeleted !== undefined) {
+      // Without the project, nothing can be restored or deleted for good.
+      this.shownDeleted = undefined;
+      try {
+        this.canvas.showDeleted(NOTHING_DELETED);
+      } catch (error) {
+        console.error('Taking the deleted metamodels off the canvas failed:', error);
+      }
+    }
   }
 
   /** Resolves once the changes of other users that arrived are shown on the canvas. */
@@ -163,12 +196,33 @@ export class CanvasSync {
         reactionFileId: relation.reactionFileId,
       });
     }
+    const added = changes.addedModels.filter((model) => model.position !== null).map((model) => model.sourceId);
     this.learn(
-      changes.addedModels.filter((model) => model.position !== null).map((model) => model.sourceId),
+      added,
       changes.renamedModels.map((model) => model.sourceId),
       changes.movedModels.map((model) => model.sourceId),
       changes.upsertedRelations,
     );
+    this.showRevivedRelations(added);
+  }
+
+  /**
+   * A metamodel that was deleted and is added again comes back with its relations, which the canvas
+   * doesn't show yet: they are shown like a change of another user.
+   */
+  private showRevivedRelations(addedModels: number[]): void {
+    const known = this.known;
+    if (known === undefined || addedModels.length === 0) {
+      return;
+    }
+    const added = new Set(addedModels);
+    const revived = [...this.project.read().relations].filter(
+      ([pair, relation]) => !known.relations.has(pair) && (added.has(relation.sourceId) || added.has(relation.targetId)),
+    );
+    if (revived.length > 0) {
+      const state = { ...known, relations: new Map([...known.relations, ...revived]) };
+      this.enqueue(diffProjectState(known, state), state);
+    }
   }
 
   /**
@@ -262,6 +316,75 @@ export class CanvasSync {
     this.known = this.project.read();
   }
 
+  /**
+   * The user restored a deleted metamodel. It is put back on the canvas like one another user added,
+   * with the relations that come back with it.
+   */
+  restoreModel(sourceId: number): void {
+    this.showOwnChange(() => this.project.restoreModel(sourceId));
+  }
+
+  /** The user deleted a deleted metamodel for good; the canvas stops showing it once that is written. */
+  deleteModelPermanently(sourceId: number): void {
+    if (this.stopped || this.known === undefined) {
+      return;
+    }
+    this.project.deleteModelPermanently(sourceId);
+  }
+
+  /**
+   * The user moved deleted metamodels: their positions are written where those of all metamodels
+   * are, so that others see them there and they stay there after a reload. One step for undo.
+   */
+  moveDeletedModels(positions: ReadonlyMap<number, Position>): void {
+    if (this.stopped || this.known === undefined || positions.size === 0) {
+      return;
+    }
+    const deleted = this.project.readDeleted().models;
+    const moved = new Map([...positions].filter(([sourceId]) => deleted.has(sourceId)));
+    if (moved.size > 0) {
+      this.project.moveModels(moved);
+    }
+  }
+
+  /**
+   * Writes a change of the user that the canvas doesn't show yet, and shows it like a change of
+   * another user, after what the user changed a moment ago is written.
+   */
+  private showOwnChange(change: () => void): void {
+    if (this.stopped || this.known === undefined) {
+      return;
+    }
+    this.pushLocalChanges();
+    const before = this.pending > 0 ? (this.queuedState ?? this.known) : this.known;
+    // Counted before the change, so that what is deleted is shown once the canvas shows the change.
+    this.pending += 1;
+    try {
+      change();
+    } finally {
+      const next = this.project.read();
+      this.queue = this.queue.then(() => this.applyToCanvas(diffProjectState(before, next), next));
+      this.queuedState = next;
+    }
+  }
+
+  /** Shows what is deleted, unless changes are still being applied; then it is shown after them. */
+  private showDeleted(): void {
+    if (this.stopped || this.pending > 0) {
+      return;
+    }
+    const deleted = this.project.readDeleted();
+    if (this.shownDeleted !== undefined && isSameDeletedState(this.shownDeleted, deleted)) {
+      return;
+    }
+    this.shownDeleted = deleted;
+    try {
+      this.canvas.showDeleted(deleted);
+    } catch (error) {
+      console.error('Showing the deleted metamodels of the shared project on the canvas failed:', error);
+    }
+  }
+
   /** The known state if writing is allowed now; otherwise remembers to write when it is. */
   private ready(push: 'changes' | 'mappings'): ProjectState | undefined {
     if (this.stopped || this.known === undefined) {
@@ -330,6 +453,7 @@ export class CanvasSync {
   private enqueue(changes: ProjectChanges, state: ProjectState): void {
     this.pending += 1;
     this.queue = this.queue.then(() => this.applyToCanvas(changes, state));
+    this.queuedState = state;
   }
 
   private async applyToCanvas(changes: ProjectChanges, state: ProjectState): Promise<void> {
@@ -344,6 +468,9 @@ export class CanvasSync {
       this.known = state;
     } finally {
       this.pending -= 1;
+    }
+    if (this.pending === 0) {
+      this.showDeleted();
     }
     if (this.pending === 0 && this.pushAfter !== undefined && !this.stopped) {
       const push = this.pushAfter;
@@ -367,6 +494,9 @@ export type CanvasCollaboration = Pick<
   | 'seedVsumCircle'
   | 'removeModels'
   | 'removeRelation'
+  | 'restoreModel'
+  | 'deleteModelPermanently'
+  | 'moveDeletedModels'
   | 'undo'
   | 'redo'
   | 'history'

@@ -106,6 +106,9 @@ function collaborationMock() {
     seedVsumCircle: vi.fn(),
     removeModels: vi.fn(),
     removeRelation: vi.fn(),
+    restoreModel: vi.fn(),
+    deleteModelPermanently: vi.fn(),
+    moveDeletedModels: vi.fn(),
     undo: vi.fn(() => true),
     redo: vi.fn(() => true),
     state: { canUndo: false, canRedo: false },
@@ -633,5 +636,159 @@ describe('undoing own changes', () => {
 
     expect(collaboration.pushLocalChanges).toHaveBeenLastCalledWith({ dragging: false });
     vi.useRealTimers();
+  });
+});
+
+describe('deleted metamodels', () => {
+  const deleted = {
+    metaModels: [
+      { sourceId: 2, name: 'Brake', position: { x: 100, y: 0 } },
+      { sourceId: 4, name: 'Seat', position: null },
+    ],
+    relations: [{ sourceId: 1, targetId: 2 }, { sourceId: 2, targetId: 4 }],
+  };
+  const drawnDeleted = () => flow.props.nodes.filter((n: Node) => n.type === 'deletedMetaModel');
+
+  it('are drawn greyed out with their relations, apart from the nodes and edges of the canvas', () => {
+    initial.nodes = [box(1, 0, 0), box(3, 200, 0)];
+    initial.edges = [];
+    const { ref, nodeIds, edgeIds } = renderCanvas({ collaboration: collaborationMock() });
+
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    expect(drawnDeleted().map((n: Node) => [n.id, n.data.name, n.draggable, n.selectable, n.connectable])).toEqual([
+      ['deleted-metamodel-2', 'Brake', true, false, false],
+      ['deleted-metamodel-4', 'Seat', true, false, false],
+    ]);
+    expect(drawnDeleted()[0].position).toEqual({ x: 100, y: 0 });
+    // Without a position in the project, a deleted metamodel gets a free place.
+    expect(drawnDeleted()[1].position).not.toEqual(drawnDeleted()[0].position);
+    expect(flow.props.edges.filter((e: Edge) => e.type === 'deletedRelation').map((e: Edge) => [e.source, e.target])).toEqual([
+      ['ecore-1', 'deleted-metamodel-2'],
+      ['deleted-metamodel-2', 'deleted-metamodel-4'],
+    ]);
+    // Saving, building, views and the project read the canvas's own nodes and edges, without them.
+    expect(nodeIds()).toEqual(['ecore-1', 'ecore-3']);
+    expect(edgeIds()).toEqual([]);
+  });
+
+  it('are replaced as a whole', () => {
+    const { ref } = renderCanvas({ collaboration: collaborationMock() });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    act(() => ref.current.setDeletedMetaModels({ metaModels: [{ sourceId: 5, name: 'Door', position: { x: 1, y: 1 } }], relations: [] }));
+
+    expect(drawnDeleted().map((n: Node) => n.id)).toEqual(['deleted-metamodel-5']);
+    expect(flow.props.edges.some((e: Edge) => e.type === 'deletedRelation')).toBe(false);
+  });
+
+  it('can be restored by a user who may change the project', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    act(() => drawnDeleted()[0].data.actions.onRestore(2));
+
+    expect(collaboration.restoreModel).toHaveBeenCalledWith(2);
+  });
+
+  it('are deleted for good only once the user confirmed', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    act(() => drawnDeleted()[0].data.actions.onRequestDeletePermanently(2, 'Brake'));
+    expect(screen.getByText(/Delete "Brake" permanently\?/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(collaboration.deleteModelPermanently).not.toHaveBeenCalled();
+
+    act(() => drawnDeleted()[0].data.actions.onRequestDeletePermanently(2, 'Brake'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(collaboration.deleteModelPermanently).toHaveBeenCalledWith(2);
+  });
+
+  it('are dragged by a user who may change the project, and where they are let go is written into the project once', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+    expect(drawnDeleted()[0].draggable).toBe(true);
+
+    act(() => flow.props.onNodesChange([{ id: 'deleted-metamodel-2', type: 'position', position: { x: 150, y: 10 }, dragging: true }]));
+    act(() => flow.props.onNodesChange([{ id: 'deleted-metamodel-2', type: 'position', position: { x: 180, y: 20 }, dragging: true }]));
+    expect(drawnDeleted()[0].position).toEqual({ x: 180, y: 20 });
+    // The project's positions don't take it away from under the pointer.
+    act(() => ref.current.setDeletedMetaModels(deleted));
+    expect(drawnDeleted()[0].position).toEqual({ x: 180, y: 20 });
+    expect(collaboration.moveDeletedModels).not.toHaveBeenCalled();
+
+    act(() => flow.props.onNodesChange([{ id: 'deleted-metamodel-2', type: 'position', dragging: false }]));
+
+    expect(collaboration.moveDeletedModels).toHaveBeenCalledTimes(1);
+    expect(collaboration.moveDeletedModels).toHaveBeenCalledWith(new Map([[2, { x: 180, y: 20 }]]));
+    expect(ref.current.getNodes().map((n: Node) => n.id)).toEqual(['ecore-1']);
+  });
+
+  it('are deleted again after being restored, and come back greyed out', () => {
+    initial.nodes = [box(1, 0, 0)];
+    initial.edges = [];
+    const collaboration = collaborationMock();
+    const { ref, nodeIds } = renderCanvas({ collaboration });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+    act(() => drawnDeleted()[0].data.actions.onRestore(2));
+    expect(collaboration.restoreModel).toHaveBeenCalledWith(2);
+    // What the project then shows on the canvas: the box is back, and no longer deleted.
+    act(() => {
+      ref.current.addEcoreFile('M2.ecore', '<ecore:EPackage name="m2"/>', {
+        metaModelId: 102, metaModelSourceId: 2, displayName: 'Brake', fromServerLoad: true, keepSelection: true,
+        position: { x: 100, y: 0 }, exactPosition: true,
+      });
+      ref.current.setDeletedMetaModels({ metaModels: [deleted.metaModels[1]], relations: [] });
+    });
+    expect(drawnDeleted().map((n: Node) => n.id)).toEqual(['deleted-metamodel-4']);
+
+    const restored = flow.props.nodes.find((n: Node) => n.id === 'ecore-102');
+    act(() => restored.data.onRequestDelete(restored.id));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(collaboration.removeModels).toHaveBeenCalledWith([2]);
+    expect(nodeIds()).toEqual(['ecore-1']);
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    expect(drawnDeleted().map((n: Node) => n.id)).toEqual(['deleted-metamodel-2', 'deleted-metamodel-4']);
+  });
+
+  it('are shown to a viewer without any action', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const { ref } = renderCanvas({ collaboration: collaborationMock(), readOnly: true });
+
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    expect(drawnDeleted()).toHaveLength(2);
+    expect(drawnDeleted().every((n: Node) => n.data.actions === undefined)).toBe(true);
+    expect(drawnDeleted().every((n: Node) => n.draggable === false)).toBe(true);
+  });
+
+  it('cannot be moved by a viewer', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration, readOnly: true });
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    act(() => flow.props.onNodesChange([{ id: 'deleted-metamodel-2', type: 'position', position: { x: 150, y: 10 }, dragging: true }]));
+    act(() => flow.props.onNodesChange([{ id: 'deleted-metamodel-2', type: 'position', dragging: false }]));
+
+    expect(drawnDeleted()[0].position).toEqual({ x: 100, y: 0 });
+    expect(collaboration.moveDeletedModels).not.toHaveBeenCalled();
+  });
+
+  it('are hidden while the reaction view shows the classes', () => {
+    initial.nodes = [box(1, 0, 0)];
+    const { ref } = renderCanvas({ collaboration: collaborationMock(), addReactionMode: true });
+
+    act(() => ref.current.setDeletedMetaModels(deleted));
+
+    expect(drawnDeleted().every((n: Node) => n.hidden)).toBe(true);
   });
 });

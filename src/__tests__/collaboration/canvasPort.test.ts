@@ -27,6 +27,8 @@ function fakeCanvas(nodes: Node[] = [], snapshot = { metaModelIds: [] as number[
     setEcorePositions: vi.fn(() => { calls.push('move'); }),
     upsertReactionRelation: vi.fn((r: any) => { calls.push(`upsert ${r.sourceId}->${r.targetId}`); }),
     removeReactionRelation: vi.fn((s: number, t: number) => { calls.push(`remove relation ${s}->${t}`); }),
+    setVsumCircle: vi.fn(),
+    setDeletedMetaModels: vi.fn(() => { calls.push('deleted'); }),
   };
   return { handle, calls };
 }
@@ -208,5 +210,27 @@ describe('showing changes of the shared project', () => {
 
     await expect(t.port.apply({ ...noChanges(), removedModels: [1], addedModels: [{ sourceId: 2, name: 'x', position: null }] })).resolves.toBeUndefined();
     expect(t.deps.resolveMetaModel).not.toHaveBeenCalled();
+  });
+});
+
+describe('showing what is deleted', () => {
+  it('replaces the deleted metamodels and relations the canvas shows', () => {
+    const t = port();
+
+    t.port.showDeleted({
+      models: new Map([[2, { sourceId: 2, name: 'Brake', position: { x: 1, y: 2 }, copy: { projectMetaModelId: 1, ecoreFileId: 2, genModelFileId: null } }]]),
+      relations: new Map([[pairKey(1, 2), { key: '7', sourceId: 1, targetId: 2 }]]),
+    });
+
+    expect(t.canvas.handle.setDeletedMetaModels).toHaveBeenCalledWith({
+      metaModels: [{ sourceId: 2, name: 'Brake', position: { x: 1, y: 2 } }],
+      relations: [{ sourceId: 1, targetId: 2 }],
+    });
+  });
+
+  it('does nothing if the canvas is gone', () => {
+    const t = port({ getCanvas: () => null });
+
+    expect(() => t.port.showDeleted({ models: new Map(), relations: new Map() })).not.toThrow();
   });
 });

@@ -54,6 +54,38 @@ export interface ProjectState {
   vsumCircle: VsumCircle | null;
 }
 
+/** A soft-deleted metamodel, which the canvas shows greyed out until it is restored or deleted for good. */
+export interface DeletedModelState {
+  /** Library ID of the metamodel. */
+  sourceId: number;
+  name: string;
+  /** Position on the canvas; `null` if the document has none. */
+  position: Position | null;
+  /** The project's copy, which the backend keeps for a removed metamodel. */
+  copy?: ModelCopy;
+}
+
+/** A relation that is shown greyed out, because one of its metamodels is soft-deleted. */
+export interface DeletedRelationState {
+  /** Key of the relation in the document. */
+  key: string;
+  sourceId: number;
+  targetId: number;
+}
+
+/**
+ * What of the project is deleted but can still be restored: the soft-deleted metamodels, and the
+ * relations of the project to one of them, which come back with them. A metamodel that is to be
+ * deleted for good (`permanentlyDeleted`) isn't part of it, nor is a relation that was deleted
+ * itself.
+ */
+export interface DeletedState {
+  /** Keyed by library ID. */
+  models: Map<number, DeletedModelState>;
+  /** One per pair of metamodels, keyed by {@link pairKey}. */
+  relations: Map<string, DeletedRelationState>;
+}
+
 /** What changed between two states, to be applied to the canvas. */
 export interface ProjectChanges {
   addedModels: ModelState[];
@@ -96,6 +128,7 @@ export function hasChanges(changes: ProjectChanges): boolean {
 /**
  * Reads the project from the document. Elements that are soft-deleted or can't be read are left
  * out, and so are relations to a metamodel that isn't live. Reading never changes the document.
+ * What is deleted is read by {@link readDeletedState}.
  */
 export function readProjectState(doc: Y.Doc): ProjectState {
   const layout = doc.getMap(LAYOUT);
@@ -113,7 +146,7 @@ function readModels(doc: Y.Doc, positions: unknown): Map<number, ModelState> {
   const models = new Map<number, ModelState>();
   for (const [key, element] of sortedEntries(doc.getMap(MODELS))) {
     const sourceId = parseModelKey(key);
-    if (sourceId === null || !(element instanceof Y.Map) || isDeleted(element)) {
+    if (sourceId === null || !(element instanceof Y.Map) || isDeleted(element) || isPermanentlyDeleted(element)) {
       continue;
     }
     const name = field<ModelFields>(element, 'name');
@@ -150,9 +183,15 @@ function readRelation(key: string, element: unknown, models: Map<number, ModelSt
   if (!(element instanceof Y.Map) || isDeleted(element)) {
     return null;
   }
+  const relation = readRelationFields(key, element);
+  return relation !== null && models.has(relation.sourceId) && models.has(relation.targetId) ? relation : null;
+}
+
+/** The fields of a relation element, whether it is deleted or not; `null` if its metamodels can't be read. */
+function readRelationFields(key: string, element: Y.Map<unknown>): RelationCandidate | null {
   const sourceId = field<RelationFields>(element, 'sourceId');
   const targetId = field<RelationFields>(element, 'targetId');
-  if (!isId(sourceId) || !isId(targetId) || !models.has(sourceId) || !models.has(targetId)) {
+  if (!isId(sourceId) || !isId(targetId)) {
     return null;
   }
   const reactionFileId = field<RelationFields>(element, 'reactionFileId');
@@ -180,16 +219,121 @@ function readRelations(doc: Y.Doc, models: Map<number, ModelState>): Map<string,
   }
   const relations = new Map<string, RelationState>();
   for (const [pair, list] of candidates) {
-    // Entries are in the order of their keys. The same pick as the server's writeback: the relation
-    // the backend has, then one that is configured, then the smallest key.
-    const chosen =
-      list.find((relation) => relation.backendId !== null) ??
-      list.find((relation) => relation.reactionFileId !== null || relation.fineGranular.length > 0) ??
-      list[0];
-    const { backendId: _backendId, ...state } = chosen;
+    const { backendId: _backendId, ...state } = pickRelation(list);
     relations.set(pair, state);
   }
   return relations;
+}
+
+/**
+ * The relation shown for a pair that has several. Entries are in the order of their keys. The same
+ * pick as the server's writeback: the relation the backend has, then one that is configured, then
+ * the smallest key.
+ */
+function pickRelation(list: RelationCandidate[]): RelationCandidate {
+  return (
+    list.find((relation) => relation.backendId !== null) ??
+    list.find((relation) => relation.reactionFileId !== null || relation.fineGranular.length > 0) ??
+    list[0]
+  );
+}
+
+/**
+ * Reads what is deleted but can be restored: the soft-deleted metamodels, unless they are to be
+ * deleted for good, and the relations to them that are to be shown greyed out. Those are the
+ * relations between two metamodels the document has (live or soft-deleted, at least one of them
+ * soft-deleted), that are live themselves or were deleted together with a metamodel
+ * (`softDeletedVia`). A relation that was deleted itself stays hidden. There is one per pair,
+ * picked like the live ones. Reading never changes the document.
+ */
+export function readDeletedState(doc: Y.Doc): DeletedState {
+  const { models, present } = readDeletedModels(doc);
+  return { models, relations: readDeletedRelations(doc, present) };
+}
+
+/**
+ * Reads the soft-deleted metamodels that aren't to be deleted for good, and which metamodels the
+ * document has at all (`present`: library ID → whether it is soft-deleted).
+ */
+function readDeletedModels(doc: Y.Doc): { models: Map<number, DeletedModelState>; present: Map<number, boolean> } {
+  const positions = doc.getMap(LAYOUT).get(LAYOUT_META_MODELS);
+  const models = new Map<number, DeletedModelState>();
+  const present = new Map<number, boolean>();
+  for (const [key, element] of sortedEntries(doc.getMap(MODELS))) {
+    const sourceId = parseModelKey(key);
+    if (sourceId === null || !(element instanceof Y.Map) || isPermanentlyDeleted(element)) {
+      continue;
+    }
+    const deleted = isDeleted(element);
+    present.set(sourceId, deleted);
+    if (deleted) {
+      models.set(sourceId, toDeletedModel(sourceId, element, positions instanceof Y.Map ? positions.get(key) : undefined));
+    }
+  }
+  return { models, present };
+}
+
+function toDeletedModel(sourceId: number, element: Y.Map<unknown>, position: unknown): DeletedModelState {
+  const name = field<ModelFields>(element, 'name');
+  const copy = readCopy(element);
+  return {
+    sourceId,
+    name: typeof name === 'string' ? name : '',
+    position: toPosition(position),
+    ...(copy === undefined ? {} : { copy }),
+  };
+}
+
+/** Reads the relations to show greyed out, one per pair (see {@link readDeletedState}). */
+function readDeletedRelations(doc: Y.Doc, present: Map<number, boolean>): Map<string, DeletedRelationState> {
+  const candidates = new Map<string, RelationCandidate[]>();
+  for (const [key, element] of sortedEntries(doc.getMap(RELATIONS))) {
+    const relation = readShownDeletedRelation(key, element, present);
+    if (relation !== null) {
+      const pair = pairKey(relation.sourceId, relation.targetId);
+      candidates.set(pair, [...(candidates.get(pair) ?? []), relation]);
+    }
+  }
+  const relations = new Map<string, DeletedRelationState>();
+  for (const [pair, list] of candidates) {
+    const { key, sourceId, targetId } = pickRelation(list);
+    relations.set(pair, { key, sourceId, targetId });
+  }
+  return relations;
+}
+
+/**
+ * The relation in an element if it is to be shown greyed out: live or deleted together with a
+ * metamodel, between two metamodels the document has, at least one of them soft-deleted.
+ */
+function readShownDeletedRelation(
+  key: string,
+  element: unknown,
+  present: Map<number, boolean>,
+): RelationCandidate | null {
+  if (!(element instanceof Y.Map)) {
+    return null;
+  }
+  if (isDeleted(element) && typeof field<RelationFields>(element, 'softDeletedVia') !== 'string') {
+    return null;
+  }
+  const relation = readRelationFields(key, element);
+  if (relation === null) {
+    return null;
+  }
+  const sourceDeleted = present.get(relation.sourceId);
+  const targetDeleted = present.get(relation.targetId);
+  return sourceDeleted !== undefined && targetDeleted !== undefined && (sourceDeleted || targetDeleted)
+    ? relation
+    : null;
+}
+
+/** Whether two deleted states show the same on the canvas. */
+export function isSameDeletedState(a: DeletedState, b: DeletedState): boolean {
+  return (
+    canonicalJson([...a.models.values()]) === canonicalJson([...b.models.values()]) &&
+    canonicalJson([...a.relations.values()]) === canonicalJson([...b.relations.values()])
+  );
 }
 
 /**
@@ -264,6 +408,11 @@ function diffRelations(
 
 function isDeleted(element: Y.Map<unknown>): boolean {
   return field<ModelFields>(element, 'softDeleted') === true;
+}
+
+/** Whether a metamodel is to be deleted for good: it is neither live nor shown as deleted. */
+function isPermanentlyDeleted(element: Y.Map<unknown>): boolean {
+  return field<ModelFields>(element, 'permanentlyDeleted') === true;
 }
 
 /** Reads a field of an element. The key must be a field of `T`, so renaming a field is noticed. */

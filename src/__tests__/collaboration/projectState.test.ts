@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { LAYOUT, LAYOUT_META_MODELS, LAYOUT_REACTIONS, LAYOUT_VSUM_CIRCLE, MODELS, RELATIONS } from '../../collaboration/document';
-import { diffProjectState, hasChanges, pairKey, readProjectState } from '../../collaboration/projectState';
+import {
+  diffProjectState,
+  hasChanges,
+  isSameDeletedState,
+  pairKey,
+  readDeletedState,
+  readProjectState,
+} from '../../collaboration/projectState';
 import { buildDocument, copyOf, saveCopy } from './testDocuments';
 
 const LOW_CODE = { id: 5, sourceId: 'a', targetId: 'b', lowCodeReactionRequestBase: { name: 'x' } };
@@ -276,5 +283,104 @@ describe('the VSUM circle', () => {
     expect(hasChanges(diffProjectState(first, second))).toBe(true);
     expect(diffProjectState(second, readProjectState(doc)).vsumCircle).toBeUndefined();
     expect(diffProjectState(second, without).vsumCircle).toBeUndefined();
+  });
+});
+
+/** Marks a metamodel as to be deleted for good, as a client does. */
+function deletePermanently(doc: Y.Doc, id: number): void {
+  (doc.getMap(MODELS).get(String(id)) as Y.Map<unknown>).set('permanentlyDeleted', true);
+}
+
+describe('readDeletedState', () => {
+  it('reads the soft-deleted metamodels with their names, positions and copies, and nothing live', () => {
+    const doc = buildDocument({
+      models: [
+        { id: 1, name: 'Car', x: 10, y: 20 },
+        { id: 2, name: 'Brake', x: 30, y: 40, softDeleted: true },
+        { id: 3, name: 'Wheel', softDeleted: true },
+      ],
+    });
+
+    const { models } = readDeletedState(doc);
+
+    expect([...models.values()]).toEqual([
+      { sourceId: 2, name: 'Brake', position: { x: 30, y: 40 }, copy: copyOf(2) },
+      { sourceId: 3, name: 'Wheel', position: null, copy: copyOf(3) },
+    ]);
+  });
+
+  it('leaves out a metamodel that is to be deleted for good, and its relations; it is not live either', () => {
+    const doc = buildDocument({
+      models: [{ id: 1 }, { id: 2, softDeleted: true }, { id: 3 }],
+      relations: [{ backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' }],
+    });
+    deletePermanently(doc, 2);
+    // Set on a metamodel that is not soft-deleted, it still counts as gone.
+    deletePermanently(doc, 3);
+
+    const deleted = readDeletedState(doc);
+
+    expect(deleted.models.size).toBe(0);
+    expect(deleted.relations.size).toBe(0);
+    expect([...readProjectState(doc).models.keys()]).toEqual([1]);
+  });
+
+  it('reads the relations deleted together with a metamodel, to live and to deleted metamodels', () => {
+    const doc = buildDocument({
+      models: [{ id: 1 }, { id: 2, softDeleted: true }, { id: 3, softDeleted: true }],
+      relations: [
+        { backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' },
+        { backendId: 8, sourceId: 2, targetId: 3, softDeleted: true, softDeletedVia: '3' },
+      ],
+    });
+
+    expect([...readDeletedState(doc).relations.entries()]).toEqual([
+      [pairKey(1, 2), { key: '7', sourceId: 1, targetId: 2 }],
+      [pairKey(2, 3), { key: '8', sourceId: 2, targetId: 3 }],
+    ]);
+  });
+
+  it('reads a relation that is live itself but ends at a deleted metamodel', () => {
+    const doc = buildDocument({
+      models: [{ id: 1 }, { id: 2, softDeleted: true }],
+      relations: [{ backendId: 7, sourceId: 1, targetId: 2 }],
+    });
+
+    expect([...readDeletedState(doc).relations.keys()]).toEqual([pairKey(1, 2)]);
+    expect(readProjectState(doc).relations.size).toBe(0);
+  });
+
+  it('hides a relation that was deleted itself, relations between live metamodels, and those to unknown metamodels', () => {
+    const doc = buildDocument({
+      models: [{ id: 1 }, { id: 2, softDeleted: true }, { id: 3 }],
+      relations: [
+        { backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: null },
+        { backendId: 8, sourceId: 1, targetId: 3 },
+        { backendId: 9, sourceId: 2, targetId: 4, softDeleted: true, softDeletedVia: '2' },
+      ],
+    });
+
+    expect(readDeletedState(doc).relations.size).toBe(0);
+  });
+
+  it('shows one relation for a pair that has several, picked like the live ones', () => {
+    const doc = buildDocument({
+      models: [{ id: 1 }, { id: 2, softDeleted: true }],
+      relations: [
+        { key: 'a', sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' },
+        { key: 'b', backendId: 7, sourceId: 1, targetId: 2, softDeleted: true, softDeletedVia: '2' },
+      ],
+    });
+
+    expect([...readDeletedState(doc).relations.values()]).toEqual([{ key: 'b', sourceId: 1, targetId: 2 }]);
+  });
+
+  it('tells whether two deleted states show the same', () => {
+    const doc = buildDocument({ models: [{ id: 1 }, { id: 2, softDeleted: true, x: 1, y: 1 }] });
+    const before = readDeletedState(doc);
+
+    expect(isSameDeletedState(before, readDeletedState(doc))).toBe(true);
+    (doc.getMap(LAYOUT).get(LAYOUT_META_MODELS) as Y.Map<unknown>).set('2', { x: 5, y: 5 });
+    expect(isSameDeletedState(before, readDeletedState(doc))).toBe(false);
   });
 });

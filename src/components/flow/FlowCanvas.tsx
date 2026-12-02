@@ -24,6 +24,8 @@ import { UMLRelationship } from './UMLRelationship';
 import { layoutExpandedUmlEdges } from '../../utils/expandedUmlLayout';
 import { ReactionRelationship } from './ReactionRelationship';
 import { EcoreFileBox } from './EcoreFileBox';
+import { DeletedMetaModelBox } from './DeletedMetaModelBox';
+import { DeletedRelationEdge } from './DeletedRelationEdge';
 import { metaModelDisplayColor } from '../../utils/metaModelColors';
 import { ConnectionLine } from './ConnectionLine';
 import { ReactionEditorModal } from './ReactionEditorModal';
@@ -114,11 +116,22 @@ import type { Position as SharedPosition } from '../../collaboration/document';
 import type { CanvasCollaboration } from '../../collaboration/canvasSync';
 import type { UndoHistory } from '../../collaboration/projectDocument';
 import {
+  DELETED_META_MODEL_NODE_TYPE,
+  DELETED_RELATION_EDGE_TYPE,
+  buildDeletedMetaModelNodes,
+  buildDeletedRelationEdges,
+  deletedMetaModelMoves,
   metaModelDocumentId,
+  moveDeletedMetaModels,
   moveMetaModelBoxes,
+  placeDeletedMetaModels,
   removeMetaModelFromCanvas,
   removeReactionEdge,
   upsertReactionEdge,
+  withoutDeletedElementChanges,
+  type DeletedMetaModelActions,
+  type DeletedMetaModels,
+  type PlacedDeletedMetaModel,
 } from './flowCanvasCollaboration';
 import { computeParallelEdgeReorder } from './flowCanvasEdgeReorder';
 import {
@@ -238,11 +251,13 @@ const nodeTypes = {
   ghost: GhostNode,
   eobject: EObjectNode,
   boundingBox: BoundingBoxNode,
+  [DELETED_META_MODEL_NODE_TYPE]: DeletedMetaModelBox,
 };
 const edgeTypes = {
   uml: UMLRelationship,
   reactions: ReactionRelationship,
   'fine-granular-reaction': ReactionRelationship,
+  [DELETED_RELATION_EDGE_TYPE]: DeletedRelationEdge,
 };
 
 /** Smallest radius the Views circle can be dragged down to. */
@@ -303,6 +318,11 @@ export interface FlowCanvasHandle {
    * moved or placed because of it.
    */
   setVsumCircle: (circle: Circle, confirmed: boolean) => void;
+  /**
+   * Shows the metamodels the shared project has deleted, greyed out, with the relations to them,
+   * instead of those shown before. They aren't part of the canvas's nodes and edges.
+   */
+  setDeletedMetaModels: (deleted: DeletedMetaModels) => void;
 }
 
 interface FlowCanvasProps {
@@ -687,6 +707,59 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     // With the shared project the circle is the document's. Until this client has it from there it
     // may still be replaced, so no box is clamped to it or placed in it (see CanvasSync.seedVsumCircle).
     const [circleConfirmed, setCircleConfirmed] = useState(false);
+
+    // Metamodels the shared project has deleted. They are drawn, but aren't part of `nodes`/`edges`.
+    const [shownDeleted, setShownDeleted] = useState<{
+      metaModels: PlacedDeletedMetaModel[];
+      relations: DeletedMetaModels['relations'];
+    }>({ metaModels: [], relations: [] });
+    const [pendingPermanentDelete, setPendingPermanentDelete] = useState<{ sourceId: number; name: string } | null>(null);
+    const deletedMetaModelActions = useMemo<DeletedMetaModelActions | undefined>(() => (
+      writesToProject && editable && !umlModalOpen
+        ? {
+          onRestore: (sourceId) => collaborationRef.current?.restoreModel(sourceId),
+          onRequestDeletePermanently: (sourceId, name) => setPendingPermanentDelete({ sourceId, name }),
+        }
+        : undefined
+    ), [writesToProject, editable, umlModalOpen]);
+    useEffect(() => {
+      if (!deletedMetaModelActions) setPendingPermanentDelete(null);
+    }, [deletedMetaModelActions]);
+    const shownDeletedRef = useRef(shownDeleted);
+    shownDeletedRef.current = shownDeleted;
+    /** Deleted metamodels the user is dragging; the project's positions don't move them meanwhile. */
+    const draggedDeletedRef = useRef<Set<number>>(new Set());
+
+    /**
+     * The user drags deleted metamodels: they follow the pointer, and where they are let go is
+     * written into the project, as one step.
+     */
+    const handleDeletedMetaModelMoves = useCallback((changes: any[]) => {
+      const moves = deletedMetaModelMoves(changes);
+      if (moves.length === 0) return;
+      if (!deletedMetaModelActions) {
+        draggedDeletedRef.current.clear();
+        return;
+      }
+      const positions = new Map(moves.flatMap(move => (move.position ? [[move.sourceId, move.position] as const] : [])));
+      const current = shownDeletedRef.current;
+      const next = moveDeletedMetaModels(current.metaModels, positions);
+      if (next !== current.metaModels) {
+        const moved = { ...current, metaModels: next };
+        shownDeletedRef.current = moved;
+        setShownDeleted(moved);
+      }
+      const letGo = new Map<number, SharedPosition>();
+      for (const move of moves) {
+        if (move.dragging) {
+          draggedDeletedRef.current.add(move.sourceId);
+        } else if (draggedDeletedRef.current.delete(move.sourceId) || move.position) {
+          const placed = shownDeletedRef.current.metaModels.find(model => model.sourceId === move.sourceId);
+          if (placed) letGo.set(move.sourceId, placed.position);
+        }
+      }
+      if (letGo.size > 0) collaborationRef.current?.moveDeletedModels(letGo);
+    }, [deletedMetaModelActions]);
     const circleClampEnabled = collaboration === undefined || circleConfirmed;
     const [circle, setCircle] = useCircleContainment(nodes, {
       // Editors recompute the shared circle once they have it; viewers only while there is none.
@@ -867,7 +940,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [addReactionMode, readOnly]);
 
     const onNodesChange = useCallback((allChanges: any) => {
-      const changes = takeModelSelectChanges(allChanges);
+      handleDeletedMetaModelMoves(allChanges);
+      const changes = takeModelSelectChanges(withoutDeletedElementChanges<any>(allChanges));
       if (changes.length === 0) return;
       if (readOnly && changes.some(isReadOnlyBlockedNodeChange)) return;
       if (locked && changes.some(isLockedBlockedNodeChange)) return;
@@ -908,9 +982,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       );
       persistLayoutAfterDrag(nextNodes);
       if (umlModalOpen) setEdges(clearUmlCustomControlPoints);
-    }, [originalOnNodesChange, recalculateEdgeHandles, circle, circleVisible, circleClampEnabled, umlModalOpen, detailModel, setEdges, readOnly, locked, edges, takeModelSelectChanges, trackNodeDrag, persistLayoutAfterDrag]);
+    }, [handleDeletedMetaModelMoves, originalOnNodesChange, recalculateEdgeHandles, circle, circleVisible, circleClampEnabled, umlModalOpen, detailModel, setEdges, readOnly, locked, edges, takeModelSelectChanges, trackNodeDrag, persistLayoutAfterDrag]);
 
-    const guardedOnEdgesChange = useCallback((allChanges: any) => {
+    const guardedOnEdgesChange = useCallback((allEdgeChanges: any) => {
+      const allChanges: any[] = withoutDeletedElementChanges<any>(allEdgeChanges);
       const changes = boxSelectionRef.current
         ? allChanges.filter((c: any) => c.type !== 'select')
         : allChanges;
@@ -2059,6 +2134,24 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       setEdges(current => removeReactionEdge(nodesRef.current, current, sourceId, targetId));
     }, [setEdges]);
 
+    const setDeletedMetaModels = useCallback((deleted: DeletedMetaModels) => {
+      setShownDeleted(previous => {
+        // A deleted metamodel the user is dragging stays under the pointer.
+        const dragged = new Map(previous.metaModels
+          .filter(model => draggedDeletedRef.current.has(model.sourceId))
+          .map(model => [model.sourceId, model.position]));
+        const placed = placeDeletedMetaModels(
+          deleted.metaModels,
+          previous.metaModels,
+          nodesRef.current.filter(n => n.type === 'ecoreFile'),
+          occupied => findFreeEcorePosition(occupied),
+        );
+        const next = { metaModels: moveDeletedMetaModels(placed, dragged), relations: deleted.relations };
+        shownDeletedRef.current = next;
+        return next;
+      });
+    }, []);
+
     useImperativeHandle(ref, () => ({
       handleToolClick,
       loadDiagramData,
@@ -2096,7 +2189,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       upsertReactionRelation,
       removeReactionRelation,
       setVsumCircle,
-    }), [setVsumCircle, removeEcoreFileBySourceId, setEcorePositions, upsertReactionRelation, removeReactionRelation, openViewTypeFileAt, handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, openReactionFileAt, openMetaModelFile, establishBaseline, locked]);
+      setDeletedMetaModels,
+    }), [setVsumCircle, setDeletedMetaModels, removeEcoreFileBySourceId, setEcorePositions, upsertReactionRelation, removeReactionRelation, openViewTypeFileAt, handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, openReactionFileAt, openMetaModelFile, establishBaseline, locked]);
 
     // ── Render mapping ────────────────────────────────────────────────────────
 
@@ -2221,6 +2315,25 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       [uniqueEdges, edgeMapContext],
     );
 
+    // Deleted metamodels and the relations to them, drawn on top of the canvas's own nodes and edges.
+    // Like the live boxes, they are hidden while the reaction view shows the classes.
+    const deletedNodes = useMemo(
+      () => buildDeletedMetaModelNodes(shownDeleted.metaModels, nodes, {
+        actions: deletedMetaModelActions,
+        hidden: !!addReactionMode,
+      }),
+      [shownDeleted.metaModels, nodes, deletedMetaModelActions, addReactionMode],
+    );
+    const deletedEdges = useMemo(
+      () => buildDeletedRelationEdges(shownDeleted.relations, nodes, deletedNodes),
+      [shownDeleted.relations, nodes, deletedNodes],
+    );
+    const drawnNodes = deletedNodes.length > 0 ? [...mappedNodes, ...deletedNodes] : mappedNodes;
+    const drawnEdges = useMemo(
+      () => (deletedEdges.length > 0 ? [...mappedEdges, ...deletedEdges] : mappedEdges),
+      [mappedEdges, deletedEdges],
+    );
+
     const ecoreNodes = nodes.filter(n => n.type === 'ecoreFile');
     const linkedViewTypes = linkViewTypesToNodes(
       viewTypes,
@@ -2313,8 +2426,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       >
         <ReactFlow
           defaultViewport={initialViewport}
-          nodes={mappedNodes}
-          edges={mappedEdges}
+          nodes={drawnNodes}
+          edges={drawnEdges}
           onNodesChange={onNodesChange}
           {...collaborationFlowProps(collaboration)}
           onEdgesChange={guardedOnEdgesChange}
@@ -2535,6 +2648,20 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
             />
           </DragablePanel>
         )}
+
+        <ConfirmDialog
+          isOpen={pendingPermanentDelete !== null}
+          title="Delete permanently"
+          message={`Delete "${pendingPermanentDelete?.name ?? ''}" permanently? It is removed from the project together with its relations, for everyone, and can no longer be restored. Connected metamodels stay.`}
+          confirmText="Delete permanently"
+          cancelText="Cancel"
+          variant="danger"
+          onCancel={() => setPendingPermanentDelete(null)}
+          onConfirm={() => {
+            if (pendingPermanentDelete) collaborationRef.current?.deleteModelPermanently(pendingPermanentDelete.sourceId);
+            setPendingPermanentDelete(null);
+          }}
+        />
 
         {/* Confirm delete fine-granular reaction */}
         <ConfirmDialog
