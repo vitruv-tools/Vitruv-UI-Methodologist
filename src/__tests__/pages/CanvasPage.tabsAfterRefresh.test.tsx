@@ -76,7 +76,7 @@ vi.mock('../../services/api', () => ({
     getRuleSets: vi.fn().mockResolvedValue([]),
     getFile: vi.fn(),
     removeVsumMember: vi.fn(),
-    buildVsum: vi.fn(),
+    requestVsumBuild: vi.fn(),
     downloadVsumProject: vi.fn(),
     downloadVsumJar: vi.fn(),
     downloadVsumBundle: vi.fn(),

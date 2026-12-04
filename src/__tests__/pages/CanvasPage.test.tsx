@@ -1,6 +1,6 @@
 import type { Mock, MockInstance } from 'vitest';
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CanvasPage } from '../../pages/CanvasPage';
 import { apiService } from '../../services/api';
 import { useModalBodyLock } from '../../components/ui/modalUtils';
@@ -111,7 +111,7 @@ vi.mock('../../services/api', () => ({
     getRuleSets: vi.fn().mockResolvedValue([]),
     getFile: vi.fn(),
     removeVsumMember: vi.fn(),
-    buildVsum: vi.fn(),
+    requestVsumBuild: vi.fn(),
     downloadVsumProject: vi.fn(),
     downloadVsumJar: vi.fn(),
     downloadVsumBundle: vi.fn(),
@@ -326,8 +326,28 @@ describe('CanvasPage save shortcut', () => {
 });
 
 describe('CanvasPage build check', () => {
+  const POLL_INTERVAL_MS = 2000;
   const checkBuild = () =>
     fireEvent.click(screen.getByRole('button', { name: /Check build/ }));
+  const asyncBuild = (status: string, extra: Record<string, unknown> = {}) =>
+    ({ data: { id: 5, vsumId: 10, status, ...extra }, message: '' });
+  const popup = () => screen.queryByTestId('canvas-popup-notification');
+  const advancePolling = (ms = POLL_INTERVAL_MS) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+  /** Lets the build queue on start and fail with the given details at the first poll. */
+  const failBuild = (details: Record<string, unknown>) => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('FAILED', details));
+  };
+
+  /** Opens project A with real timers, then fakes them so polling runs only when advanced. */
+  const openProject = async () => {
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+    vi.useFakeTimers();
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -339,97 +359,260 @@ describe('CanvasPage build check', () => {
     (apiService.getVsumDetails as Mock).mockResolvedValue(vsumDetails(10, 'Project A'));
   });
 
-  it('reports the constraint rule sets built into the VSUM', async () => {
-    (apiService.buildVsum as Mock).mockResolvedValue({
-      data: { constraintRuleSets: ['Komponenten', 'Preise'] },
-      message: 'The build was successful.',
-    });
-    render(<CanvasPage />);
-    await waitForProject('Project A');
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('starts an async build and polls it until it succeeds', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock)
+      .mockResolvedValueOnce(asyncBuild('RUNNING'))
+      .mockResolvedValueOnce(asyncBuild('SUCCEEDED', { constraintRuleSets: ['Komponenten', 'Preise'] }));
+    await openProject();
 
     checkBuild();
+    await advancePolling(0);
 
-    expect(
-      await screen.findByText(
-        'This VSUM can be built. It includes 2 constraint rule sets: Komponenten, Preise.',
-      ),
-    ).toBeInTheDocument();
+    expect(apiService.requestVsumBuild).toHaveBeenCalledTimes(1);
+    expect(apiService.requestVsumBuild).toHaveBeenCalledWith(10);
+    expect(popup()).toHaveTextContent('Checking whether this VSUM can be built…');
+
+    await advancePolling();
+    expect(apiService.getVsumBuild).toHaveBeenCalledTimes(1);
+    expect(popup()).toHaveTextContent('Checking whether this VSUM can be built…');
+
+    await advancePolling();
+    expect(apiService.getVsumBuild).toHaveBeenCalledTimes(2);
+    expect(apiService.getVsumBuild).toHaveBeenLastCalledWith(10, 5);
+    expect(popup()).toHaveTextContent(
+      'This VSUM can be built. It includes 2 constraint rule sets: Komponenten, Preise.',
+    );
+  });
+
+  it('reports a reused successful build without polling', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(
+      asyncBuild('SUCCEEDED', { constraintRuleSets: [] }),
+    );
+    await openProject();
+
+    checkBuild();
+    await advancePolling(0);
+
+    expect(popup()).toHaveTextContent('This VSUM can be built. It has no constraint rule sets.');
+    expect(apiService.getVsumBuild).not.toHaveBeenCalled();
+  });
+
+  it('reports a successful build whose rule sets are unknown', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('SUCCEEDED'));
+    await openProject();
+
+    checkBuild();
+    await advancePolling(0);
+
+    expect(screen.getByText('This VSUM can be built.')).toBeInTheDocument();
+  });
+
+  it('does not start a second build while a check is running', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('SUCCEEDED'));
+    await openProject();
+
+    act(() => {
+      checkBuild();
+      checkBuild();
+    });
+    await advancePolling(0);
+    checkBuild();
+    await advancePolling(0);
+
+    expect(apiService.requestVsumBuild).toHaveBeenCalledTimes(1);
+
+    await advancePolling();
+    expect(screen.getByText('This VSUM can be built.')).toBeInTheDocument();
   });
 
   it('explains build failures caused by constraints', async () => {
-    (apiService.buildVsum as Mock).mockRejectedValue(
-      apiError(500, 'Constraint file Preise.ocl refers to unknown metamodel(s) [shop]'),
-    );
-    render(<CanvasPage />);
-    await waitForProject('Project A');
+    failBuild({ errorMessage: 'Constraint file Preise.ocl refers to unknown metamodel(s) [shop]' });
+    await openProject();
 
     checkBuild();
+    await advancePolling();
 
-    const popup = await screen.findByTestId('canvas-popup-notification');
-    await waitFor(() => expect(popup).toHaveTextContent(/The constraints could not be built/));
-    expect(popup).toHaveTextContent(/Rule set "Preise" refers to unknown metamodel/);
+    expect(popup()).toHaveTextContent(/The constraints could not be built/);
+    expect(popup()).toHaveTextContent(/Rule set "Preise" refers to unknown metamodel/);
   });
 
   it('opens Constraints mode from a build failure caused by constraints', async () => {
-    (apiService.buildVsum as Mock).mockRejectedValue(
-      apiError(500, 'Constraint file Preise.ocl refers to unknown metamodel(s) [shop]'),
-    );
-    render(<CanvasPage />);
-    await waitForProject('Project A');
+    failBuild({ errorMessage: 'Constraint file Preise.ocl refers to unknown metamodel(s) [shop]' });
+    await openProject();
     checkBuild();
+    await advancePolling();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Constraints mode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Constraints mode' }));
+    await advancePolling(0);
 
-    expect(await screen.findByTestId('constraints-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('canvas-popup-notification')).not.toBeInTheDocument();
+    expect(screen.getByTestId('constraints-view')).toBeInTheDocument();
+    expect(popup()).not.toBeInTheDocument();
     // the mode is remembered per project, so later tests would start in Constraints mode
     localStorage.removeItem(canvasModeStorageKey(10));
   });
 
-  it('offers no jump to Constraints mode for other build failures', async () => {
-    (apiService.buildVsum as Mock).mockRejectedValue(
-      apiError(500, 'Maven build failed with exit code 1'),
-    );
-    render(<CanvasPage />);
-    await waitForProject('Project A');
-    checkBuild();
+  it('shows other build failures unchanged and offers no jump to Constraints mode', async () => {
+    failBuild({ errorMessage: 'Maven build failed with exit code 1' });
+    await openProject();
 
-    await screen.findByText('Maven build failed with exit code 1');
+    checkBuild();
+    await advancePolling();
+
+    expect(screen.getByText('Maven build failed with exit code 1')).toBeInTheDocument();
+    expect(screen.queryByText(/The constraints could not be built/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open Constraints mode' })).not.toBeInTheDocument();
   });
 
-  it('shows other build failures unchanged', async () => {
-    (apiService.buildVsum as Mock).mockRejectedValue(
-      apiError(500, 'Maven build failed with exit code 1'),
-    );
-    render(<CanvasPage />);
-    await waitForProject('Project A');
+  it('shows structured build problems in the problems dialog instead of the popup', async () => {
+    failBuild({
+      errorMessage: 'Reactions do not match',
+      errorCode: 'VSUM_REACTIONS_ERROR',
+      problems: [{ source: 'REACTIONS', file: 'my.reactions', fileId: 7, line: 3, message: 'Unknown EClass' }],
+    });
+    await openProject();
 
     checkBuild();
+    await advancePolling();
 
-    expect(await screen.findByText('Maven build failed with exit code 1')).toBeInTheDocument();
-    expect(screen.queryByText(/The constraints could not be built/)).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Build check failed' });
+    expect(within(dialog).getByText('my.reactions')).toBeInTheDocument();
+    expect(popup()).not.toBeInTheDocument();
   });
 
-  it('shows structured build problems in the problems dialog instead of the popup', async () => {
-    (apiService.buildVsum as Mock).mockRejectedValue(Object.assign(new Error('Reactions do not match'), {
-      response: {
-        status: 422,
-        data: {
-          message: 'Reactions do not match',
-          errorCode: 'VSUM_REACTIONS_ERROR',
-          problems: [{ source: 'REACTIONS', file: 'my.reactions', fileId: 7, line: 3, message: 'Unknown EClass' }],
-        },
-      },
-    }));
-    render(<CanvasPage />);
-    await waitForProject('Project A');
+  it('explains a missing reaction file the build cannot start without', async () => {
+    (apiService.requestVsumBuild as Mock).mockRejectedValueOnce(
+      apiError(404, 'Reaction file not found for VSUM 10'),
+    );
+    await openProject();
 
     checkBuild();
+    await advancePolling(0);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Build check failed' });
-    expect(within(dialog).getByText('my.reactions')).toBeInTheDocument();
-    expect(screen.queryByTestId('canvas-popup-notification')).not.toBeInTheDocument();
+    expect(popup()).toHaveTextContent(
+      'Check build needs a reaction file between two models. This project has none, so the build stops. Use Save to store the canvas.',
+    );
+    expect(apiService.getVsumBuild).not.toHaveBeenCalled();
+  });
+
+  it('reports an error while polling the build', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock).mockRejectedValueOnce(apiError(503, 'Service unavailable'));
+    await openProject();
+
+    checkBuild();
+    await advancePolling();
+
+    expect(popup()).toHaveTextContent('Service unavailable');
+
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('SUCCEEDED'));
+    checkBuild();
+    await advancePolling(0);
+    expect(apiService.requestVsumBuild).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops polling when the page unmounts', async () => {
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock).mockResolvedValue(asyncBuild('RUNNING'));
+    const { unmount } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    vi.useFakeTimers();
+    checkBuild();
+    await advancePolling();
+    expect(apiService.getVsumBuild).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await advancePolling(POLL_INTERVAL_MS * 5);
+
+    expect(apiService.getVsumBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops polling and shows no result when another project is opened', async () => {
+    (apiService.getVsumDetails as Mock).mockImplementation((vsumId: number) => Promise.resolve(
+      vsumId === 10 ? vsumDetails(10, 'Project A') : vsumDetails(20, 'Project B'),
+    ));
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(asyncBuild('QUEUED'));
+    (apiService.getVsumBuild as Mock).mockResolvedValue(asyncBuild('SUCCEEDED'));
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    vi.useFakeTimers();
+    checkBuild();
+    await advancePolling(0);
+
+    mockRouteId = '20';
+    rerender(<CanvasPage />);
+    await advancePolling(POLL_INTERVAL_MS * 5);
+    vi.useRealTimers();
+    await waitForProject('Project B');
+
+    expect(apiService.getVsumBuild).not.toHaveBeenCalled();
+    expect(popup()).not.toBeInTheDocument();
+  });
+
+  it('lets the next project check its build while the previous request is still pending', async () => {
+    (apiService.getVsumDetails as Mock).mockImplementation((vsumId: number) => Promise.resolve(
+      vsumId === 10 ? vsumDetails(10, 'Project A') : vsumDetails(20, 'Project B'),
+    ));
+    let finishProjectA: (value: unknown) => void = () => undefined;
+    let finishProjectB: (value: unknown) => void = () => undefined;
+    (apiService.requestVsumBuild as Mock)
+      .mockReturnValueOnce(new Promise(resolve => { finishProjectA = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { finishProjectB = resolve; }));
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    checkBuild();
+
+    mockRouteId = '20';
+    rerender(<CanvasPage />);
+    await waitForProject('Project B');
+    checkBuild();
+    expect(apiService.requestVsumBuild).toHaveBeenLastCalledWith(20);
+
+    await act(async () => {
+      finishProjectA(asyncBuild('SUCCEEDED', { constraintRuleSets: ['Rules A'] }));
+    });
+    checkBuild();
+    expect(apiService.requestVsumBuild).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      finishProjectB(asyncBuild('SUCCEEDED', { vsumId: 20, constraintRuleSets: ['Rules B'] }));
+    });
+    expect(
+      await screen.findByText('This VSUM can be built. It includes 1 constraint rule set: Rules B.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Rules A/)).not.toBeInTheDocument();
+  });
+
+  it('shows no result when the build finishes after another project was opened', async () => {
+    let finishViewCount: (value: unknown) => void = () => undefined;
+    let holdProjectA = false;
+    (apiService.getVsumDetails as Mock).mockImplementation((vsumId: number) => {
+      if (vsumId !== 10) return Promise.resolve(vsumDetails(20, 'Project B'));
+      if (!holdProjectA) return Promise.resolve(vsumDetails(10, 'Project A'));
+      return new Promise(resolve => { finishViewCount = resolve; });
+    });
+    (apiService.requestVsumBuild as Mock).mockResolvedValueOnce(
+      asyncBuild('SUCCEEDED', { constraintRuleSets: ['Rules A'] }),
+    );
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    holdProjectA = true;
+    checkBuild();
+    await waitFor(() => expect(apiService.getVsumDetails).toHaveBeenLastCalledWith(10));
+
+    mockRouteId = '20';
+    rerender(<CanvasPage />);
+    await waitForProject('Project B');
+    await act(async () => {
+      finishViewCount(vsumDetails(10, 'Project A'));
+    });
+
+    expect(screen.queryByText(/This VSUM can be built/)).not.toBeInTheDocument();
   });
 });
 
