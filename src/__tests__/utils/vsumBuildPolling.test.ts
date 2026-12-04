@@ -63,6 +63,51 @@ describe('waitForVsumBuild', () => {
       vi.useRealTimers();
     }
   });
+
+  it('makes no request when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(waitForVsumBuild(42, queued, { sleep: noSleep, signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(getVsumBuild).not.toHaveBeenCalled();
+  });
+
+  it('stops polling when the signal is aborted while waiting for the next poll', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const reason = new Error('Project closed');
+      getVsumBuild.mockResolvedValue({ data: { ...queued, status: 'RUNNING' }, message: '' });
+      const onUpdate = vi.fn();
+      const promise = waitForVsumBuild(42, queued, { intervalMs: 1000, signal: controller.signal, onUpdate });
+      const settled = expect(promise).rejects.toBe(reason);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(getVsumBuild).toHaveBeenCalledTimes(1);
+      controller.abort(reason);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await settled;
+      expect(getVsumBuild).toHaveBeenCalledTimes(1);
+      expect(onUpdate.mock.calls.map(([b]) => b.status)).toEqual(['QUEUED', 'RUNNING']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a build state that arrives after the signal was aborted', async () => {
+    const controller = new AbortController();
+    getVsumBuild.mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve({ data: { ...queued, status: 'SUCCEEDED' }, message: '' });
+    });
+    const onUpdate = vi.fn();
+
+    await expect(waitForVsumBuild(42, queued, { sleep: noSleep, signal: controller.signal, onUpdate }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(onUpdate.mock.calls.map(([b]) => b.status)).toEqual(['QUEUED']);
+  });
 });
 
 describe('isTerminalBuild', () => {

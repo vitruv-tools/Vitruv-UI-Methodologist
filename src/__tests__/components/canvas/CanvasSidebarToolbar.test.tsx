@@ -190,6 +190,17 @@ describe('CanvasSidebarToolbar', () => {
     expect(props.onCheckBuild).not.toHaveBeenCalled();
   });
 
+  it('disables check build while a build check is running', () => {
+    const props = { ...createProps(), checkingBuild: true };
+    render(<CanvasSidebarToolbar {...props} />);
+
+    const buildButton = screen.getByRole('button', { name: labels.checkBuild });
+    fireEvent.click(buildButton);
+
+    expect(buildButton).toHaveStyle({ cursor: 'not-allowed' });
+    expect(props.onCheckBuild).not.toHaveBeenCalled();
+  });
+
   it('keeps save available while a build check is running', () => {
     const props = { ...createProps(), checkingBuild: true };
     render(<CanvasSidebarToolbar {...props} />);

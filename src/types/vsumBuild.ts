@@ -42,7 +42,7 @@ export type VsumBuildErrorCode =
   | 'VSUM_INTERNAL_ERROR'
   | 'VSUM_BUILD_TIMEOUT';
 
-/** Error body of the synchronous VSUM endpoints (exports, build check). */
+/** Error body of the synchronous VSUM endpoints (exports, build requests). */
 export interface VsumBuildErrorResponse {
   timestamp?: string;
   error?: string;
@@ -66,6 +66,11 @@ export interface VsumBuildResponse {
   errorMessage?: string | null;
   errorCode?: string;
   problems?: BuildProblem[];
+  /**
+   * Names of the constraint rule sets the build was made with; absent if they are not known, e.g.
+   * for builds of a published version.
+   */
+  constraintRuleSets?: string[] | null;
   requestedBy?: string;
   createdAt?: string;
   startedAt?: string | null;
