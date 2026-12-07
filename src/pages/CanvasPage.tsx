@@ -31,7 +31,13 @@ import { UtilityMethodsModal } from '../components/utilitymethods/UtilityMethods
 import { BuildProblemsDialog } from '../components/canvas/BuildProblemsDialog';
 import { ValidationProblemsDialog } from '../components/canvas/ValidationProblemsDialog';
 import type { BuildFailure, BuildProblem } from '../types/vsumBuild';
-import { buildFailureFromError, isReactionsProblem, isViewsProblem } from '../utils/buildProblems';
+import {
+  buildFailureFromBuildResponse,
+  buildFailureFromError,
+  isReactionsProblem,
+  isViewsProblem,
+} from '../utils/buildProblems';
+import { waitForVsumBuild } from '../utils/vsumBuildPolling';
 import { fetchStoredViewCount } from '../utils/neoJoinView';
 import { useVsumValidation } from '../hooks/useVsumValidation';
 import { useVsumPublish } from '../hooks/useVsumPublish';
@@ -114,6 +120,8 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+
+const CHECK_BUILD_FAILED = 'Build check failed.';
 
 function isStaleTabLoad(forInstanceId: string | undefined, activeInstanceId: string | null): boolean {
   return Boolean(forInstanceId && activeInstanceId !== forInstanceId);
@@ -1477,48 +1485,72 @@ export const CanvasPage: React.FC = () => {
 
   // ── Check build ───────────────────────────────────────────────────────────
 
+  const checkBuildRef = useRef<AbortController | null>(null);
+
+  // A running check belongs to the project it was started for.
+  useEffect(() => () => {
+    checkBuildRef.current?.abort();
+    checkBuildRef.current = null;
+    setCheckingBuild(false);
+  }, [activeProjectId]);
+
+  const reportCheckBuildFailure = useCallback((buildFailure: BuildFailure) => {
+    const detail = buildFailure.message;
+    const missingReactionFile = detail.toLowerCase().includes('reaction file')
+      && detail.toLowerCase().includes('not found');
+    if (missingReactionFile) {
+      showPopup(
+        collaborative
+          ? 'Check build needs a reaction file between two models. This project has none, so the build stops.'
+          : 'Check build needs a reaction file between two models. This project has none, so the build stops. Use Save to store the canvas.',
+        'error',
+      );
+      return;
+    }
+    if (buildFailure.problems.length > 0) {
+      showBuildFailure(buildFailure, 'Build check failed');
+      return;
+    }
+    const failure = describeBuildFailure(detail);
+    const openConstraints = failure.constraintRelated
+      ? {
+        label: 'Open Constraints mode',
+        onClick: () => {
+          dismissPopup();
+          handleCanvasModeChange('constraints');
+        },
+      }
+      : undefined;
+    showPopup(failure.message, 'error', failure.details, openConstraints);
+  }, [dismissPopup, handleCanvasModeChange, showPopup, showBuildFailure, collaborative]);
+
   const handleCheckBuild = useCallback(async () => {
-    if (isViewOnly || !activeProjectId) return;
+    if (isViewOnly || !activeProjectId || checkBuildRef.current) return;
+    const controller = new AbortController();
+    checkBuildRef.current = controller;
     setCheckingBuild(true);
     setCanvasBuildProblems([]);
     showPopup('Checking whether this VSUM can be built…', 'info');
     try {
-      const res = await apiService.buildVsum(activeProjectId);
-      const viewTypeCount = await fetchStoredViewCount(activeProjectId);
-      showPopup(describeBuildSuccess(res?.data?.constraintRuleSets, viewTypeCount), 'success');
-    } catch (e: unknown) {
-      const detail = extractApiErrorMessage(e, 'Build check failed.');
-      const missingReactionFile = detail.toLowerCase().includes('reaction file')
-        && detail.toLowerCase().includes('not found');
-      if (missingReactionFile) {
-        showPopup(
-          collaborative
-            ? 'Check build needs a reaction file between two models. This project has none, so the build stops.'
-            : 'Check build needs a reaction file between two models. This project has none, so the build stops. Use Save to store the canvas.',
-          'error',
-        );
-      } else {
-        const buildFailure = buildFailureFromError(e, 'Build check failed.');
-        if (buildFailure.problems.length > 0) {
-          showBuildFailure(buildFailure, 'Build check failed');
-          return;
-        }
-        const failure = describeBuildFailure(detail);
-        const openConstraints = failure.constraintRelated
-          ? {
-            label: 'Open Constraints mode',
-            onClick: () => {
-              dismissPopup();
-              handleCanvasModeChange('constraints');
-            },
-          }
-          : undefined;
-        showPopup(failure.message, 'error', failure.details, openConstraints);
+      const started = await apiService.requestVsumBuild(activeProjectId);
+      const build = await waitForVsumBuild(activeProjectId, started.data, { signal: controller.signal });
+      const buildFailure = buildFailureFromBuildResponse(build, CHECK_BUILD_FAILED);
+      if (buildFailure) {
+        reportCheckBuildFailure(buildFailure);
+        return;
       }
+      const viewTypeCount = await fetchStoredViewCount(activeProjectId);
+      if (controller.signal.aborted) return;
+      showPopup(describeBuildSuccess(build.constraintRuleSets, viewTypeCount), 'success');
+    } catch (e: unknown) {
+      if (!controller.signal.aborted) reportCheckBuildFailure(buildFailureFromError(e, CHECK_BUILD_FAILED));
     } finally {
-      setCheckingBuild(false);
+      if (checkBuildRef.current === controller) {
+        checkBuildRef.current = null;
+        setCheckingBuild(false);
+      }
     }
-  }, [activeProjectId, dismissPopup, handleCanvasModeChange, isViewOnly, showPopup, showBuildFailure, collaborative]);
+  }, [activeProjectId, isViewOnly, showPopup, reportCheckBuildFailure]);
 
   // ── Downloads ─────────────────────────────────────────────────────────────
 

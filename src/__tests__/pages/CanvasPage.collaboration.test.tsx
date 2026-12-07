@@ -93,7 +93,7 @@ vi.mock('../../services/api', () => ({
     getFile: vi.fn(),
     getMetaModel: vi.fn(),
     removeVsumMember: vi.fn(),
-    buildVsum: vi.fn(),
+    requestVsumBuild: vi.fn(),
     downloadVsumProject: vi.fn(),
     downloadVsumJar: vi.fn(),
     downloadVsumBundle: vi.fn(),
