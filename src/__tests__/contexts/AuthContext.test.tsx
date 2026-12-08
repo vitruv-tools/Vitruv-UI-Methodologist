@@ -17,6 +17,7 @@ vi.mock('../../services/auth', () => ({
     setCurrentUser:   vi.fn(),
     getAccessToken:   vi.fn(),
     signIn:           vi.fn(),
+    signUp:           vi.fn(),
     signOut:          vi.fn(),
     refreshToken:     vi.fn(),
   },
@@ -134,6 +135,68 @@ describe('AuthContext – refreshCurrentUser', () => {
     });
     await act(async () => { screen.getByRole('button', { name: 'refresh' }).click(); });
     await waitFor(() => expect(AuthService.setCurrentUser).toHaveBeenCalled());
+  });
+});
+
+describe('AuthContext – signUp', () => {
+  const formData = {
+    username: 'newuser',
+    email: 'new@kit.edu',
+    password: 'Valid123!',
+    firstName: 'New',
+    lastName: 'User',
+    roleType: 'user' as const,
+  };
+
+  let signUp: ReturnType<typeof useAuth>['signUp'];
+
+  const SignUpConsumer: React.FC = () => {
+    const auth = useAuth();
+    signUp = auth.signUp;
+    return <div data-testid="user">{auth.user?.username ?? 'none'}</div>;
+  };
+
+  beforeEach(() => {
+    (AuthService.isAuthenticated as Mock).mockReturnValue(false);
+    (AuthService.getCurrentUser as Mock).mockReturnValue(null);
+    render(<AuthProvider><SignUpConsumer /></AuthProvider>);
+  });
+
+  afterEach(() => vi.resetAllMocks());
+
+  it('waits for the backend sign-up before setting the local user', async () => {
+    let resolveBackend!: (value: unknown) => void;
+    (AuthService.signUp as Mock).mockReturnValue(new Promise(resolve => { resolveBackend = resolve; }));
+
+    let pending!: Promise<void>;
+    await act(async () => { pending = signUp(formData); });
+
+    expect(AuthService.signUp).toHaveBeenCalledTimes(1);
+    expect(AuthService.signUp).toHaveBeenCalledWith(formData);
+    expect(AuthService.setCurrentUser).not.toHaveBeenCalled();
+    expect(screen.getByTestId('user').textContent).toBe('none');
+
+    await act(async () => {
+      resolveBackend({});
+      await pending;
+    });
+
+    expect(AuthService.setCurrentUser).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'newuser', email: 'new@kit.edu', emailVerified: false }),
+    );
+    expect(screen.getByTestId('user').textContent).toBe('newuser');
+  });
+
+  it('rejects with the backend error and sets no local user', async () => {
+    const backendError = new Error('Email is already used');
+    (AuthService.signUp as Mock).mockRejectedValue(backendError);
+
+    await act(async () => {
+      await expect(signUp(formData)).rejects.toBe(backendError);
+    });
+
+    expect(AuthService.setCurrentUser).not.toHaveBeenCalled();
+    expect(screen.getByTestId('user').textContent).toBe('none');
   });
 });
 

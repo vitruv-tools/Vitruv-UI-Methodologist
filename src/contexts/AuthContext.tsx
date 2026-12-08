@@ -243,7 +243,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     // 🔐 SIGN UP with:
     // - Username required and length ≥ 4
     // - Password detailed validation (with explicit allowed symbols)
-    const signUp = useCallback((userData: SignUpCredentials): Promise<void> => {
+    const signUp = useCallback(async (userData: SignUpCredentials): Promise<void> => {
         try {
             // Username validation
             if (!userData.username || userData.username.trim().length < 4) {
@@ -279,6 +279,8 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
                     errors.join('\n')
                 );
             }
+
+            await AuthService.signUp(userData);
 
             const newUser: User = {
                 id: Date.now().toString(),
