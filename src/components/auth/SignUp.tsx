@@ -43,6 +43,13 @@ const getPasswordBarColor = (score: number): string => {
   }
 };
 
+// ── Username rule ─────────────────────────────────────────────────────────────
+
+// Same rule and message as the backend's @Pattern on UserPostRequest.username.
+const USERNAME_PATTERN = /^[A-Za-z0-9._@-]+$/;
+const USERNAME_RULE_MESSAGE =
+  'Username can only contain letters, numbers and . _ - @ (no spaces).';
+
 // ── PasswordRequirements ──────────────────────────────────────────────────────
 
 interface PasswordRequirementsProps {
@@ -100,6 +107,8 @@ export function SignUp({ onSignUpSuccess, onSwitchToSignIn }: Readonly<SignUpPro
   const hasNumber = /\p{Nd}/u.test(formData.password);
   const hasSymbol = /[^\p{L}\p{Nd}\s]/u.test(formData.password);
 
+  const hasInvalidUsername = !!formData.username && !USERNAME_PATTERN.test(formData.username);
+
   const isPasswordValid = hasMinLength && hasUppercase && hasLowercase && hasNumber && hasSymbol;
   const isConfirmValid = !!confirmPassword && confirmPassword === formData.password;
   const isFormFilled =
@@ -122,6 +131,9 @@ export function SignUp({ onSignUpSuccess, onSwitchToSignIn }: Readonly<SignUpPro
     }
     if (!username || username.trim().length < 4) {
       setError('Username is too short'); return false;
+    }
+    if (hasInvalidUsername) {
+      setError('Username is invalid'); return false;
     }
     if (!email.includes('@')) {
       setError('Email is invalid'); return false;
@@ -224,7 +236,12 @@ export function SignUp({ onSignUpSuccess, onSwitchToSignIn }: Readonly<SignUpPro
           <label htmlFor="username">Username *</label>
           <input id="username" name="username" value={formData.username}
             onChange={handleInputChange} placeholder="Choose a username"
-            disabled={isLoading || isSuccess} required />
+            disabled={isLoading || isSuccess} required
+            aria-invalid={hasInvalidUsername}
+            aria-describedby={hasInvalidUsername ? 'username-rule' : undefined} />
+          {hasInvalidUsername && (
+            <div id="username-rule" className="mock-field-error">{USERNAME_RULE_MESSAGE}</div>
+          )}
         </div>
 
         {/* Email */}
