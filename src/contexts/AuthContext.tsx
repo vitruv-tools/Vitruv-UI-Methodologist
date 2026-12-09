@@ -292,11 +292,10 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
 
             AuthService.setCurrentUser(newUser);
             setUser(newUser);
-            return Promise.resolve();
         } catch (error: unknown) {
             console.error('Sign up error:', error);
-            if (error instanceof Error) return Promise.reject(error);
-            return Promise.reject(new Error('Sign up failed'));
+            if (error instanceof Error) throw error;
+            throw new Error('Sign up failed');
         }
     }, []);
 
