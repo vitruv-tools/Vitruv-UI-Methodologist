@@ -93,11 +93,14 @@ describe('ecoreToUml – class parsing', () => {
     expect(classes[0].isInterface).toBe(false);
   });
 
-  it('uses sanitized name as id', () => {
+  it('assigns an id that is not derived from the class name', () => {
     const xml = wrap(eClass('My-Class'));
-    const { classes } = ecoreToUml(xml);
-    expect(classes[0].id).toBe('My_Class');
-    expect(classes[0].name).toBe('My-Class');
+    const first = ecoreToUml(xml).classes[0];
+    const second = ecoreToUml(xml).classes[0];
+    expect(first.name).toBe('My-Class');
+    expect(first.id).not.toBe('My_Class');
+    expect(first.id).not.toBe('My-Class');
+    expect(second.id).not.toBe(first.id);
   });
 
   it('reads GenModel documentation directly attached to a class', () => {
@@ -174,10 +177,11 @@ describe('ecoreToUml – attributes', () => {
     );
     const { classes, relationships } = ecoreToUml(xml);
     const order = classes.find(c => c.name === 'Order')!;
+    const customer = classes.find(c => c.name === 'Customer')!;
     expect(order.attributes).toHaveLength(0);
     expect(relationships).toContainEqual(expect.objectContaining({
-      sourceId: 'Order',
-      targetId: 'Customer',
+      sourceId: order.id,
+      targetId: customer.id,
       type: 'association',
       label: 'customer',
     }));
@@ -193,13 +197,15 @@ describe('ecoreToUml – attributes', () => {
     expect(order.attributes).toHaveLength(0);
   });
 
-  it('assigns sequential ids to attributes', () => {
+  it('assigns a distinct fixed id to each attribute', () => {
     const xml = wrap(
       eClass('X', eAttr('a') + eAttr('b') + eAttr('c')),
     );
     const { classes } = ecoreToUml(xml);
     const ids = classes[0].attributes.map(a => a.id);
-    expect(ids).toEqual(['X-0', 'X-1', 'X-2']);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids.some(id => id.startsWith(`${classes[0].id}-`))).toBe(false);
+    expect(ecoreToUml(xml).classes[0].attributes[0].id).not.toBe(ids[0]);
   });
 
   it('ensures attribute names are unique within a class', () => {
@@ -220,11 +226,13 @@ describe('ecoreToUml – inheritance', () => {
       eClass('Animal') +
       eClass('Dog', '', 'eSuperTypes="#//Animal"'),
     );
-    const { relationships } = ecoreToUml(xml);
+    const { classes, relationships } = ecoreToUml(xml);
+    const dog = classes.find(c => c.name === 'Dog')!;
+    const animal = classes.find(c => c.name === 'Animal')!;
     expect(relationships).toHaveLength(1);
     expect(relationships[0]).toMatchObject({
-      sourceId: 'Dog',
-      targetId: 'Animal',
+      sourceId: dog.id,
+      targetId: animal.id,
       type: 'inheritance',
     });
   });
@@ -235,10 +243,10 @@ describe('ecoreToUml – inheritance', () => {
       eClass('B') +
       eClass('C', '', 'eSuperTypes="#//A #//B"'),
     );
-    const { relationships } = ecoreToUml(xml);
+    const { classes, relationships } = ecoreToUml(xml);
     const types = relationships.map(r => r.targetId);
-    expect(types).toContain('A');
-    expect(types).toContain('B');
+    expect(types).toContain(classes.find(c => c.name === 'A')!.id);
+    expect(types).toContain(classes.find(c => c.name === 'B')!.id);
   });
 
   it('ignores super types that are not in the model', () => {
@@ -262,11 +270,11 @@ describe('ecoreToUml – references', () => {
       eClass('Order', eRef('customer', 'Customer')) +
       eClass('Customer'),
     );
-    const { relationships } = ecoreToUml(xml);
+    const { classes, relationships } = ecoreToUml(xml);
     expect(relationships).toHaveLength(1);
     expect(relationships[0]).toMatchObject({
-      sourceId: 'Order',
-      targetId: 'Customer',
+      sourceId: classes.find(c => c.name === 'Order')!.id,
+      targetId: classes.find(c => c.name === 'Customer')!.id,
       type: 'association',
       label: 'customer',
       sourceMultiplicity: '1',
@@ -310,7 +318,7 @@ describe('ecoreToUml – references', () => {
     expect(relationships).toHaveLength(0);
   });
 
-  it('assigns sequential ids to relationships', () => {
+  it('assigns a distinct id to each relationship', () => {
     const xml = wrap(
       eClass('A') +
       eClass('B') +
@@ -318,7 +326,8 @@ describe('ecoreToUml – references', () => {
       eClass('D', eRef('ref', 'B')),
     );
     const { relationships } = ecoreToUml(xml);
-    expect(relationships[0].id).toBe('rel-0');
-    expect(relationships[1].id).toBe('rel-1');
+    expect(relationships).toHaveLength(2);
+    expect(relationships[0].id).not.toBe(relationships[1].id);
+    expect(relationships[0].id).not.toBe('rel-0');
   });
 });

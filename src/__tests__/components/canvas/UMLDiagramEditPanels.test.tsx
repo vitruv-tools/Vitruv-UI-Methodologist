@@ -16,9 +16,10 @@ const makeClass = (name: string): UmlDiagramClass => ({
 function renderPanel(cls: UmlDiagramClass, onUpdate = vi.fn()) {
   const props = {
     classes: [cls],
-    parentId: null,
+    parentIds: [] as string[],
     onUpdate,
-    onSetParent: vi.fn(),
+    onAddParent: vi.fn(),
+    onRemoveParent: vi.fn(),
     onDelete: vi.fn(),
     onClose: vi.fn(),
   };
@@ -29,6 +30,38 @@ function renderPanel(cls: UmlDiagramClass, onUpdate = vi.fn()) {
     input: () => screen.getByLabelText('Class name') as HTMLInputElement,
   };
 }
+
+describe('ClassEditPanel supertypes', () => {
+  it('adds and removes supertypes without offering the class itself', () => {
+    const address = makeClass('Address');
+    const person = makeClass('Person');
+    const company = makeClass('Company');
+    const onAddParent = vi.fn();
+    const onRemoveParent = vi.fn();
+    render(
+      <ClassEditPanel
+        cls={address}
+        classes={[address, person, company]}
+        parentIds={['Person']}
+        onUpdate={vi.fn()}
+        onAddParent={onAddParent}
+        onRemoveParent={onRemoveParent}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Person')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove supertype Person' }));
+    expect(onRemoveParent).toHaveBeenCalledWith('Person');
+
+    expect(screen.queryByRole('option', { name: 'Address' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Person' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Company' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Add supertype'), { target: { value: 'Company' } });
+    expect(onAddParent).toHaveBeenCalledWith('Company');
+  });
+});
 
 describe('ClassEditPanel class name input', () => {
   it('lets the whole name be cleared without committing an empty name', () => {

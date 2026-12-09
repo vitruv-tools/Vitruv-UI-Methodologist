@@ -6,6 +6,7 @@ import {
 import { applyUmlDiagramLayout } from './umlClassLayout';
 import { GENMODEL_ANNOTATION_SOURCE } from './ecoreXmlNamespaces';
 import { collectClassElements, getElementType, parseEcoreDocument } from './ecoreDocument';
+import { createUmlElementId } from './umlIds';
 
 export interface UMLAttribute {
   id: string;
@@ -89,7 +90,7 @@ export interface UMLOperation {
 }
 
 export interface UMLClass {
-  id: string;       // stable id = sanitized original name
+  id: string;       // fixed id; renaming the class does not change it
   name: string;     // display name (editable)
   isAbstract: boolean;
   isInterface: boolean;
@@ -222,15 +223,14 @@ function parseTypeName(eType: string): string {
   return parts.at(-1) || 'Unknown';
 }
 
-function isClassTypeReference(eType: string, classIds: Set<string>): boolean {
+function isClassTypeReference(eType: string, classNameKeys: Set<string>): boolean {
   if (!eType.includes('#')) return false;
-  const targetId = sanitize(parseTypeName(eType));
-  return classIds.has(targetId);
+  return classNameKeys.has(sanitize(parseTypeName(eType)));
 }
 
 interface DeferredClassRef {
   sourceId: string;
-  targetId: string;
+  targetKey: string;
   name: string;
   lower: string | null;
   upper: string | null;
@@ -240,18 +240,18 @@ interface DeferredClassRef {
 
 const EMPTY_UML_MODEL: UMLModel = { classes: [], relationships: [] };
 
-function buildClassIdSet(classElems: Element[]): Set<string> {
+/** Sanitized class names, used only to resolve ecore type references while parsing. */
+function buildClassNameKeys(classElems: Element[]): Set<string> {
   return new Set(classElems.map(cls => sanitize(cls.getAttribute('name') || 'Unknown')));
 }
 
 function parseClassAttributes(
   cls: Element,
-  id: string,
-  classIds: Set<string>,
+  classId: string,
+  classNameKeys: Set<string>,
   deferredClassRefs: DeferredClassRef[],
 ): UMLAttribute[] {
   const attributes: UMLAttribute[] = [];
-  let attrIdx = 0;
 
   for (const feat of cls.querySelectorAll('eStructuralFeatures')) {
     if (getElementType(feat).includes('EReference')) continue;
@@ -260,10 +260,10 @@ function parseClassAttributes(
     const eType = feat.getAttribute('eType') || 'EString';
     const typeName = parseTypeName(eType);
 
-    if (isClassTypeReference(eType, classIds)) {
+    if (isClassTypeReference(eType, classNameKeys)) {
       deferredClassRefs.push({
-        sourceId: id,
-        targetId: sanitize(typeName),
+        sourceId: classId,
+        targetKey: sanitize(typeName),
         name: attrName,
         lower: feat.getAttribute('lowerBound'),
         upper: feat.getAttribute('upperBound'),
@@ -276,7 +276,7 @@ function parseClassAttributes(
     if (!isPrimitiveAttributeType(typeName)) continue;
 
     attributes.push({
-      id: `${id}-${attrIdx++}`,
+      id: createUmlElementId(),
       name: nextUniqueAttributeName(attributes.map(a => a.name), attrName),
       type: normalizeAttributeTypeDisplay(typeName),
       visibility: parseUmlVisibility(feat),
@@ -287,15 +287,14 @@ function parseClassAttributes(
   return attributes;
 }
 
-function parseClassOperations(cls: Element, id: string): UMLOperation[] {
+function parseClassOperations(cls: Element): UMLOperation[] {
   const operations: UMLOperation[] = [];
-  let opIdx = 0;
 
   for (const op of cls.querySelectorAll('eOperations')) {
     const opName = op.getAttribute('name') || 'operation';
     const typeName = parseTypeName(op.getAttribute('eType') || '//EVoid');
     operations.push({
-      id: `${id}-op-${opIdx++}`,
+      id: createUmlElementId(),
       name: nextUniqueOperationName(operations.map(o => o.name), opName),
       returnType: normalizeOperationReturnType(typeName),
       visibility: parseUmlVisibility(op),
@@ -308,11 +307,11 @@ function parseClassOperations(cls: Element, id: string): UMLOperation[] {
 
 function buildUmlClass(
   cls: Element,
-  classIds: Set<string>,
+  classNameKeys: Set<string>,
   deferredClassRefs: DeferredClassRef[],
 ): UMLClass {
   const rawName = cls.getAttribute('name') || 'Unknown';
-  const id = sanitize(rawName);
+  const id = createUmlElementId();
 
   return {
     id,
@@ -320,23 +319,24 @@ function buildUmlClass(
     isAbstract: cls.getAttribute('abstract') === 'true',
     isInterface: cls.getAttribute('interface') === 'true',
     documentation: parseEcoreDocumentation(cls),
-    attributes: parseClassAttributes(cls, id, classIds, deferredClassRefs),
-    operations: parseClassOperations(cls, id),
+    attributes: parseClassAttributes(cls, id, classNameKeys, deferredClassRefs),
+    operations: parseClassOperations(cls),
     x: 0,
     y: 0,
   };
 }
 
+/** Classes keyed by sanitized name so ecore type references can be resolved to fixed ids. */
 function buildClassMap(
   classElems: Element[],
-  classIds: Set<string>,
+  classNameKeys: Set<string>,
 ): { classMap: Map<string, UMLClass>; deferredClassRefs: DeferredClassRef[] } {
   const classMap = new Map<string, UMLClass>();
   const deferredClassRefs: DeferredClassRef[] = [];
 
   classElems.forEach(cls => {
-    const umlClass = buildUmlClass(cls, classIds, deferredClassRefs);
-    classMap.set(umlClass.id, umlClass);
+    const umlClass = buildUmlClass(cls, classNameKeys, deferredClassRefs);
+    classMap.set(sanitize(umlClass.name), umlClass);
   });
 
   return { classMap, deferredClassRefs };
@@ -367,32 +367,30 @@ function buildReferenceMultiplicities(
   return { sourceMultiplicity, targetMultiplicity };
 }
 
-function isValidRelationshipTarget(
-  sourceId: string,
-  targetId: string,
+function classByNameKey(
   classMap: Map<string, UMLClass>,
-): boolean {
-  return Boolean(targetId && targetId !== sourceId && classMap.has(targetId));
+  nameKey: string,
+): UMLClass | undefined {
+  return nameKey ? classMap.get(nameKey) : undefined;
 }
 
 function appendInheritanceRelationships(
   relationships: UMLRelationship[],
-  relIdx: { value: number },
   cls: Element,
-  sourceId: string,
+  source: UMLClass,
   classMap: Map<string, UMLClass>,
 ): void {
   const superTypes = cls.getAttribute('eSuperTypes');
   if (!superTypes) return;
 
   for (const superType of superTypes.trim().split(/\s+/)) {
-    const parentId = sanitize(parseTypeName(superType));
-    if (!isValidRelationshipTarget(sourceId, parentId, classMap)) continue;
+    const parent = classByNameKey(classMap, sanitize(parseTypeName(superType)));
+    if (!parent || parent.id === source.id) continue;
 
     relationships.push({
-      id: `rel-${relIdx.value++}`,
-      sourceId,
-      targetId: parentId,
+      id: createUmlElementId(),
+      sourceId: source.id,
+      targetId: parent.id,
       type: 'inheritance',
     });
   }
@@ -400,16 +398,18 @@ function appendInheritanceRelationships(
 
 function appendReferenceRelationships(
   relationships: UMLRelationship[],
-  relIdx: { value: number },
   cls: Element,
-  sourceId: string,
+  source: UMLClass,
   classMap: Map<string, UMLClass>,
 ): void {
   for (const feat of cls.querySelectorAll('eStructuralFeatures')) {
     if (!getElementType(feat).includes('EReference')) continue;
 
-    const targetId = sanitize(parseTypeName(feat.getAttribute('eType') || ''));
-    if (!isValidRelationshipTarget(sourceId, targetId, classMap)) continue;
+    const target = classByNameKey(
+      classMap,
+      sanitize(parseTypeName(feat.getAttribute('eType') || '')),
+    );
+    if (!target || target.id === source.id) continue;
 
     const multiplicities = buildReferenceMultiplicities(
       feat.getAttribute('lowerBound'),
@@ -418,9 +418,9 @@ function appendReferenceRelationships(
     );
 
     relationships.push({
-      id: `rel-${relIdx.value++}`,
-      sourceId,
-      targetId,
+      id: createUmlElementId(),
+      sourceId: source.id,
+      targetId: target.id,
       type: feat.getAttribute('containment') === 'true' ? 'composition' : 'association',
       label: feat.getAttribute('name') || undefined,
       documentation: parseEcoreDocumentation(feat),
@@ -431,13 +431,12 @@ function appendReferenceRelationships(
 
 function appendDeferredRelationships(
   relationships: UMLRelationship[],
-  relIdx: { value: number },
   deferredClassRefs: DeferredClassRef[],
   classMap: Map<string, UMLClass>,
 ): void {
   for (const ref of deferredClassRefs) {
-    if (!classMap.has(ref.sourceId) || !classMap.has(ref.targetId)) continue;
-    if (ref.sourceId === ref.targetId) continue;
+    const target = classByNameKey(classMap, ref.targetKey);
+    if (!target || ref.sourceId === target.id) continue;
 
     const multiplicities = buildReferenceMultiplicities(
       ref.lower,
@@ -445,9 +444,9 @@ function appendDeferredRelationships(
       ref.storedMultiplicity,
     );
     relationships.push({
-      id: `rel-${relIdx.value++}`,
+      id: createUmlElementId(),
       sourceId: ref.sourceId,
-      targetId: ref.targetId,
+      targetId: target.id,
       type: 'association',
       label: ref.name || undefined,
       documentation: ref.documentation,
@@ -462,15 +461,15 @@ function buildRelationships(
   deferredClassRefs: DeferredClassRef[],
 ): UMLRelationship[] {
   const relationships: UMLRelationship[] = [];
-  const relIdx = { value: 0 };
 
   classElems.forEach(cls => {
-    const sourceId = sanitize(cls.getAttribute('name') || 'Unknown');
-    appendInheritanceRelationships(relationships, relIdx, cls, sourceId, classMap);
-    appendReferenceRelationships(relationships, relIdx, cls, sourceId, classMap);
+    const source = classByNameKey(classMap, sanitize(cls.getAttribute('name') || 'Unknown'));
+    if (!source) return;
+    appendInheritanceRelationships(relationships, cls, source, classMap);
+    appendReferenceRelationships(relationships, cls, source, classMap);
   });
 
-  appendDeferredRelationships(relationships, relIdx, deferredClassRefs, classMap);
+  appendDeferredRelationships(relationships, deferredClassRefs, classMap);
   return relationships;
 }
 
@@ -482,8 +481,8 @@ export function ecoreToUml(ecoreContent: string): UMLModel {
     const classElems = collectClassElements(xmlDoc);
     if (classElems.length === 0) return EMPTY_UML_MODEL;
 
-    const classIds = buildClassIdSet(classElems);
-    const { classMap, deferredClassRefs } = buildClassMap(classElems, classIds);
+    const classNameKeys = buildClassNameKeys(classElems);
+    const { classMap, deferredClassRefs } = buildClassMap(classElems, classNameKeys);
     const relationships = buildRelationships(classElems, classMap, deferredClassRefs);
     const classes = Array.from(classMap.values());
 

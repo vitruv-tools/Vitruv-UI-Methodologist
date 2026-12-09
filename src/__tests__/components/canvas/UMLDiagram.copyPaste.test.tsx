@@ -64,7 +64,8 @@ function setupDiagram(props: Parameters<typeof renderDiagram>[0] = {}) {
   const { container } = renderDiagram({ ref, ...props });
   const model = () => ref.current!.getModel();
   const classIds = () => model().classes.map(classItem => classItem.id);
-  return { container, ref, model, classIds };
+  const classNames = () => model().classes.map(classItem => classItem.name);
+  return { container, ref, model, classIds, classNames };
 }
 
 beforeEach(() => {
@@ -74,22 +75,28 @@ beforeEach(() => {
 
 describe('UMLDiagram copy and paste', () => {
   it('copies a class with Ctrl+C and pastes it with Ctrl+V as a standalone class', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
     const personBefore = structuredClone(model().classes[0]);
 
     fireEvent.click(classBox('Person'));
     expect(copy()).toBe(false);
     expect(paste()).toBe(false);
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy']);
-    const { x, y, ...pasted } = model().classes[2];
-    const { x: _x, y: _y, ...original } = personBefore;
-    expect(pasted).toEqual({
-      ...original,
-      id: 'Person_copy',
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy']);
+    const { x: _x, y: _y, ...pasted } = model().classes[2];
+    expect(pasted).toEqual(expect.objectContaining({
       name: 'Person_copy',
-      attributes: [{ ...personBefore.attributes[0], id: 'Person_copy-0' }],
-    });
+      isAbstract: personBefore.isAbstract,
+      isInterface: personBefore.isInterface,
+      operations: personBefore.operations,
+    }));
+    expect(pasted.id).not.toBe(personBefore.id);
+    expect(pasted.attributes[0]).toEqual(expect.objectContaining({
+      name: 'name',
+      type: 'String',
+      visibility: '+',
+    }));
+    expect(pasted.attributes[0].id).not.toBe(personBefore.attributes[0].id);
     expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit']);
     expect(model().classes[0]).toEqual(personBefore);
   });
@@ -157,19 +164,23 @@ describe('UMLDiagram copy and paste', () => {
   });
 
   it('recreates relationships between several copied classes with Cmd+C and Cmd+V', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Person'), { shiftKey: true });
     fireEvent.click(classBox('Employee'), { shiftKey: true });
     copy(win, 'metaKey');
     paste(win, 'metaKey');
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    const [person, employee, personCopy, employeeCopy] = model().classes;
     expect(model().relationships).toEqual([
       { id: 'rel-inherit', sourceId: 'Employee', targetId: 'Person', type: 'inheritance' },
-      { id: 'rel-inherit-copy', sourceId: 'Employee_copy', targetId: 'Person_copy', type: 'inheritance' },
+      expect.objectContaining({
+        sourceId: employeeCopy.id,
+        targetId: personCopy.id,
+        type: 'inheritance',
+      }),
     ]);
-    const [person, employee, personCopy, employeeCopy] = model().classes;
     expect(employeeCopy.x - personCopy.x).toBe(employee.x - person.x);
     expect(employeeCopy.y - personCopy.y).toBe(employee.y - person.y);
     expect(isSelected('Person_copy')).toBe(true);
@@ -177,18 +188,18 @@ describe('UMLDiagram copy and paste', () => {
   });
 
   it('drops relationships to classes that were not copied', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Employee'));
     copy();
     paste();
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Employee_copy']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Employee_copy']);
     expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit']);
   });
 
   it('renames again and moves aside when pasting twice at the same spot', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Person'));
     copy();
@@ -196,14 +207,14 @@ describe('UMLDiagram copy and paste', () => {
     paste();
     paste();
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy', 'Person_copy2']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy', 'Person_copy2']);
     const [firstPaste, secondPaste] = model().classes.slice(2);
     expect(secondPaste.x - firstPaste.x).toBe(UML_PASTE_OFFSET);
     expect(secondPaste.y - firstPaste.y).toBe(UML_PASTE_OFFSET);
   });
 
   it('pastes after the copied class was changed or deleted', () => {
-    const { classIds } = setupDiagram();
+    const { classIds, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Person'));
     copy();
@@ -212,7 +223,7 @@ describe('UMLDiagram copy and paste', () => {
 
     paste();
 
-    expect(classIds()).toEqual(['Employee', 'Person']);
+    expect(classNames()).toEqual(['Employee', 'Person']);
   });
 
   it('does nothing when nothing was copied or nothing is selected', () => {
@@ -306,26 +317,31 @@ describe('UMLDiagram copy and paste', () => {
     copy();
     paste();
 
-    expect(first.classIds()).toEqual(['Person', 'Employee', 'Person_copy']);
+    expect(first.classNames()).toEqual(['Person', 'Employee', 'Person_copy']);
     expect(second.classIds()).toEqual(['Order', 'LineItem']);
   });
 });
 
 describe('UMLDiagram duplicate', () => {
   it('duplicates a class with Ctrl+D', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classIds, classNames } = setupDiagram();
     const person = model().classes[0];
 
     fireEvent.click(classBox('Person'));
     expect(duplicate()).toBe(false);
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy']);
     expect(model().classes[2]).toEqual(expect.objectContaining({
       name: 'Person_copy',
-      attributes: [{ ...person.attributes[0], id: 'Person_copy-0' }],
       x: person.x + UML_PASTE_OFFSET,
       y: person.y + UML_PASTE_OFFSET,
     }));
+    expect(model().classes[2].id).not.toBe(person.id);
+    expect(model().classes[2].attributes[0]).toEqual(expect.objectContaining({
+      name: person.attributes[0].name,
+      type: person.attributes[0].type,
+    }));
+    expect(model().classes[2].attributes[0].id).not.toBe(person.attributes[0].id);
     expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit']);
     expect(isSelected('Person_copy')).toBe(true);
 
@@ -334,7 +350,7 @@ describe('UMLDiagram duplicate', () => {
   });
 
   it('numbers repeated duplicates instead of stacking _copy', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Person'), { shiftKey: true });
     fireEvent.click(classBox('Employee'), { shiftKey: true });
@@ -342,31 +358,38 @@ describe('UMLDiagram duplicate', () => {
     duplicate();
     duplicate();
 
-    expect(classIds()).toEqual([
+    expect(classNames()).toEqual([
       'Person', 'Employee',
       'Person_copy', 'Employee_copy',
       'Person_copy2', 'Employee_copy2',
       'Person_copy3', 'Employee_copy3',
     ]);
-    expect(model().relationships.filter(relationship => relationship.sourceId === 'Employee_copy3'))
-      .toEqual([expect.objectContaining({ targetId: 'Person_copy3', type: 'inheritance' })]);
+    const employeeCopy = model().classes.find(classItem => classItem.name === 'Employee_copy3')!;
+    const personCopy = model().classes.find(classItem => classItem.name === 'Person_copy3')!;
+    expect(model().relationships.filter(relationship => relationship.sourceId === employeeCopy.id))
+      .toEqual([expect.objectContaining({ targetId: personCopy.id, type: 'inheritance' })]);
   });
 
   it('duplicates several classes and their relationships with Cmd+D', () => {
-    const { model, classIds } = setupDiagram();
+    const { model, classNames } = setupDiagram();
 
     fireEvent.click(classBox('Person'), { shiftKey: true });
     fireEvent.click(classBox('Employee'), { shiftKey: true });
     duplicate(win, 'metaKey');
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
-    expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit', 'rel-inherit-copy']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    const personCopy = model().classes.find(classItem => classItem.name === 'Person_copy')!;
+    const employeeCopy = model().classes.find(classItem => classItem.name === 'Employee_copy')!;
+    expect(model().relationships).toEqual([
+      expect.objectContaining({ id: 'rel-inherit', sourceId: 'Employee', targetId: 'Person' }),
+      expect.objectContaining({ sourceId: employeeCopy.id, targetId: personCopy.id, type: 'inheritance' }),
+    ]);
     expect(isSelected('Person_copy')).toBe(true);
     expect(isSelected('Employee_copy')).toBe(true);
   });
 
   it('does not change what was copied', () => {
-    const { classIds } = setupDiagram();
+    const { classNames } = setupDiagram();
 
     fireEvent.click(classBox('Employee'));
     copy();
@@ -374,7 +397,7 @@ describe('UMLDiagram duplicate', () => {
     duplicate();
     paste();
 
-    expect(classIds()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    expect(classNames()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
   });
 
   it('does nothing without a selection, and does not open the bookmark dialog', () => {

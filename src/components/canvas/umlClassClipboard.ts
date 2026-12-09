@@ -1,5 +1,5 @@
 import type { UMLClass, UMLRelationship } from '../../utils/ecoreToUml';
-import { sanitizeUmlClassId } from '../../utils/umlLayoutStorage';
+import { createUmlElementId } from '../../utils/umlIds';
 import type { UmlClassSnapshot } from '../../store/UmlClassClipboard';
 import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
 import { getUmlClassBoxHeight } from './umlDiagramLayoutGeometry';
@@ -42,13 +42,8 @@ export function createUmlClassSnapshot(
   });
 }
 
-/** A class id is the sanitized name, so two names can also clash through their ids. */
-function isClassNameTaken(
-  name: string,
-  takenNames: ReadonlySet<string>,
-  takenIds: ReadonlySet<string>,
-): boolean {
-  return takenNames.has(name.toLowerCase()) || takenIds.has(sanitizeUmlClassId(name));
+function isClassNameTaken(name: string, takenNames: ReadonlySet<string>): boolean {
+  return takenNames.has(name.toLowerCase());
 }
 
 /** Matches the suffix added by {@link nextCopyClassName}: `_copy`, `_copy2`, … */
@@ -63,9 +58,8 @@ const COPY_SUFFIX = /_copy\d*$/;
 export function nextCopyClassName(
   name: string,
   takenNames: ReadonlySet<string>,
-  takenIds: ReadonlySet<string>,
 ): string {
-  const isTaken = (candidate: string) => isClassNameTaken(candidate, takenNames, takenIds);
+  const isTaken = (candidate: string) => isClassNameTaken(candidate, takenNames);
   const originalName = name.replace(COPY_SUFFIX, '') || name;
   return nextFreeName(`${originalName}_copy`, isTaken);
 }
@@ -137,13 +131,13 @@ function copyClass(
     ...classItem,
     id,
     name,
-    attributes: classItem.attributes.map((attribute, index) => ({
+    attributes: classItem.attributes.map(attribute => ({
       ...attribute,
-      id: `${id}-${index}`,
+      id: createUmlElementId(),
     })),
-    operations: classItem.operations.map((operation, index) => ({
+    operations: classItem.operations.map(operation => ({
       ...operation,
-      id: `${id}-op-${index}`,
+      id: createUmlElementId(),
     })),
     x: classItem.x + offset,
     y: classItem.y + offset,
@@ -167,7 +161,16 @@ export function pasteUmlClassSnapshot(
   position?: UmlPastePosition,
 ): UmlClassSnapshot {
   const takenNames = new Set(existingClasses.map(classItem => classItem.name.toLowerCase()));
-  const takenIds = new Set(existingClasses.map(classItem => classItem.id));
+  const takenIds = new Set<string>([
+    ...existingClasses.map(classItem => classItem.id),
+    ...existingRelationships.map(relationship => relationship.id),
+  ]);
+  const freshId = () => {
+    let id = createUmlElementId();
+    while (takenIds.has(id)) id = createUmlElementId();
+    takenIds.add(id);
+    return id;
+  };
   const placedClasses = position && snapshot.classes.length > 0
     ? centerGroupOn(snapshot.classes, position)
     : snapshot.classes;
@@ -175,25 +178,26 @@ export function pasteUmlClassSnapshot(
   const newIdByCopiedId = new Map<string, string>();
 
   const classes = placedClasses.map(classItem => {
-    const name = isClassNameTaken(classItem.name, takenNames, takenIds)
-      ? nextCopyClassName(classItem.name, takenNames, takenIds)
+    const name = isClassNameTaken(classItem.name, takenNames)
+      ? nextCopyClassName(classItem.name, takenNames)
       : classItem.name;
-    const id = sanitizeUmlClassId(name);
+    const id = freshId();
     takenNames.add(name.toLowerCase());
-    takenIds.add(id);
     newIdByCopiedId.set(classItem.id, id);
     return copyClass(classItem, id, name, offset);
   });
 
-  const takenRelationshipIds = new Set(existingRelationships.map(relationship => relationship.id));
   const relationships: UMLRelationship[] = [];
   for (const relationship of snapshot.relationships) {
     const sourceId = newIdByCopiedId.get(relationship.sourceId);
     const targetId = newIdByCopiedId.get(relationship.targetId);
     if (!sourceId || !targetId) continue;
-    const id = nextFreeName(`${relationship.id}-copy`, candidate => takenRelationshipIds.has(candidate));
-    takenRelationshipIds.add(id);
-    relationships.push({ ...relationship, id, sourceId, targetId });
+    relationships.push({
+      ...relationship,
+      id: freshId(),
+      sourceId,
+      targetId,
+    });
   }
 
   return { classes, relationships };

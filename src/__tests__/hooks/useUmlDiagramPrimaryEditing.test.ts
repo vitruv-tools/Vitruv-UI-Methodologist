@@ -170,8 +170,8 @@ function expectedAssociation(
 type MemberKind = 'attribute' | 'operation';
 
 const MEMBER_CASES = [
-  { kind: 'attribute', label: 'attributes', timestampBase: 1000 },
-  { kind: 'operation', label: 'operations', timestampBase: 2000 },
+  { kind: 'attribute', label: 'attributes' },
+  { kind: 'operation', label: 'operations' },
 ] as const;
 
 function membersOf(classItem: UmlDiagramClass, kind: MemberKind) {
@@ -200,13 +200,6 @@ function deleteMember(
 ) {
   if (kind === 'attribute') editing.deleteAttribute('employee', memberId);
   else editing.deleteOperation('employee', memberId);
-}
-
-function generatedMember(kind: MemberKind, timestamp: number, index: number) {
-  const name = `${kind}${index === 0 ? '' : '2'}`;
-  return kind === 'attribute'
-    ? { id: `employee-${timestamp}`, name, type: 'String', visibility: '+' }
-    : { id: `employee-op-${timestamp}`, name, returnType: 'Void', visibility: '+' };
 }
 
 function savedMember(kind: MemberKind, duplicate: boolean) {
@@ -288,7 +281,7 @@ describe('useUmlDiagramPrimaryEditing', () => {
     perform(result.current.flushPendingEdit);
     expect(options.recordChange).toHaveBeenCalledTimes(1);
     expect(result.current.edit).toBeNull();
-    expect(classById(result.current.classes, 'Temporary_Employee').name)
+    expect(classById(result.current.classes, 'employee').name)
       .toBe('Temporary Employee');
   });
 
@@ -302,7 +295,7 @@ describe('useUmlDiagramPrimaryEditing', () => {
     expect(result.current.classes).toEqual([EMPLOYEE, DEPARTMENT]);
   });
 
-  it('renames a class and remaps members, relationships, selection, and connect source', () => {
+  it('renames a class without changing its id, members, or relationships', () => {
     const { result, options } = renderPrimaryEditing({
       initialSelectedClassId: 'employee',
       initialConnectSourceId: 'employee',
@@ -311,54 +304,62 @@ describe('useUmlDiagramPrimaryEditing', () => {
 
     perform(() => result.current.saveName('employee', '  Renamed Employee  '));
 
-    const renamed = classById(result.current.classes, 'Renamed_Employee');
+    const renamed = classById(result.current.classes, 'employee');
     expect(renamed).toMatchObject({
+      id: 'employee',
       name: 'Renamed Employee',
       attributes: [
-        expect.objectContaining({ id: 'Renamed_Employee-0' }),
-        expect.objectContaining({ id: 'Renamed_Employee-1' }),
+        expect.objectContaining({ id: 'employee-title' }),
+        expect.objectContaining({ id: 'employee-code' }),
       ],
       operations: [
-        expect.objectContaining({ id: 'Renamed_Employee-op-0' }),
-        expect.objectContaining({ id: 'Renamed_Employee-op-1' }),
+        expect.objectContaining({ id: 'employee-calculate' }),
+        expect.objectContaining({ id: 'employee-render' }),
       ],
     });
     expect(result.current.classes[1]).toBe(departmentBefore);
     expect(relationshipById(
       result.current.relationships,
       'employee-department',
-    )).toMatchObject({ sourceId: 'Renamed_Employee' });
+    )).toMatchObject({ sourceId: 'employee' });
     expect(relationshipById(
       result.current.relationships,
       'department-employee',
-    )).toMatchObject({ targetId: 'Renamed_Employee' });
-    expect(result.current.selectedClassId).toBe('Renamed_Employee');
-    expect(result.current.connectSourceId).toBe('Renamed_Employee');
+    )).toMatchObject({ targetId: 'employee' });
+    expect(result.current.selectedClassId).toBe('employee');
+    expect(result.current.connectSourceId).toBe('employee');
     expect(options.recordChange).toHaveBeenCalledTimes(1);
   });
 
   it.each(MEMBER_CASES)(
-    'adds uniquely named $label with exact defaults, IDs, and edit state',
-    ({ kind, timestampBase }) => {
-      vi.spyOn(Date, 'now')
-        .mockReturnValueOnce(timestampBase + 1)
-        .mockReturnValueOnce(timestampBase + 2);
+    'adds uniquely named $label with a fixed id and edit state',
+    ({ kind }) => {
       const { result, options } = renderPrimaryEditing();
 
       perform(() => addMember(result.current, kind));
       const employee = () => classById(result.current.classes, 'employee');
-      expect(membersOf(employee(), kind)[2])
-        .toEqual(generatedMember(kind, timestampBase + 1, 0));
+      const first = membersOf(employee(), kind)[2];
+      expect(first).toEqual(expect.objectContaining(
+        kind === 'attribute'
+          ? { name: 'attribute', type: 'String', visibility: '+' as const }
+          : { name: 'operation', returnType: 'Void', visibility: '+' as const },
+      ));
+      expect(first.id).not.toMatch(/^employee-/);
       expect(result.current.edit).toEqual(expect.objectContaining({
         kind: kind === 'attribute' ? 'attr' : 'op',
-        [kind === 'attribute' ? 'attrId' : 'opId']:
-          generatedMember(kind, timestampBase + 1, 0).id,
+        [kind === 'attribute' ? 'attrId' : 'opId']: first.id,
       }));
 
       perform(result.current.cancelEdit);
       perform(() => addMember(result.current, kind));
-      expect(membersOf(employee(), kind)[3])
-        .toEqual(generatedMember(kind, timestampBase + 2, 1));
+      const second = membersOf(employee(), kind)[3];
+      expect(second.id).not.toBe(first.id);
+      expect(membersOf(employee(), kind)[2].id).toBe(first.id);
+      expect(second).toEqual(expect.objectContaining(
+        kind === 'attribute'
+          ? { name: 'attribute2', type: 'String', visibility: '+' as const }
+          : { name: 'operation2', returnType: 'Void', visibility: '+' as const },
+      ));
       expect(options.recordChange).toHaveBeenCalledTimes(2);
     },
   );
@@ -421,11 +422,14 @@ describe('useUmlDiagramPrimaryEditing', () => {
       name: ' Team Lead ',
       isAbstract: false,
     }));
-    expect(classById(result.current.classes, 'Team_Lead')).toMatchObject({
-      name: 'Team Lead', isAbstract: true, isInterface: true,
+    expect(classById(result.current.classes, 'employee')).toMatchObject({
+      id: 'employee',
+      name: 'Team Lead',
+      isAbstract: false,
+      isInterface: true,
     });
-    expect(result.current.selectedClassId).toBe('Team_Lead');
-    expect(result.current.connectSourceId).toBe('Team_Lead');
+    expect(result.current.selectedClassId).toBe('employee');
+    expect(result.current.connectSourceId).toBe('employee');
     expect(options.recordChange).toHaveBeenCalledTimes(4);
   });
 
@@ -447,44 +451,33 @@ describe('useUmlDiagramPrimaryEditing', () => {
     expect(options.recordChange).toHaveBeenCalledTimes(1);
   });
 
-  it('gets, replaces, clears, and self-clears inheritance with one parent', () => {
-    vi.spyOn(Date, 'now')
-      .mockReturnValueOnce(3001)
-      .mockReturnValueOnce(3002);
-    const duplicateOutgoing: UMLRelationship = {
-      id: 'department-company', sourceId: 'department',
-      targetId: 'company', type: 'inheritance',
-    };
+  it('adds and removes several supertypes without replacing the others', () => {
     const incoming: UMLRelationship = {
       id: 'company-department-inheritance', sourceId: 'company',
       targetId: 'department', type: 'inheritance',
     };
     const { result, options } = renderPrimaryEditing({
-      initialRelationships: [ASSOCIATION, INHERITANCE, duplicateOutgoing, incoming],
+      initialRelationships: [ASSOCIATION, INHERITANCE, incoming],
     });
 
-    expect(result.current.getInheritanceParentId('department')).toBe('employee');
-    expect(result.current.getInheritanceParentId('employee')).toBeNull();
+    expect(result.current.getInheritanceParentIds('department')).toEqual(['employee']);
+    expect(result.current.getInheritanceParentIds('employee')).toEqual([]);
 
-    perform(() => result.current.setInheritanceParent('department', 'company'));
-    expect(result.current.relationships.filter(relationship => (
-      relationship.type === 'inheritance'
-        && relationship.sourceId === 'department'
-    ))).toEqual([{
-      id: 'rel-3001', sourceId: 'department',
-      targetId: 'company', type: 'inheritance',
-    }]);
+    perform(() => result.current.addInheritanceParent('department', 'company'));
+    expect(result.current.getInheritanceParentIds('department')).toEqual(['employee', 'company']);
     expect(result.current.relationships).toContainEqual(ASSOCIATION);
     expect(result.current.relationships).toContainEqual(incoming);
+    expect(result.current.relationships).toContainEqual(INHERITANCE);
 
-    perform(() => result.current.setInheritanceParent('department', null));
-    expect(result.current.getInheritanceParentId('department')).toBeNull();
+    perform(() => result.current.addInheritanceParent('department', 'employee'));
+    perform(() => result.current.addInheritanceParent('department', 'department'));
+    expect(result.current.getInheritanceParentIds('department')).toEqual(['employee', 'company']);
 
-    perform(() => result.current.setInheritanceParent('department', 'employee'));
-    expect(result.current.getInheritanceParentId('department')).toBe('employee');
-    perform(() => result.current.setInheritanceParent('department', 'department'));
-    expect(result.current.getInheritanceParentId('department')).toBeNull();
-    expect(options.recordChange).toHaveBeenCalledTimes(4);
+    perform(() => result.current.removeInheritanceParent('department', 'employee'));
+    expect(result.current.getInheritanceParentIds('department')).toEqual(['company']);
+    expect(result.current.relationships).toContainEqual(ASSOCIATION);
+    expect(result.current.relationships).toContainEqual(incoming);
+    expect(options.recordChange).toHaveBeenCalledTimes(2);
   });
 
   it('adds fallback and viewport-centered classes with unique names and selection', () => {
@@ -496,21 +489,24 @@ describe('useUmlDiagramPrimaryEditing', () => {
     perform(fallbackResult.current.addClass);
     perform(fallbackResult.current.addClass);
 
-    expect(fallbackResult.current.classes.slice(-2)).toEqual([
+    const added = fallbackResult.current.classes.slice(-2);
+    expect(added.map(({ id: _id, ...rest }) => rest)).toEqual([
       {
-        id: 'NewClass', name: 'NewClass',
+        name: 'NewClass',
         isAbstract: false, isInterface: false,
         attributes: [], operations: [],
         x: 200, y: 120,
       },
       {
-        id: 'NewClass1', name: 'NewClass1',
+        name: 'NewClass1',
         isAbstract: false, isInterface: false,
         attributes: [], operations: [],
         x: 200, y: 120,
       },
     ]);
-    expect(fallbackResult.current.selectedClassId).toBe('NewClass1');
+    expect(added[0].id).not.toBe(added[1].id);
+    expect(added[0].id).not.toBe('NewClass');
+    expect(fallbackResult.current.selectedClassId).toBe(added[1].id);
     expect(fallbackOptions.getCurrentViewport).toHaveBeenCalledTimes(2);
     expect(fallbackOptions.getCurrentLayoutOffset).toHaveBeenCalledTimes(2);
     unmountFallback();
@@ -526,7 +522,7 @@ describe('useUmlDiagramPrimaryEditing', () => {
       getCurrentLayoutOffset: vi.fn(() => ({ offsetX: 100, offsetY: 80 })),
     });
     perform(centeredResult.current.addClass);
-    expect(classById(centeredResult.current.classes, 'NewClass'))
+    expect(centeredResult.current.classes.find(classItem => classItem.name === 'NewClass'))
       .toMatchObject({ x: -4, y: 33 });
   });
 
@@ -564,62 +560,55 @@ describe('useUmlDiagramPrimaryEditing', () => {
   });
 
   it('creates a relationship with exact defaults and selection', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(4001);
     const { result, options } = renderPrimaryEditing({
       initialRelationships: [],
     });
     expect(perform(() => result.current.addRelationship('employee', 'department')))
       .toBe(true);
-    expect(result.current.relationships)
-      .toEqual([expectedAssociation('rel-4001')]);
-    expect(result.current.selectedRelationshipId).toBe('rel-4001');
+    const created = result.current.relationships[0];
+    expect(result.current.relationships).toEqual([expectedAssociation(created.id)]);
+    expect(created.id).not.toMatch(/^rel-/);
+    expect(result.current.selectedRelationshipId).toBe(created.id);
     expect(options.recordChange).toHaveBeenCalledTimes(1);
   });
 
   it('allows reverse associations and ignores other edge types when checking duplicates', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(4002);
     const { result, options } = renderPrimaryEditing();
     expect(perform(() => result.current.addRelationship('department', 'employee')))
       .toBe(true);
+    const created = result.current.relationships.at(-1)!;
     expect(result.current.relationships).toContainEqual(
-      expectedAssociation('rel-4002', 'department', 'employee'),
+      expectedAssociation(created.id, 'department', 'employee'),
     );
     expect(options.recordChange).toHaveBeenCalledTimes(1);
   });
 
-  it('records pre-mutation snapshots before generating IDs and applying relationship changes', () => {
-    const events: string[] = [];
+  it('records pre-mutation snapshots before applying member and relationship changes', () => {
     const { result } = renderPrimaryEditing({
       initialRelationships: [],
-      recordChange: vi.fn(() => events.push('record')),
-    });
-    vi.spyOn(Date, 'now').mockImplementation(() => {
-      events.push('date');
-      return 7001;
     });
 
     perform(() => result.current.addAttribute('employee'));
-    expect(events).toEqual(['record', 'date']);
     expect(result.current.recordSnapshots[0]).toEqual({
       classes: [EMPLOYEE, DEPARTMENT], relationships: [],
     });
 
-    events.length = 0;
+    const classesAfterAttribute = result.current.classes;
     perform(() => result.current.addRelationship('employee', 'department'));
-    expect(events).toEqual(['record', 'date']);
+    const created = result.current.relationships[0];
     expect(result.current.recordSnapshots[1]).toEqual({
-      classes: result.current.classes, relationships: [],
+      classes: classesAfterAttribute, relationships: [],
     });
 
-    perform(() => result.current.updateRelationship('rel-7001', {
+    perform(() => result.current.updateRelationship(created.id, {
       label: 'manages',
     }));
     expect(result.current.recordSnapshots[2].relationships)
-      .toEqual([expectedAssociation('rel-7001')]);
+      .toEqual([expectedAssociation(created.id)]);
 
-    perform(() => result.current.deleteRelationship('rel-7001'));
+    perform(() => result.current.deleteRelationship(created.id));
     expect(result.current.recordSnapshots[3].relationships).toEqual([
-      expect.objectContaining({ id: 'rel-7001', label: 'manages' }),
+      expect.objectContaining({ id: created.id, label: 'manages' }),
     ]);
   });
 

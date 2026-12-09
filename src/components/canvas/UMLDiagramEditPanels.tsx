@@ -132,7 +132,7 @@ const DiagramEditPanelShell = ({
  * Class name input that keeps a local draft and commits on Enter/blur, like the
  * inline editor on the class box. Committing per keystroke would reject an empty
  * value (so Cmd+A + Backspace could not clear the field), and would record an undo
- * step and rename the class id on every character.
+ * step on every character.
  */
 function ClassNameField({
   id,
@@ -179,21 +179,93 @@ function ClassNameField({
 export interface ClassEditPanelProps {
   cls: UmlDiagramClass;
   classes: UmlDiagramClass[];
-  parentId: string | null;
+  parentIds: string[];
   onUpdate: (
     patch: Partial<Pick<UmlDiagramClass, 'name' | 'isAbstract' | 'isInterface' | 'documentation'>>,
   ) => void;
-  onSetParent: (parentId: string | null) => void;
+  onAddParent: (parentId: string) => void;
+  onRemoveParent: (parentId: string) => void;
   onDelete: () => void;
   onClose: () => void;
+}
+
+function SupertypeEditor({
+  cls,
+  classes,
+  parentIds,
+  onAddParent,
+  onRemoveParent,
+}: Readonly<Pick<
+  ClassEditPanelProps,
+  'cls' | 'classes' | 'parentIds' | 'onAddParent' | 'onRemoveParent'
+>>) {
+  const available = classes.filter(classItem => (
+    classItem.id !== cls.id && !parentIds.includes(classItem.id)
+  ));
+
+  return (
+    <>
+      <div style={panelLabelStyle}>Supertypes</div>
+      {parentIds.length === 0 && (
+        <div style={{ fontSize: 12, color: UML.textMuted, marginBottom: 8 }}>None</div>
+      )}
+      <ul style={{ listStyle: 'none', margin: '0 0 8px', padding: 0 }}>
+        {parentIds.map(parentId => {
+          const parent = classes.find(classItem => classItem.id === parentId);
+          const label = parent?.name ?? parentId;
+          return (
+            <li
+              key={parentId}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}
+            >
+              <span style={{ flex: 1, fontSize: 12, color: UML.ink }}>{label}</span>
+              <button
+                type="button"
+                aria-label={`Remove supertype ${label}`}
+                onClick={() => onRemoveParent(parentId)}
+                style={{
+                  border: `1px solid ${UML.border}`,
+                  background: UML.surface,
+                  color: UML.textMuted,
+                  borderRadius: 6,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  cursor: 'pointer',
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <label htmlFor={`class-edit-add-parent-${cls.id}`} style={panelLabelStyle}>Add supertype</label>
+      <select
+        id={`class-edit-add-parent-${cls.id}`}
+        aria-label="Add supertype"
+        value=""
+        disabled={available.length === 0}
+        onChange={event => {
+          if (event.target.value) onAddParent(event.target.value);
+        }}
+        style={{ ...panelInputStyle, marginBottom: 14 }}
+      >
+        <option value="">{available.length === 0 ? 'No other classes' : 'Choose a class'}</option>
+        {available.map(classItem => (
+          <option key={classItem.id} value={classItem.id}>{classItem.name}</option>
+        ))}
+      </select>
+    </>
+  );
 }
 
 export const ClassEditPanel = ({
   cls,
   classes,
-  parentId,
+  parentIds,
   onUpdate,
-  onSetParent,
+  onAddParent,
+  onRemoveParent,
   onDelete,
   onClose,
 }: ClassEditPanelProps) => (
@@ -239,18 +311,13 @@ export const ClassEditPanel = ({
         onChange={checked => onUpdate({ isInterface: checked })}
         style={{ ...panelLabelStyle, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', fontSize: 12, marginBottom: 14 }}
       />
-      <label htmlFor={`class-edit-parent-${cls.id}`} style={panelLabelStyle}>Superclass (inheritance)</label>
-      <select
-        id={`class-edit-parent-${cls.id}`}
-        value={parentId ?? ''}
-        onChange={event => onSetParent(event.target.value || null)}
-        style={{ ...panelInputStyle, marginBottom: 14 }}
-      >
-        <option value="">(none)</option>
-        {classes.filter(classItem => classItem.id !== cls.id).map(classItem => (
-          <option key={classItem.id} value={classItem.id}>{classItem.name}</option>
-        ))}
-      </select>
+      <SupertypeEditor
+        cls={cls}
+        classes={classes}
+        parentIds={parentIds}
+        onAddParent={onAddParent}
+        onRemoveParent={onRemoveParent}
+      />
       <DocumentationField
         id={`class-edit-documentation-${cls.id}`}
         value={cls.documentation}
