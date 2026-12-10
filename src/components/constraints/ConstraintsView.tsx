@@ -1418,7 +1418,7 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
         {/* Body — grows with content, scrolls when it would exceed the viewport */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           {ruleSets.length === 0 && (
-            <div style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', marginTop: 40 }}>No rule sets yet.</div>
+            <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', marginTop: 40 }}>No rule sets yet.</div>
           )}
           {ruleSets.map(rs => {
             const rules = rs.rules;
@@ -1431,39 +1431,39 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
             const sevCounts = rules.reduce<Record<string, number>>((m, r) => { m[r.severity] = (m[r.severity] ?? 0) + 1; return m; }, {});
 
             return (
-              <div key={rs.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
+              <div key={rs.id} style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
                 {/* Card header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', background: T.mutedBg, borderBottom: `1px solid ${T.borderSubtle}` }}>
                   <div style={{ width: 11, height: 11, borderRadius: 3, background: rs.color, flexShrink: 0 }} />
-                  <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', flex: 1 }}>{rs.name}</span>
-                  <span style={{ fontSize: 12, color: '#94a3b8' }}>{total} rule{total === 1 ? '' : 's'}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: T.text, flex: 1 }}>{rs.name}</span>
+                  <span style={{ fontSize: 12, color: T.muted }}>{total} rule{total === 1 ? '' : 's'}</span>
                 </div>
 
                 {/* Card body */}
                 <div style={{ padding: '16px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                   {/* Avg CC */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Avg. Complexity</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{total > 0 ? avgCC.toFixed(1) : '—'}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? ccLabel(avgCC) : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Avg. Complexity</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? avgCC.toFixed(1) : '—'}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(avgCC) : ''}</div>
                   </div>
                   {/* Max CC */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Max Complexity</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{total > 0 ? maxCC : '—'}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? ccLabel(maxCC) : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Max Complexity</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? maxCC : '—'}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(maxCC) : ''}</div>
                   </div>
                   {/* OCL Lines */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total OCL Lines</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{totalLines}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? `Ø ${(totalLines / total).toFixed(1)} per rule` : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total OCL Lines</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{totalLines}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `Ø ${(totalLines / total).toFixed(1)} per rule` : ''}</div>
                   </div>
                   {/* Cross-metamodel */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cross-Metamodel</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{cross}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? `${Math.round((cross / total) * 100)}% of rules` : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cross-Metamodel</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{cross}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `${Math.round((cross / total) * 100)}% of rules` : ''}</div>
                   </div>
                 </div>
 
@@ -1485,16 +1485,16 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
 
                 {/* Per-rule list */}
                 {total > 0 && (
-                  <div style={{ borderTop: '1px solid #f1f5f9' }}>
+                  <div style={{ borderTop: `1px solid ${T.borderSubtle}` }}>
                     {rules.map((r, i) => {
                       const cc = computeCC(r.oclDefinition);
                       const { color, bg } = sev[r.severity];
                       return (
-                        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderBottom: i < rules.length - 1 ? '1px solid #f8fafc' : 'none', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
-                          <span style={{ fontSize: 12.5, color: '#334155', flex: 1, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderBottom: i < rules.length - 1 ? `1px solid ${T.borderSubtle}` : 'none', background: i % 2 === 0 ? T.surface : T.hover }}>
+                          <span style={{ fontSize: 12.5, color: T.secondary, flex: 1, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                           <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 8, background: bg, color, border: `1px solid ${color}`, flexShrink: 0 }}>{r.severity}</span>
-                          <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0, width: 60, textAlign: 'right' }}>CC {cc} · {ccLabel(cc)}</span>
-                          <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0, width: 50, textAlign: 'right' }}>{r.linesOfCode} lines</span>
+                          <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 60, textAlign: 'right' }}>CC {cc} · {ccLabel(cc)}</span>
+                          <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 50, textAlign: 'right' }}>{r.linesOfCode} lines</span>
                         </div>
                       );
                     })}
