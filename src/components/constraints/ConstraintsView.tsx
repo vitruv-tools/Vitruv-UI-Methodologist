@@ -616,6 +616,9 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
     <div
       style={{
         position: 'relative',
+        // The menu's z-index only counts inside the transformed wrapper below, so without this the
+        // rows after this one are painted over the menu and take its hover and clicks.
+        zIndex: menuOpen ? 1 : undefined,
         background: selected ? T.primarySoft : 'transparent',
         borderLeft: selected ? '2px solid #049484' : '2px solid transparent',
         transition: 'background 0.1s',
