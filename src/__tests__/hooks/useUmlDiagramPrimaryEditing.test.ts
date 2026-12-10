@@ -95,6 +95,8 @@ function usePrimaryEditingHarness(options: HarnessOptions) {
     containerRef: options.containerRef,
     getCurrentViewport: options.getCurrentViewport,
     getCurrentLayoutOffset: options.getCurrentLayoutOffset,
+    reservedClassNames: options.reservedClassNames,
+    onClassNameRejected: options.onClassNameRejected,
   });
   return {
     ...editing, classes, relationships,
@@ -429,6 +431,30 @@ describe('useUmlDiagramPrimaryEditing', () => {
     expect(options.recordChange).toHaveBeenCalledTimes(4);
   });
 
+  it('keeps the old name when another class or a type of the file has the new one', () => {
+    const onClassNameRejected = vi.fn();
+    const { result, options } = renderPrimaryEditing({
+      reservedClassNames: ['Color'],
+      onClassNameRejected,
+    });
+
+    perform(() => result.current.saveName('employee', 'department'));
+    perform(() => result.current.updateClass('employee', { name: 'Department' }));
+    perform(() => result.current.updateClass('employee', { name: 'color' }));
+
+    expect(result.current.classes).toEqual([EMPLOYEE, DEPARTMENT]);
+    expect(onClassNameRejected.mock.calls).toEqual([['department'], ['Department'], ['color']]);
+    expect(options.recordChange).not.toHaveBeenCalled();
+  });
+
+  it('gives a new class a free name that no type of the file has and no file element', () => {
+    const { result } = renderPrimaryEditing({ reservedClassNames: ['NewClass'] });
+
+    perform(result.current.addClass);
+
+    expect(result.current.classes.at(-1)).toMatchObject({ name: 'NewClass1', originId: '' });
+  });
+
   it('deletes a class with its relationships and conditionally clears owned state', () => {
     const { result, options } = renderPrimaryEditing({
       initialSelectedClassId: 'employee',
@@ -498,13 +524,13 @@ describe('useUmlDiagramPrimaryEditing', () => {
 
     expect(fallbackResult.current.classes.slice(-2)).toEqual([
       {
-        id: 'NewClass', name: 'NewClass',
+        id: 'NewClass', name: 'NewClass', originId: '',
         isAbstract: false, isInterface: false,
         attributes: [], operations: [],
         x: 200, y: 120,
       },
       {
-        id: 'NewClass1', name: 'NewClass1',
+        id: 'NewClass1', name: 'NewClass1', originId: '',
         isAbstract: false, isInterface: false,
         attributes: [], operations: [],
         x: 200, y: 120,

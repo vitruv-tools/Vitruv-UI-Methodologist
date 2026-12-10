@@ -157,6 +157,7 @@ describe('pasteUmlClassSnapshot', () => {
       ...person,
       id: 'Person_copy',
       name: 'Person_copy',
+      originId: '',
       attributes: [{ ...person.attributes[0], id: 'Person_copy-0' }],
       operations: [{ ...person.operations[0], id: 'Person_copy-op-0' }],
       x: person.x + UML_PASTE_OFFSET,
@@ -176,7 +177,7 @@ describe('pasteUmlClassSnapshot', () => {
 
     const [copy] = pasteUmlClassSnapshot(snapshot, [renamed], []).classes;
 
-    expect(copy).not.toHaveProperty('originId');
+    expect(copy.originId).toBe('');
     expect(copy.attributes[0]).not.toHaveProperty('originId');
     expect(copy.operations[0]).not.toHaveProperty('originId');
   });

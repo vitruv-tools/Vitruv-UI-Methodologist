@@ -164,37 +164,117 @@ export function rootClassFragment(rootPackage: Element, name: string): string {
   return rootFragmentPrefix(rootPackage) + name;
 }
 
-function replaceToken(token: string, replacements: Map<string, string>): string {
-  const whole = replacements.get(token);
-  if (whole !== undefined) return whole;
+/** Whether the part of a reference in front of `#` names this file (it is empty for most). */
+export type OwnResourceCheck = (resource: string) => boolean;
+
+export const ONLY_LOCAL_REFERENCES: OwnResourceCheck = resource => resource === '';
+
+/**
+ * The `#//…` fragment of a reference into this file, or `null` for a reference into another
+ * one. `model.ecore#//A` and `http://own-ns-uri#//A` point into this file as well as `#//A`.
+ */
+export function ownFragment(token: string, isOwnResource: OwnResourceCheck): string | null {
+  const hash = token.indexOf('#');
+  if (hash === -1) return null;
+  return isOwnResource(token.slice(0, hash)) ? token.slice(hash) : null;
+}
+
+function fragmentIsBelow(fragment: string, target: string): boolean {
+  return fragment === target || fragment.startsWith(`${target}/`);
+}
+
+function replaceToken(
+  token: string,
+  replacements: Map<string, string>,
+  isOwnResource: OwnResourceCheck,
+): string {
+  const fragment = ownFragment(token, isOwnResource);
+  if (fragment === null) return token;
+  const resource = token.slice(0, token.length - fragment.length);
   // Paths into the element, like `#//A/items` in an eOpposite, move along with it.
   for (const [before, after] of replacements) {
-    if (token.startsWith(`${before}/`)) return after + token.slice(before.length);
+    if (fragmentIsBelow(fragment, before)) return resource + after + fragment.slice(before.length);
   }
   return token;
 }
 
-/**
- * Replace `eType` / `eSuperTypes` / `eOpposite` style entries in every attribute of the document:
- * entries equal to a key, and paths below it.
- */
-export function replaceReferenceTokens(document: Document, replacements: Map<string, string>): void {
-  if (replacements.size === 0) return;
+function eachReferenceAttribute(document: Document, visit: (element: Element, attribute: Attr) => void): void {
   for (const element of Array.from(document.getElementsByTagName('*'))) {
+    if (!element.isConnected) continue;
     for (const attribute of Array.from(element.attributes)) {
-      if (!attribute.value.includes('#')) continue;
-      const parts = attribute.value.split(/(\s+)/);
-      const replaced = parts.map(part => replaceToken(part, replacements)).join('');
-      if (replaced !== attribute.value) attribute.value = replaced;
+      if (attribute.value.includes('#')) visit(element, attribute);
     }
   }
 }
 
+/**
+ * Replace `eType` / `eSuperTypes` / `eOpposite` style entries that point into this file: entries
+ * equal to a key (`#//A`), and paths below it (`#//A/items`).
+ */
+export function replaceReferenceTokens(
+  document: Document,
+  replacements: Map<string, string>,
+  isOwnResource: OwnResourceCheck = ONLY_LOCAL_REFERENCES,
+): void {
+  if (replacements.size === 0) return;
+  eachReferenceAttribute(document, (_element, attribute) => {
+    const replaced = attribute.value.split(/(\s+)/)
+      .map(part => replaceToken(part, replacements, isOwnResource))
+      .join('');
+    if (replaced !== attribute.value) attribute.value = replaced;
+  });
+}
+
 /** Remove `eOpposite` entries that point at a feature that no longer exists. */
-export function removeOppositesTo(document: Document, featurePath: string): void {
-  for (const element of Array.from(document.getElementsByTagName('*'))) {
-    if (element.getAttribute('eOpposite') === featurePath) element.removeAttribute('eOpposite');
-  }
+export function removeOppositesTo(
+  document: Document,
+  featurePath: string,
+  isOwnResource: OwnResourceCheck = ONLY_LOCAL_REFERENCES,
+): void {
+  eachReferenceAttribute(document, (element, attribute) => {
+    if (attribute.name === 'eOpposite' && ownFragment(attribute.value, isOwnResource) === featurePath) {
+      element.removeAttribute('eOpposite');
+    }
+  });
+}
+
+/** Attributes that list several classes; a deleted one is just left out. */
+const REFERENCE_LIST_ATTRIBUTES = new Set(['eSuperTypes', 'eExceptions', 'eKeys']);
+/** Elements that cannot exist without their type. */
+const TYPED_ELEMENTS = new Set(['eStructuralFeatures', 'eParameters']);
+
+function removeTypedElement(element: Element): void {
+  const typed = TYPED_ELEMENTS.has(element.localName) ? element : element.parentElement;
+  removeElement(typed && TYPED_ELEMENTS.has(typed.localName) ? typed : element);
+}
+
+/**
+ * Clean up what still points at deleted classes (`deleted` holds their `#//…` fragments): list
+ * entries go, an operation becomes void, and a feature or parameter of that type goes.
+ */
+export function removeReferencesTo(
+  document: Document,
+  deleted: readonly string[],
+  isOwnResource: OwnResourceCheck = ONLY_LOCAL_REFERENCES,
+): void {
+  if (deleted.length === 0) return;
+  const pointsAtDeleted = (token: string) => {
+    const fragment = ownFragment(token, isOwnResource);
+    return fragment !== null && deleted.some(target => fragmentIsBelow(fragment, target));
+  };
+  eachReferenceAttribute(document, (element, attribute) => {
+    if (!element.isConnected || !element.hasAttribute(attribute.name)) return;
+    if (REFERENCE_LIST_ATTRIBUTES.has(attribute.name)) {
+      const kept = attribute.value.split(/\s+/).filter(token => token && !pointsAtDeleted(token));
+      if (kept.length > 0) attribute.value = kept.join(' ');
+      else element.removeAttribute(attribute.name);
+      return;
+    }
+    if (!pointsAtDeleted(attribute.value.trim().split(/\s+/).at(-1) ?? '')) return;
+    if (attribute.name === 'eOpposite') element.removeAttribute('eOpposite');
+    else if (element.localName === 'eOperations') element.removeAttribute(attribute.name);
+    else if (attribute.name === 'eType' || attribute.name === 'eClassifier') removeTypedElement(element);
+  });
 }
 
 function escapeText(value: string): string {

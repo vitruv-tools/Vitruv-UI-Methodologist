@@ -30,8 +30,11 @@ import {
   insertChildElement,
   insertFirstChildElement,
   parseElements,
+  type OwnResourceCheck,
+  ownFragment,
   removeElement,
   removeOppositesTo,
+  removeReferencesTo,
   replaceReferenceTokens,
   rootClassFragment,
   serializeEcoreDocument,
@@ -68,6 +71,7 @@ interface PatchContext {
   matches: Map<string, MatchedClass>;
   /** Loaded relationship ids that are still in the model and patched in place. */
   keptRelationships: Set<string>;
+  isOwnResource: OwnResourceCheck;
 }
 
 function sameText(a: string | undefined, b: string | undefined): boolean {
@@ -117,7 +121,7 @@ function renameClasses(context: PatchContext): Map<string, string> {
     element.setAttribute('name', name);
     renamed.set(before, classFragment(element));
   }
-  replaceReferenceTokens(context.document, renamed);
+  replaceReferenceTokens(context.document, renamed, context.isOwnResource);
   return renamed;
 }
 
@@ -288,7 +292,7 @@ function patchReference(context: PatchContext, element: Element, rel: UMLRelatio
     const before = featurePath(element);
     element.setAttribute('name', referenceName(rel, targetName));
     // The opposite reference points at this one by name.
-    replaceReferenceTokens(context.document, new Map([[before, featurePath(element)]]));
+    replaceReferenceTokens(context.document, new Map([[before, featurePath(element)]]), context.isOwnResource);
   }
   if (loadedIdOf(context, rel.targetId) !== loaded.targetId) {
     element.setAttribute('eType', typeRefOf(context, rel.targetId));
@@ -350,9 +354,13 @@ function patchSuperTypes(
   inheritance: UMLRelationship[],
   renamed: Map<string, string>,
 ): void {
+  // Entries into this file are compared by fragment, so `model.ecore#//A` matches `#//A`.
+  const keyOf = (token: string) => ownFragment(token, context.isOwnResource) ?? token;
   const relIdByToken = new Map<string, string>();
   for (const [relId, origin] of context.origins.superTypes) {
-    if (origin.owner === classElement) relIdByToken.set(renamed.get(origin.token) ?? origin.token, relId);
+    if (origin.owner !== classElement) continue;
+    const key = keyOf(origin.token);
+    relIdByToken.set(renamed.get(key) ?? key, relId);
   }
   const kept = new Set<string>();
   const added: string[] = [];
@@ -367,11 +375,11 @@ function patchSuperTypes(
   }
   const before = (classElement.getAttribute('eSuperTypes') ?? '').split(/\s+/).filter(Boolean);
   const after = before.filter(token => {
-    const relId = relIdByToken.get(token);
+    const relId = relIdByToken.get(keyOf(token));
     return relId === undefined || kept.has(relId);
   });
   for (const token of added) {
-    if (!after.includes(token)) after.push(token);
+    if (!after.some(existing => keyOf(existing) === token)) after.push(token);
   }
   if (after.join(' ') === before.join(' ')) return;
   if (after.length > 0) classElement.setAttribute('eSuperTypes', after.join(' '));
@@ -419,20 +427,43 @@ function addClass(context: PatchContext, cls: UMLClass, outgoing: UMLRelationshi
   insertChildElement(context.rootPackage, element, 'eClassifiers');
 }
 
-/** Remove what the model no longer has: classes first, then references of the remaining ones. */
-function removeDeleted(context: PatchContext, loaded: UMLModel): void {
+/**
+ * Remove the classes the model no longer has, and what the editor does not show that still points
+ * at them (operation types, parameters, opposites). Runs before renaming, which may give another
+ * class the deleted name.
+ */
+function removeDeletedClasses(context: PatchContext, loaded: UMLModel): void {
   const keptClasses = new Set(Array.from(context.matches.values(), match => match.loaded.id));
-  for (const cls of loaded.classes) {
-    const element = context.origins.classes.get(cls.id);
-    if (!keptClasses.has(cls.id) && element?.isConnected) removeElement(element);
-  }
+  const deleted: Element[] = loaded.classes
+    .filter(cls => !keptClasses.has(cls.id))
+    .map(cls => context.origins.classes.get(cls.id))
+    .filter((element): element is Element => Boolean(element?.isConnected));
+  const fragments = deleted.map(element => classFragment(element));
+  deleted.forEach(removeElement);
+  removeReferencesTo(context.document, fragments, context.isOwnResource);
+}
+
+/** Remove the references the model no longer has, with the opposites pointing back at them. */
+function removeDeletedReferences(context: PatchContext, loaded: UMLModel): void {
   for (const rel of loaded.relationships) {
     if (rel.type === 'inheritance' || context.keptRelationships.has(rel.id)) continue;
     const element = context.origins.references.get(rel.id);
     if (!element?.isConnected) continue;
-    removeOppositesTo(context.document, featurePath(element));
+    removeOppositesTo(context.document, featurePath(element), context.isOwnResource);
     removeElement(element);
   }
+}
+
+/** References into this file may also name it by file name or by the root package's nsURI. */
+function ownResourceCheck(document: Document, fileName?: string): OwnResourceCheck {
+  const nsUris = new Set(Array.from(document.getElementsByTagName('*'))
+    .filter(element => element.localName === 'EPackage')
+    .map(element => element.getAttribute('nsURI'))
+    .filter((uri): uri is string => Boolean(uri)));
+  const baseName = fileName?.split(/[\\/]/).at(-1);
+  return resource => resource === ''
+    || nsUris.has(resource)
+    || (Boolean(baseName) && resource.split(/[\\/]/).at(-1) === baseName);
 }
 
 function outgoingBySource(model: UMLModel): Map<string, UMLRelationship[]> {
@@ -449,7 +480,7 @@ function outgoingBySource(model: UMLModel): Map<string, UMLRelationship[]> {
  * Write `model` into `originalEcore`, the file it was loaded from. Returns `null` if the file cannot
  * be read or has no package to add classes to; the caller then writes a new file.
  */
-export function patchUmlEcore(model: UMLModel, originalEcore: string): string | null {
+export function patchUmlEcore(model: UMLModel, originalEcore: string, fileName?: string): string | null {
   const parsed = parseEcoreUml(originalEcore);
   const rootPackage = parsed && firstRootPackage(parsed.document);
   if (!parsed || !rootPackage) return null;
@@ -462,14 +493,16 @@ export function patchUmlEcore(model: UMLModel, originalEcore: string): string | 
     modelClasses: new Map(model.classes.map(cls => [cls.id, cls])),
     matches: matchClasses(model, parsed.model, parsed.origins),
     keptRelationships: new Set(),
+    isOwnResource: ownResourceCheck(parsed.document, fileName),
   };
+  removeDeletedClasses(context, parsed.model);
   const renamed = renameClasses(context);
   const outgoing = outgoingBySource(model);
   for (const cls of model.classes) {
     const match = context.matches.get(cls.id);
     if (match) patchClass(context, cls, match, outgoing.get(cls.id) ?? [], renamed);
   }
-  removeDeleted(context, parsed.model);
+  removeDeletedReferences(context, parsed.model);
   for (const cls of model.classes) {
     if (!context.matches.has(cls.id)) addClass(context, cls, outgoing.get(cls.id) ?? []);
   }

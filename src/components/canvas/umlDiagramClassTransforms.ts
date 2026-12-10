@@ -9,6 +9,7 @@ import {
   type UMLVisibility,
 } from '../../utils/ecoreToUml';
 import type { UmlDiagramClass } from './umlDiagramTypes';
+import { sanitizeUmlClassId } from '../../utils/umlLayoutStorage';
 
 export function nextUniqueClassName(
   existingNames: Iterable<string>,
@@ -22,6 +23,23 @@ export function nextUniqueClassName(
     candidate = `NewClass${suffix++}`;
   }
   return candidate;
+}
+
+/**
+ * Whether another class already has `name` (also when both give the same class id), or a type of
+ * the file that is not a class (`reservedNames`) does. Names are compared case-insensitively.
+ */
+export function isClassNameTaken(
+  classes: readonly UmlDiagramClass[],
+  name: string,
+  exceptClassId: string | null,
+  reservedNames: readonly string[] = [],
+): boolean {
+  const lower = name.toLowerCase();
+  const id = sanitizeUmlClassId(name);
+  return classes.some(classItem => classItem.id !== exceptClassId
+    && (classItem.name.toLowerCase() === lower || classItem.id === id))
+    || reservedNames.some(reserved => reserved.toLowerCase() === lower);
 }
 
 function remapAttributeIds(

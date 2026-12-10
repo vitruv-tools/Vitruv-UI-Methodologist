@@ -33,9 +33,13 @@ function extractPackageOpening(originalEcore?: string): {
  * Without one (or if it cannot be read), a new file with a single package is written; it keeps the
  * package name / nsURI / nsPrefix of `originalEcore` when given.
  */
-export function umlToEcore(model: UMLModel, originalEcore?: string): string {
+export function umlToEcore(
+  model: UMLModel,
+  originalEcore?: string,
+  options: { fileName?: string } = {},
+): string {
   if (originalEcore?.trim()) {
-    const patched = patchUmlEcore(model, originalEcore);
+    const patched = patchUmlEcore(model, originalEcore, options.fileName);
     if (patched !== null) return patched;
   }
   return generateEcore(model, originalEcore);

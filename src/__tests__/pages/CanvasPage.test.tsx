@@ -816,16 +816,55 @@ describe('CanvasPage leaving while a project loads', () => {
     (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
     (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
     (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
-    const details = vsumDetails(10, 'Project A');
-    (apiService.getVsumDetails as Mock).mockResolvedValue({
-      data: {
-        ...details.data,
-        metaModels: [
-          { id: 1, sourceId: 1, name: 'Persons', ecoreFileId: 101 },
-          { id: 2, sourceId: 2, name: 'Families', ecoreFileId: 102 },
-        ],
-      },
+    (apiService.getVsumDetails as Mock).mockImplementation((vsumId: number) => {
+      if (vsumId !== 10) return Promise.resolve(vsumDetails(vsumId, 'Project B'));
+      const details = vsumDetails(10, 'Project A');
+      return Promise.resolve({
+        data: {
+          ...details.data,
+          metaModels: [
+            { id: 1, sourceId: 1, name: 'Persons', ecoreFileId: 101 },
+            { id: 2, sourceId: 2, name: 'Families', ecoreFileId: 102 },
+          ],
+        },
+      });
     });
+  });
+
+  /** Holds back the Ecore files of project A until `release` and records the boxes added. */
+  function holdFiles() {
+    let release: () => void = () => undefined;
+    const filesRead = new Promise<void>(resolve => { release = resolve; });
+    (apiService.getFile as Mock).mockImplementation(async (id: number) => {
+      await filesRead;
+      return `<ecore ${id}/>`;
+    });
+    const added: unknown[] = [];
+    const onAdd = (event: Event) => added.push((event as CustomEvent).detail);
+    globalThis.addEventListener('vitruv.addFileToWorkspace', onAdd);
+    return {
+      release: () => release(),
+      added,
+      stop: () => globalThis.removeEventListener('vitruv.addFileToWorkspace', onAdd),
+    };
+  }
+
+  it('adds no boxes of the previous project once another project tab is open', async () => {
+    const files = holdFiles();
+    try {
+      const { rerender } = render(<CanvasPage />);
+      await waitFor(() => expect(apiService.getFile).toHaveBeenCalledTimes(2));
+
+      mockRouteId = '20';
+      rerender(<CanvasPage />);
+      await screen.findByRole('tab', { name: /Project B/ });
+      files.release();
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      expect(files.added).toEqual([]);
+    } finally {
+      files.stop();
+    }
   });
 
   it('adds no model boxes after the page was left', async () => {

@@ -1,4 +1,4 @@
-import type { UMLClass, UMLRelationship } from '../../utils/ecoreToUml';
+import { UML_NEW_CLASS_ORIGIN, type UMLClass, type UMLRelationship } from '../../utils/ecoreToUml';
 import { sanitizeUmlClassId } from '../../utils/umlLayoutStorage';
 import type { UmlClassSnapshot } from '../../store/UmlClassClipboard';
 import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
@@ -127,7 +127,7 @@ function centerGroupOn(
   }));
 }
 
-/** A copy is a new class: it does not keep the `originId` that ties the original to its file. */
+/** A copy is a new class: it is not tied to the original's element in the file. */
 function copyClass(
   { originId: _classOrigin, ...classItem }: UMLClass,
   id: string,
@@ -138,6 +138,7 @@ function copyClass(
     ...classItem,
     id,
     name,
+    originId: UML_NEW_CLASS_ORIGIN,
     attributes: classItem.attributes.map(({ originId: _origin, ...attribute }, index) => ({
       ...attribute,
       id: `${id}-${index}`,

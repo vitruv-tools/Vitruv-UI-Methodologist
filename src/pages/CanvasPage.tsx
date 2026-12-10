@@ -252,16 +252,15 @@ interface HydrateCanvasWorkspaceParams {
 }
 
 /**
- * Whether a hydration should stop: the tab was no longer active when it started, or the page was
- * left since. A tab switch during hydration does not stop it, as before.
+ * Whether a hydration should stop: its tab is no longer the active one, or the page was left.
+ * Reads the refs on every check, since both can change while the files load.
  */
 function hydrationStaleCheck(
   forInstanceId: string | undefined,
-  activeInstanceId: string | null,
+  activeInstanceIdRef: React.RefObject<string | null>,
   pageMountedRef: React.RefObject<boolean>,
 ): () => boolean {
-  const staleAtStart = isStaleTabLoad(forInstanceId, activeInstanceId);
-  return () => staleAtStart || !pageMountedRef.current;
+  return () => !pageMountedRef.current || isStaleTabLoad(forInstanceId, activeInstanceIdRef.current);
 }
 
 async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Promise<boolean> {
@@ -1199,7 +1198,7 @@ export const CanvasPage: React.FC = () => {
 
       const hydrated = await hydrateCanvasWorkspace({
         details,
-        isStale: hydrationStaleCheck(forInstanceId, activeInstanceIdRef.current, pageMountedRef),
+        isStale: hydrationStaleCheck(forInstanceId, activeInstanceIdRef, pageMountedRef),
         flowCanvasRef,
         canvasMode: canvasModeRef.current,
         setConstraintsNodes,

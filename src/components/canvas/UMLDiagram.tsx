@@ -39,6 +39,7 @@ import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
 import { useUmlDiagramViewport } from '../../hooks/useUmlDiagramViewport';
 import { useUmlRelationshipLayers } from '../../hooks/useUmlRelationshipLayers';
 import { useUmlDiagramPrimaryEditing } from '../../hooks/useUmlDiagramPrimaryEditing';
+import { useUmlClassNameRules } from '../../hooks/useUmlClassNameRules';
 import { useUmlDiagramInteraction } from '../../hooks/useUmlDiagramInteraction';
 import { useUmlDiagramSelectionBox } from '../../hooks/useUmlDiagramSelectionBox';
 import { useUmlClassClipboard } from '../../hooks/useUmlClassClipboard';
@@ -347,7 +348,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   });
   persistViewportLayoutRef.current = persistLayout;
 
+  const classNameRules = useUmlClassNameRules(originalEcore, setSaveMessage);
   const editing = useUmlDiagramPrimaryEditing({
+    ...classNameRules,
     classes,
     relationships,
     setClasses,
@@ -483,7 +486,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     try {
       const result =
         saveContext.saveTarget === 'workspace'
-          ? await saveWorkspaceEcore(saveContext, umlToEcore(getModel(), originalEcore))
+          ? await saveWorkspaceEcore(saveContext, umlToEcore(getModel(), originalEcore, { fileName }))
           : await saveMetaModelEcore({
               metaModelId: saveContext.metaModelId,
               ecoreFileId: saveContext.ecoreFileId,
@@ -511,6 +514,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     hasSemanticChanges,
     getModel,
     originalEcore,
+    fileName,
     resetFromEcore,
     persistLayout,
     persistEdgeRoutes,

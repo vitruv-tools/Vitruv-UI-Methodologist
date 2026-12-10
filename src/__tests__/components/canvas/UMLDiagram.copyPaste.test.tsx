@@ -88,6 +88,7 @@ describe('UMLDiagram copy and paste', () => {
       ...original,
       id: 'Person_copy',
       name: 'Person_copy',
+      originId: '',
       attributes: [{ ...personBefore.attributes[0], id: 'Person_copy-0' }],
     });
     expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit']);

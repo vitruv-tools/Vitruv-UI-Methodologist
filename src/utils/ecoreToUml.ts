@@ -117,6 +117,12 @@ export interface UMLClass {
   originId?: string;
 }
 
+/**
+ * `originId` of a class added in the editor (new or pasted). It never takes over the element of a
+ * deleted class of the same name when saving.
+ */
+export const UML_NEW_CLASS_ORIGIN = '';
+
 export type UMLRelType = 'inheritance' | 'composition' | 'association';
 
 export interface UMLRelationship {

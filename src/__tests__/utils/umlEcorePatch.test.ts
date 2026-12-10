@@ -312,4 +312,73 @@ describe('umlToEcore with the loaded file', () => {
       expect(reloaded.classes.find(cls => cls.name === 'Library')?.documentation).toBe('One\nTwo');
     });
   });
+
+  describe('deleting classes and references into this file', () => {
+    const SHOP = `<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="shop" nsURI="http://example.org/shop" nsPrefix="shop">
+  <eClassifiers xsi:type="ecore:EClass" name="Order" eSuperTypes="shop.ecore#//Base http://example.org/shop#//Tracked">
+    <eOperations name="customer" eType="#//Customer">
+      <eParameters name="since" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDate"/>
+    </eOperations>
+    <eOperations name="assign">
+      <eParameters name="to" eType="#//Customer"/>
+    </eOperations>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="buyer" eType="#//Customer" eOpposite="#//Customer/orders"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Customer">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="orders" upperBound="-1" eType="#//Order" eOpposite="#//Order/buyer"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Base"/>
+  <eClassifiers xsi:type="ecore:EClass" name="Tracked"/>
+</ecore:EPackage>
+`;
+
+    it('removes what still points at a deleted class', () => {
+      const model = ecoreToUml(SHOP);
+      const xml = umlToEcore({
+        classes: model.classes.filter(cls => cls.name !== 'Customer'),
+        relationships: model.relationships.filter(rel => rel.sourceId !== 'Customer' && rel.targetId !== 'Customer'),
+      }, SHOP, { fileName: 'shop.ecore' });
+
+      expect(xml).not.toContain('Customer');
+      const order = classElement(xml, 'Order');
+      const operations = Array.from(order.getElementsByTagName('eOperations'));
+      expect(operations.map(op => [op.getAttribute('name'), op.getAttribute('eType'), op.children.length]))
+        .toEqual([['customer', null, 1], ['assign', null, 0]]);
+    });
+
+    it('renames super types written with the file name or the nsURI', () => {
+      const model = rename(rename(ecoreToUml(SHOP), 'Base', 'Entity'), 'Tracked', 'Audited');
+
+      const xml = umlToEcore(model, SHOP, { fileName: 'models/shop.ecore' });
+
+      expect(classElement(xml, 'Order').getAttribute('eSuperTypes'))
+        .toBe('shop.ecore#//Entity http://example.org/shop#//Audited');
+    });
+
+    it('drops a super type written with the file name once it is removed', () => {
+      const model = ecoreToUml(SHOP);
+      const xml = umlToEcore({
+        ...model,
+        relationships: model.relationships.filter(rel => !(rel.type === 'inheritance' && rel.targetId === 'Base')),
+      }, SHOP, { fileName: 'shop.ecore' });
+
+      expect(classElement(xml, 'Order').getAttribute('eSuperTypes')).toBe('http://example.org/shop#//Tracked');
+    });
+
+    it('does not let a new class with the name of a deleted one take over its element', () => {
+      const model = ecoreToUml(SHOP);
+      const fresh: UMLClass = {
+        id: 'Customer', name: 'Customer', originId: '',
+        isAbstract: false, isInterface: false, attributes: [], operations: [], x: 0, y: 0,
+      };
+      const xml = umlToEcore({
+        classes: [...model.classes.filter(cls => cls.name !== 'Customer'), fresh],
+        relationships: model.relationships.filter(rel => rel.sourceId !== 'Customer' && rel.targetId !== 'Customer'),
+      }, SHOP);
+
+      expect(classElement(xml, 'Customer').children).toHaveLength(0);
+      expect(xml).not.toContain('name="orders"');
+    });
+  });
 });
