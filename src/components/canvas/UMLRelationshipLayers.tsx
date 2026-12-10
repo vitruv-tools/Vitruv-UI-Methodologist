@@ -1,9 +1,20 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
+
+/** Opacity of relationships outside the highlighted neighborhood. */
+const DIMMED_OPACITY = 0.15;
+
+function isDimmed(
+  relationshipId: string,
+  highlightedRelationshipIds: ReadonlySet<string> | null | undefined,
+): boolean {
+  return highlightedRelationshipIds ? !highlightedRelationshipIds.has(relationshipId) : false;
+}
 import type { MultiplicityBadge } from '../../utils/umlDiagramGeometry';
 import type {
   UmlRelationshipEdgeLayout,
 } from '../../hooks/useUmlRelationshipLayers';
 import {
+  getUmlRelationDirectionMarkerSide,
   getUmlRelationEdgeState,
   UMLMultiplicityBadge,
   UMLRelationDirectionMarker,
@@ -19,6 +30,10 @@ export interface UMLRelationshipBaseLayerProps {
   selectedRelationshipId: string | null;
   hoveredRelationshipId: string | null;
   onBackgroundClick: () => void;
+  /** Relationship names are hidden when zoomed out. Defaults to true. */
+  showLabels?: boolean;
+  /** When set, all other relationships are dimmed. */
+  highlightedRelationshipIds?: ReadonlySet<string> | null;
 }
 
 export const UMLRelationshipBaseLayer = ({
@@ -28,6 +43,8 @@ export const UMLRelationshipBaseLayer = ({
   selectedRelationshipId,
   hoveredRelationshipId,
   onBackgroundClick,
+  showLabels = true,
+  highlightedRelationshipIds,
 }: UMLRelationshipBaseLayerProps) => (
   <svg
     aria-hidden="true"
@@ -43,7 +60,7 @@ export const UMLRelationshipBaseLayer = ({
     onClick={onBackgroundClick}
   >
     {edgeLayouts.map(layout => {
-      const { rel, p1, p2, drawP1, drawP2, bridges } = layout;
+      const { rel, points, bridges } = layout;
       const state = getUmlRelationEdgeState(
         selectedRelationshipId === rel.id,
         hoveredRelationshipId === rel.id,
@@ -53,12 +70,11 @@ export const UMLRelationshipBaseLayer = ({
         <UMLRelationLine
           key={rel.id}
           rel={rel}
-          p1={p1}
-          p2={p2}
-          drawP1={drawP1}
-          drawP2={drawP2}
+          points={points}
           bridges={bridges}
           state={state}
+          showLabel={showLabels}
+          dimmed={isDimmed(rel.id, highlightedRelationshipIds)}
         />
       );
     })}
@@ -78,6 +94,10 @@ export interface UMLRelationshipOverlayLayersProps {
   ) => void;
   onRelationshipMouseEnter: (relationshipId: string) => void;
   onRelationshipMouseLeave: () => void;
+  /** Multiplicities are hidden when zoomed out. Defaults to true. */
+  showMultiplicities?: boolean;
+  /** When set, all other relationships are dimmed. */
+  highlightedRelationshipIds?: ReadonlySet<string> | null;
 }
 
 export const UMLRelationshipOverlayLayers = ({
@@ -90,6 +110,8 @@ export const UMLRelationshipOverlayLayers = ({
   onRelationshipClick,
   onRelationshipMouseEnter,
   onRelationshipMouseLeave,
+  showMultiplicities = true,
+  highlightedRelationshipIds,
 }: UMLRelationshipOverlayLayersProps) => (
   <>
     <svg
@@ -108,13 +130,12 @@ export const UMLRelationshipOverlayLayers = ({
       }}
     >
       {edgeLayouts.map(layout => {
-        const { rel, drawP1, drawP2, bridges } = layout;
+        const { rel, points, bridges } = layout;
         return (
           <UMLRelationHitTarget
             key={`hit-${rel.id}`}
             relId={rel.id}
-            drawP1={drawP1}
-            drawP2={drawP2}
+            points={points}
             bridges={bridges}
             onRelClick={event => onRelationshipClick(rel.id, event)}
             onMouseEnter={() => onRelationshipMouseEnter(rel.id)}
@@ -139,7 +160,7 @@ export const UMLRelationshipOverlayLayers = ({
         pointerEvents: 'none',
       }}
     >
-      {multiplicityBadges.map(badge => {
+      {showMultiplicities && multiplicityBadges.map(badge => {
         const state = getUmlRelationEdgeState(
           selectedRelationshipId === badge.relId,
           hoveredRelationshipId === badge.relId,
@@ -149,25 +170,31 @@ export const UMLRelationshipOverlayLayers = ({
             key={badge.key}
             badge={badge}
             strokeColor={UML_RELATION_EDGE_COLORS[state]}
+            opacity={isDimmed(badge.relId, highlightedRelationshipIds) ? DIMMED_OPACITY : 1}
           />
         );
       })}
     </svg>
 
     {edgeLayouts.map(layout => {
-      const { rel, p1, p2 } = layout;
+      const { rel, startSegment, endSegment } = layout;
       const state = getUmlRelationEdgeState(
         selectedRelationshipId === rel.id,
         hoveredRelationshipId === rel.id,
       );
       const color = UML_RELATION_EDGE_COLORS[state];
+      // The marker sits on the segment that touches its class box.
+      const [lineStart, lineEnd] = getUmlRelationDirectionMarkerSide(rel.type) === 'start'
+        ? startSegment
+        : endSegment;
 
       return (
         <UMLRelationDirectionMarker
           key={`${rel.id}-direction`}
           rel={rel}
-          lineStart={p1}
-          lineEnd={p2}
+          lineStart={lineStart}
+          lineEnd={lineEnd}
+          opacity={isDimmed(rel.id, highlightedRelationshipIds) ? DIMMED_OPACITY : 1}
           color={color}
           onRelClick={event => onRelationshipClick(rel.id, event)}
           onMouseEnter={() => onRelationshipMouseEnter(rel.id)}

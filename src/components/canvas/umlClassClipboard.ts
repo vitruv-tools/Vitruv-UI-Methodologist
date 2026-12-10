@@ -127,8 +127,9 @@ function centerGroupOn(
   }));
 }
 
+/** A copy is a new class: it does not keep the `originId` that ties the original to its file. */
 function copyClass(
-  classItem: UMLClass,
+  { originId: _classOrigin, ...classItem }: UMLClass,
   id: string,
   name: string,
   offset: number,
@@ -137,11 +138,11 @@ function copyClass(
     ...classItem,
     id,
     name,
-    attributes: classItem.attributes.map((attribute, index) => ({
+    attributes: classItem.attributes.map(({ originId: _origin, ...attribute }, index) => ({
       ...attribute,
       id: `${id}-${index}`,
     })),
-    operations: classItem.operations.map((operation, index) => ({
+    operations: classItem.operations.map(({ originId: _origin, ...operation }, index) => ({
       ...operation,
       id: `${id}-op-${index}`,
     })),

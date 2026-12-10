@@ -31,6 +31,7 @@ function remapAttributeIds(
   return attributes.map((attribute, index) => ({
     ...attribute,
     id: `${classId}-${index}`,
+    originId: attribute.originId ?? attribute.id,
   }));
 }
 
@@ -41,6 +42,7 @@ function remapOperationIds(
   return operations.map((operation, index) => ({
     ...operation,
     id: `${classId}-op-${index}`,
+    originId: operation.originId ?? operation.id,
   }));
 }
 
@@ -55,6 +57,8 @@ export function renameClassInList(
     return {
       ...classItem,
       id: newId,
+      // Saving finds the class's element in the loaded file by the id it had there.
+      originId: classItem.originId ?? oldId,
       name: trimmedName,
       attributes: remapAttributeIds(classItem.attributes, newId),
       operations: remapOperationIds(classItem.operations, newId),

@@ -38,6 +38,20 @@ describe('dispatchWorkspaceMetaModels', () => {
     expect(added[0]).toMatchObject({ fileName: 'mm1.ecore', ecoreFileId: 11, fromServerLoad: true });
   });
 
+  it('announces no further boxes once the load was cancelled', async () => {
+    mockGetFile.mockImplementation(async (id: number) => `<ecore ${id}/>`);
+    let cancelled = false;
+    const isCancelled = () => {
+      const result = cancelled;
+      cancelled = true;
+      return result;
+    };
+
+    await dispatchWorkspaceMetaModels([metaModel(1, 11), metaModel(3, 33)], isCancelled);
+
+    expect(added.map(detail => detail.metaModelId)).toEqual([1]);
+  });
+
   it('skips a metamodel whose ecore file cannot be read', async () => {
     mockGetFile.mockImplementation(async (id: number) => {
       if (id === 11) throw new Error('Not found');

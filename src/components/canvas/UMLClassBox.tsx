@@ -22,6 +22,13 @@ import {
 import { handleUmlInlineEditKeyDown } from './umlDiagramKeyboardUtils';
 import { isAdditiveSelectionEvent } from './umlClassSelection';
 import { UML } from './umlDiagramTheme';
+import {
+  showsUmlAttributes,
+  showsUmlOperations,
+  type UmlClassDetail,
+  type UmlZoomTier,
+} from './umlClassDetail';
+import { UMLClassBoxOverview, UMLClassCollapseToggle } from './UMLClassBoxOverview';
 import type {
   UmlDiagramClass,
   UmlDiagramEditState,
@@ -634,6 +641,17 @@ export interface UMLClassBoxProps {
   onDeleteOp: (opId: string) => void;
   onDelete: () => void;
   onEditChange: (edit: UmlDiagramEditState) => void;
+  /** Which sections the box shows; defaults to all. */
+  detail?: UmlClassDetail;
+  /** When zoomed out, only the name or a plain rectangle is drawn in the same box. */
+  zoomTier?: UmlZoomTier;
+  /** Height of the box for the current detail level; required for zoomed-out drawing. */
+  boxHeight?: number;
+  /** Collapses the class to its name or expands it; no toggle when omitted. */
+  onToggleCollapsed?: () => void;
+  /** Fades the class out, e.g. when another class is in focus. */
+  dimmed?: boolean;
+  onHoverChange?: (hovered: boolean) => void;
 }
 
 export const UMLClassBox = ({
@@ -663,6 +681,12 @@ export const UMLClassBox = ({
   onDeleteOp,
   onDelete,
   onEditChange,
+  detail = 'all',
+  zoomTier = 'full',
+  boxHeight,
+  onToggleCollapsed,
+  dimmed = false,
+  onHoverChange,
 }: UMLClassBoxProps) => {
   const dragRef: ClassBoxDragPointRef = useRef<{
     sx: number;
@@ -734,13 +758,33 @@ export const UMLClassBox = ({
     onSelect,
   });
 
+  const overviewTier = zoomTier !== 'full' && !isEditingBox && boxHeight !== undefined
+    ? zoomTier
+    : null;
+  const showAttributes = isEditingBox || showsUmlAttributes(detail);
+  const showOperations = isEditingBox || showsUmlOperations(detail);
+
   return (
-    <div style={wrapperStyle}>
+    <div
+      data-uml-class-id={cls.id}
+      data-uml-dimmed={dimmed || undefined}
+      style={{
+        ...wrapperStyle,
+        opacity: dimmed ? 0.22 : 1,
+        transition: 'opacity 0.15s ease',
+      }}
+      onMouseEnter={onHoverChange ? () => onHoverChange(true) : undefined}
+      onMouseLeave={onHoverChange ? () => onHoverChange(false) : undefined}
+    >
       <div
         data-classbox
         {...boxInteractionProps}
         style={boxStyle}
       >
+        {overviewTier && boxHeight !== undefined ? (
+          <UMLClassBoxOverview cls={cls} tier={overviewTier} height={boxHeight} scale={scale} />
+        ) : (
+        <>
         <ClassBoxNameSection
           cls={cls}
           edit={edit}
@@ -757,9 +801,10 @@ export const UMLClassBox = ({
           onEditChange={onEditChange}
         />
 
+        {showAttributes && (
         <div
           style={{
-            borderBottom: `1px solid ${UML.boxBorder}`,
+            borderBottom: showOperations ? `1px solid ${UML.boxBorder}` : 'none',
             padding: sectionPadding,
             background: UML.boxBg,
             transition: 'padding 0.22s ease',
@@ -798,7 +843,9 @@ export const UMLClassBox = ({
           ))}
           {interactive && <UmlAddAttributeRow onClick={onAddAttr} />}
         </div>
+        )}
 
+        {showOperations && (
         <div
           style={{
             padding: sectionPadding,
@@ -840,7 +887,18 @@ export const UMLClassBox = ({
           ))}
           {interactive && <UmlAddOperationRow onClick={onAddOp} />}
         </div>
+        )}
+        </>
+        )}
       </div>
+
+      {onToggleCollapsed && !overviewTier && !isEditingBox && (
+        <UMLClassCollapseToggle
+          className={cls.name}
+          collapsed={detail === 'names'}
+          onToggle={onToggleCollapsed}
+        />
+      )}
 
       {interactive && selected && (
         <button

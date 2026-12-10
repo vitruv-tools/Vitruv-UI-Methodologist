@@ -49,6 +49,8 @@ export interface UMLDiagramMinimapProps {
   vscale: number;
   containerRef: React.RefObject<HTMLElement | null>;
   onViewportChange: (vx: number, vy: number) => void;
+  /** Height of a class box as shown in the diagram; defaults to the full box. */
+  getBoxHeight?: (classItem: MinimapClass) => number;
 }
 
 export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
@@ -61,6 +63,7 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
   vscale,
   containerRef,
   onViewportChange,
+  getBoxHeight = minimapBoxH,
 }) => {
   const mapRef = useRef<HTMLButtonElement>(null);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -169,7 +172,7 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
   const indicators: { id: string; x: number; y: number }[] = [];
   classes.forEach(c => {
     const cx = toX(c.x + offsetX + BW / 2);
-    const cy = toY(c.y + offsetY + minimapBoxH(c) / 2);
+    const cy = toY(c.y + offsetY + getBoxHeight(c) / 2);
     const ind = edgeIndicatorPos(cx, cy, MAP_W, MAP_H, INDICATOR_MARGIN);
     if (ind) indicators.push({ id: c.id, ...ind });
   });
@@ -210,8 +213,8 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
           return (
             <line
               key={rel.id}
-              x1={toX(src.x + offsetX + BW / 2)} y1={toY(src.y + offsetY + minimapBoxH(src) / 2)}
-              x2={toX(tgt.x + offsetX + BW / 2)} y2={toY(tgt.y + offsetY + minimapBoxH(tgt) / 2)}
+              x1={toX(src.x + offsetX + BW / 2)} y1={toY(src.y + offsetY + getBoxHeight(src) / 2)}
+              x2={toX(tgt.x + offsetX + BW / 2)} y2={toY(tgt.y + offsetY + getBoxHeight(tgt) / 2)}
               stroke="var(--v-text-muted)"
               strokeWidth={1}
             />
@@ -223,7 +226,7 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
           const x = toX(c.x + offsetX);
           const y = toY(c.y + offsetY);
           const w = BW * mmScale;
-          const h = minimapBoxH(c) * mmScale;
+          const h = getBoxHeight(c) * mmScale;
           if (x + w < 0 || x > MAP_W || y + h < 0 || y > MAP_H) return null;
           return (
             <rect

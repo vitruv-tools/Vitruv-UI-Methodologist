@@ -1,0 +1,61 @@
+import { useCallback, useState } from 'react';
+import {
+  resolveUmlClassDetail,
+  toggleUmlClassCollapsed,
+  type UmlClassDetail,
+  type UmlClassDetailOverrides,
+} from '../components/canvas/umlClassDetail';
+import { getUmlClassBoxHeight } from '../components/canvas/umlDiagramLayoutGeometry';
+import type { UmlDiagramClass } from '../components/canvas/umlDiagramTypes';
+
+export interface UseUmlClassDetailResult {
+  detailLevel: UmlClassDetail;
+  /** Change the level for all classes; per-class collapse states are reset. */
+  setDetailLevel: (level: UmlClassDetail) => void;
+  detailOf: (classId: string) => UmlClassDetail;
+  /** Box height for the class's current level of detail. */
+  heightOf: (classItem: UmlDiagramClass) => number;
+  toggleClassCollapsed: (classId: string) => void;
+  /** True after box sizes changed, until the diagram is arranged again. */
+  boxSizesChanged: boolean;
+  clearBoxSizesChanged: () => void;
+}
+
+/** Diagram-wide and per-class level of detail of UML class boxes. */
+export function useUmlClassDetail(): UseUmlClassDetailResult {
+  const [detailLevel, setDetailLevelState] = useState<UmlClassDetail>('all');
+  const [overrides, setOverrides] = useState<UmlClassDetailOverrides>({});
+  const [boxSizesChanged, setBoxSizesChanged] = useState(false);
+
+  const setDetailLevel = useCallback((level: UmlClassDetail) => {
+    if (level !== detailLevel) setBoxSizesChanged(true);
+    setDetailLevelState(level);
+    setOverrides({});
+  }, [detailLevel]);
+
+  const detailOf = useCallback(
+    (classId: string) => resolveUmlClassDetail(classId, detailLevel, overrides),
+    [detailLevel, overrides],
+  );
+
+  const heightOf = useCallback(
+    (classItem: UmlDiagramClass) => getUmlClassBoxHeight(classItem, detailOf(classItem.id)),
+    [detailOf],
+  );
+
+  const toggleClassCollapsed = useCallback((classId: string) => {
+    setOverrides(previous => toggleUmlClassCollapsed(previous, classId, detailLevel));
+  }, [detailLevel]);
+
+  const clearBoxSizesChanged = useCallback(() => setBoxSizesChanged(false), []);
+
+  return {
+    detailLevel,
+    setDetailLevel,
+    detailOf,
+    heightOf,
+    toggleClassCollapsed,
+    boxSizesChanged,
+    clearBoxSizesChanged,
+  };
+}

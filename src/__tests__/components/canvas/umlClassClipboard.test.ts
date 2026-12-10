@@ -165,6 +165,22 @@ describe('pasteUmlClassSnapshot', () => {
     expect(pasted.relationships).toEqual([]);
   });
 
+  it('does not tie a copy of a renamed class to the original class in the file', () => {
+    const renamed = {
+      ...person,
+      originId: 'Human',
+      attributes: [{ ...person.attributes[0], originId: 'Human-0' }],
+      operations: [{ ...person.operations[0], originId: 'Human-op-0' }],
+    };
+    const snapshot = createUmlClassSnapshot([renamed], [], ['Person'])!;
+
+    const [copy] = pasteUmlClassSnapshot(snapshot, [renamed], []).classes;
+
+    expect(copy).not.toHaveProperty('originId');
+    expect(copy.attributes[0]).not.toHaveProperty('originId');
+    expect(copy.operations[0]).not.toHaveProperty('originId');
+  });
+
   it('keeps the name when the model has no class with that name', () => {
     const snapshot = createUmlClassSnapshot(classes, relationships, ['Person'])!;
 

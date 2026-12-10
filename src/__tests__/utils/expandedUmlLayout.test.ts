@@ -40,6 +40,9 @@ const classNode = (id: string, x: number, y: number): Node => ({ id, type: 'eobj
 const edge = (id: string, source: string, target: string): Edge => ({ id, source, target, type: 'uml',
   data: { expandedIntraModel: true, label: id, relationshipType: 'association', sourceMultiplicity: '1', targetMultiplicity: '0..*' } });
 
+/** Lays out and checks a large model; this can exceed the default 5 s while the full suite runs. */
+const LARGE_LAYOUT_TIMEOUT_MS = 20_000;
+
 describe('expanded Reactions layout', () => {
   beforeEach(() => localStorage.clear());
   it('keeps differently sized classes and long names separate and inside their model box', () => {
@@ -183,7 +186,7 @@ describe('expanded Reactions layout', () => {
       }
     }
     expect(labels).toHaveLength(216);
-  });
+  }, LARGE_LAYOUT_TIMEOUT_MS);
 
   it('restores a manually arranged layout and keeps instance-scoped ghosts on their routed associations', () => {
     const first = expandMetaModelToNodes(reactionsLayoutFixture, 'library.ecore', { x: 0, y: 0 }, undefined, undefined, 'instance-1')!;

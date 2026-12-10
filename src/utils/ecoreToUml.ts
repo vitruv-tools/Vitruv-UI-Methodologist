@@ -13,6 +13,11 @@ export interface UMLAttribute {
   type: string;
   visibility: '+' | '-' | '#';
   documentation?: string;
+  /**
+   * Id the attribute had when its file was loaded, set once the id changes (a class rename
+   * renumbers the ids). Saving uses it to update the attribute's original Ecore element.
+   */
+  originId?: string;
 }
 
 export type UMLVisibility = UMLAttribute['visibility'];
@@ -86,6 +91,8 @@ export interface UMLOperation {
   returnType: string;
   visibility: UMLVisibility;
   documentation?: string;
+  /** Id the operation had when its file was loaded; see {@link UMLAttribute.originId}. */
+  originId?: string;
 }
 
 export interface UMLClass {
@@ -98,6 +105,16 @@ export interface UMLClass {
   operations: UMLOperation[];
   x: number;
   y: number;
+  /**
+   * Names of the (sub-)packages that contain the class, outermost first. The single root
+   * package of a file is left out, so classes directly in it have no path.
+   */
+  packagePath?: string[];
+  /**
+   * Id the class had when its file was loaded, set once a rename changes the id. Saving uses it
+   * to update the class's original Ecore element instead of writing a new one.
+   */
+  originId?: string;
 }
 
 export type UMLRelType = 'inheritance' | 'composition' | 'association';
@@ -228,7 +245,32 @@ function isClassTypeReference(eType: string, classIds: Set<string>): boolean {
   return classIds.has(targetId);
 }
 
+/**
+ * The Ecore elements the parts of a loaded UML model come from, by the ids `ecoreToUml` gave
+ * them. Saving patches these elements, so everything the UML editor does not show survives.
+ */
+export interface UmlEcoreOrigins {
+  classes: Map<string, Element>;
+  attributes: Map<string, Element>;
+  operations: Map<string, Element>;
+  /** Relationship id → the EReference (or class-typed EAttribute) it was read from. */
+  references: Map<string, Element>;
+  /** Inheritance relationship id → the class and the `eSuperTypes` entry it was read from. */
+  superTypes: Map<string, { owner: Element; token: string }>;
+}
+
+function createOrigins(): UmlEcoreOrigins {
+  return {
+    classes: new Map(),
+    attributes: new Map(),
+    operations: new Map(),
+    references: new Map(),
+    superTypes: new Map(),
+  };
+}
+
 interface DeferredClassRef {
+  element: Element;
   sourceId: string;
   targetId: string;
   name: string;
@@ -249,6 +291,7 @@ function parseClassAttributes(
   id: string,
   classIds: Set<string>,
   deferredClassRefs: DeferredClassRef[],
+  origins: UmlEcoreOrigins,
 ): UMLAttribute[] {
   const attributes: UMLAttribute[] = [];
   let attrIdx = 0;
@@ -262,6 +305,7 @@ function parseClassAttributes(
 
     if (isClassTypeReference(eType, classIds)) {
       deferredClassRefs.push({
+        element: feat,
         sourceId: id,
         targetId: sanitize(typeName),
         name: attrName,
@@ -275,8 +319,10 @@ function parseClassAttributes(
 
     if (!isPrimitiveAttributeType(typeName)) continue;
 
+    const attributeId = `${id}-${attrIdx++}`;
+    origins.attributes.set(attributeId, feat);
     attributes.push({
-      id: `${id}-${attrIdx++}`,
+      id: attributeId,
       name: nextUniqueAttributeName(attributes.map(a => a.name), attrName),
       type: normalizeAttributeTypeDisplay(typeName),
       visibility: parseUmlVisibility(feat),
@@ -287,15 +333,17 @@ function parseClassAttributes(
   return attributes;
 }
 
-function parseClassOperations(cls: Element, id: string): UMLOperation[] {
+function parseClassOperations(cls: Element, id: string, origins: UmlEcoreOrigins): UMLOperation[] {
   const operations: UMLOperation[] = [];
   let opIdx = 0;
 
   for (const op of cls.querySelectorAll('eOperations')) {
     const opName = op.getAttribute('name') || 'operation';
     const typeName = parseTypeName(op.getAttribute('eType') || '//EVoid');
+    const operationId = `${id}-op-${opIdx++}`;
+    origins.operations.set(operationId, op);
     operations.push({
-      id: `${id}-op-${opIdx++}`,
+      id: operationId,
       name: nextUniqueOperationName(operations.map(o => o.name), opName),
       returnType: normalizeOperationReturnType(typeName),
       visibility: parseUmlVisibility(op),
@@ -306,13 +354,31 @@ function parseClassOperations(cls: Element, id: string): UMLOperation[] {
   return operations;
 }
 
+function isPackageElement(element: Element): boolean {
+  return element.localName === 'EPackage' || element.localName === 'eSubpackages';
+}
+
+/** Names of the packages around a class, without the single root package of the document. */
+export function parseEcorePackagePath(cls: Element): string[] {
+  const packages: Element[] = [];
+  for (let parent = cls.parentElement; parent; parent = parent.parentElement) {
+    if (isPackageElement(parent)) packages.unshift(parent);
+  }
+  const root = packages[0];
+  const rootIsOnlyPackage = root?.ownerDocument.documentElement === root;
+  return (rootIsOnlyPackage ? packages.slice(1) : packages)
+    .map(pkg => pkg.getAttribute('name') || 'package');
+}
+
 function buildUmlClass(
   cls: Element,
   classIds: Set<string>,
   deferredClassRefs: DeferredClassRef[],
+  origins: UmlEcoreOrigins,
 ): UMLClass {
   const rawName = cls.getAttribute('name') || 'Unknown';
   const id = sanitize(rawName);
+  const packagePath = parseEcorePackagePath(cls);
 
   return {
     id,
@@ -320,23 +386,26 @@ function buildUmlClass(
     isAbstract: cls.getAttribute('abstract') === 'true',
     isInterface: cls.getAttribute('interface') === 'true',
     documentation: parseEcoreDocumentation(cls),
-    attributes: parseClassAttributes(cls, id, classIds, deferredClassRefs),
-    operations: parseClassOperations(cls, id),
+    attributes: parseClassAttributes(cls, id, classIds, deferredClassRefs, origins),
+    operations: parseClassOperations(cls, id, origins),
     x: 0,
     y: 0,
+    ...(packagePath.length > 0 ? { packagePath } : {}),
   };
 }
 
 function buildClassMap(
   classElems: Element[],
   classIds: Set<string>,
+  origins: UmlEcoreOrigins,
 ): { classMap: Map<string, UMLClass>; deferredClassRefs: DeferredClassRef[] } {
   const classMap = new Map<string, UMLClass>();
   const deferredClassRefs: DeferredClassRef[] = [];
 
   classElems.forEach(cls => {
-    const umlClass = buildUmlClass(cls, classIds, deferredClassRefs);
+    const umlClass = buildUmlClass(cls, classIds, deferredClassRefs, origins);
     classMap.set(umlClass.id, umlClass);
+    origins.classes.set(umlClass.id, cls);
   });
 
   return { classMap, deferredClassRefs };
@@ -381,6 +450,7 @@ function appendInheritanceRelationships(
   cls: Element,
   sourceId: string,
   classMap: Map<string, UMLClass>,
+  origins: UmlEcoreOrigins,
 ): void {
   const superTypes = cls.getAttribute('eSuperTypes');
   if (!superTypes) return;
@@ -389,8 +459,10 @@ function appendInheritanceRelationships(
     const parentId = sanitize(parseTypeName(superType));
     if (!isValidRelationshipTarget(sourceId, parentId, classMap)) continue;
 
+    const relationshipId = `rel-${relIdx.value++}`;
+    origins.superTypes.set(relationshipId, { owner: cls, token: superType });
     relationships.push({
-      id: `rel-${relIdx.value++}`,
+      id: relationshipId,
       sourceId,
       targetId: parentId,
       type: 'inheritance',
@@ -404,6 +476,7 @@ function appendReferenceRelationships(
   cls: Element,
   sourceId: string,
   classMap: Map<string, UMLClass>,
+  origins: UmlEcoreOrigins,
 ): void {
   for (const feat of cls.querySelectorAll('eStructuralFeatures')) {
     if (!getElementType(feat).includes('EReference')) continue;
@@ -417,8 +490,10 @@ function appendReferenceRelationships(
       parseStoredMultiplicity(feat),
     );
 
+    const relationshipId = `rel-${relIdx.value++}`;
+    origins.references.set(relationshipId, feat);
     relationships.push({
-      id: `rel-${relIdx.value++}`,
+      id: relationshipId,
       sourceId,
       targetId,
       type: feat.getAttribute('containment') === 'true' ? 'composition' : 'association',
@@ -434,6 +509,7 @@ function appendDeferredRelationships(
   relIdx: { value: number },
   deferredClassRefs: DeferredClassRef[],
   classMap: Map<string, UMLClass>,
+  origins: UmlEcoreOrigins,
 ): void {
   for (const ref of deferredClassRefs) {
     if (!classMap.has(ref.sourceId) || !classMap.has(ref.targetId)) continue;
@@ -444,8 +520,10 @@ function appendDeferredRelationships(
       ref.upper,
       ref.storedMultiplicity,
     );
+    const relationshipId = `rel-${relIdx.value++}`;
+    origins.references.set(relationshipId, ref.element);
     relationships.push({
-      id: `rel-${relIdx.value++}`,
+      id: relationshipId,
       sourceId: ref.sourceId,
       targetId: ref.targetId,
       type: 'association',
@@ -460,33 +538,55 @@ function buildRelationships(
   classElems: Element[],
   classMap: Map<string, UMLClass>,
   deferredClassRefs: DeferredClassRef[],
+  origins: UmlEcoreOrigins,
 ): UMLRelationship[] {
   const relationships: UMLRelationship[] = [];
   const relIdx = { value: 0 };
 
   classElems.forEach(cls => {
     const sourceId = sanitize(cls.getAttribute('name') || 'Unknown');
-    appendInheritanceRelationships(relationships, relIdx, cls, sourceId, classMap);
-    appendReferenceRelationships(relationships, relIdx, cls, sourceId, classMap);
+    appendInheritanceRelationships(relationships, relIdx, cls, sourceId, classMap, origins);
+    appendReferenceRelationships(relationships, relIdx, cls, sourceId, classMap, origins);
   });
 
-  appendDeferredRelationships(relationships, relIdx, deferredClassRefs, classMap);
+  appendDeferredRelationships(relationships, relIdx, deferredClassRefs, classMap, origins);
   return relationships;
 }
 
-export function ecoreToUml(ecoreContent: string): UMLModel {
+/** A parsed Ecore file: its document, the UML model read from it, and where each part came from. */
+export interface ParsedEcoreUml {
+  document: Document;
+  /** The model as `ecoreToUml` reads it, without diagram positions. */
+  model: UMLModel;
+  origins: UmlEcoreOrigins;
+}
+
+/** Read an Ecore file into a UML model and remember the element each part came from. */
+export function parseEcoreUml(ecoreContent: string): ParsedEcoreUml | null {
   try {
-    const xmlDoc = parseEcoreDocument(ecoreContent);
-    if (!xmlDoc) return EMPTY_UML_MODEL;
+    const document = parseEcoreDocument(ecoreContent);
+    if (!document) return null;
 
-    const classElems = collectClassElements(xmlDoc);
-    if (classElems.length === 0) return EMPTY_UML_MODEL;
-
+    const origins = createOrigins();
+    const classElems = collectClassElements(document);
     const classIds = buildClassIdSet(classElems);
-    const { classMap, deferredClassRefs } = buildClassMap(classElems, classIds);
-    const relationships = buildRelationships(classElems, classMap, deferredClassRefs);
-    const classes = Array.from(classMap.values());
+    const { classMap, deferredClassRefs } = buildClassMap(classElems, classIds, origins);
+    const relationships = buildRelationships(classElems, classMap, deferredClassRefs, origins);
+    return {
+      document,
+      model: { classes: Array.from(classMap.values()), relationships },
+      origins,
+    };
+  } catch {
+    return null;
+  }
+}
 
+export function ecoreToUml(ecoreContent: string): UMLModel {
+  const parsed = parseEcoreUml(ecoreContent);
+  if (!parsed || parsed.model.classes.length === 0) return EMPTY_UML_MODEL;
+  try {
+    const { classes, relationships } = parsed.model;
     applyUmlDiagramLayout(classes, relationships);
     return { classes, relationships };
   } catch {

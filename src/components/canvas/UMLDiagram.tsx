@@ -1,11 +1,14 @@
-import React, { useState, useRef, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { ecoreToUml, UMLRelationship, UMLModel } from '../../utils/ecoreToUml';
-import { saveMetaModelEcore, MetaModelSaveMetadata } from '../../utils/saveMetaModelEcore';
+import { saveMetaModelEcore } from '../../utils/saveMetaModelEcore';
 import { umlSemanticSnapshot, umlToEcore } from '../../utils/umlToEcore';
 import { validateUmlModel } from '../../utils/umlValidation';
-import { useUmlEditHistory, UmlEditSnapshot } from '../../hooks/useUmlEditHistory';
+import type { UmlEditSnapshot } from '../../hooks/useUmlEditHistory';
+import { useUmlDiagramUndo } from '../../hooks/useUmlDiagramUndo';
+import { useUmlDiagramSelection } from '../../hooks/useUmlDiagramSelection';
 import {
   applyLayoutToUmlClasses,
+  hasSavedUmlLayout,
   loadUmlLayout,
   positionsFromUmlClasses,
   sanitizeUmlClassId,
@@ -14,6 +17,7 @@ import {
 import { assignParallelRelMeta } from '../../utils/umlClassLayout';
 import { UMLDiagramMinimap } from './UMLDiagramMinimap';
 import { UMLDiagramToolbar } from './UMLDiagramToolbar';
+import { UMLDiagramViewControls } from './UMLDiagramViewControls';
 import { WORKSPACE_DOT_BACKGROUND } from './umlDiagramTheme';
 import {
   UMLDiagramConnectBanner,
@@ -24,88 +28,44 @@ import {
   UMLDiagramValidationBanner,
 } from './UMLDiagramStatusOverlays';
 import { ClassEditPanel, RelationshipEditPanel } from './UMLDiagramEditPanels';
-import { UMLClassBox } from './UMLClassBox';
-import { applyClassSelectionUpdate, toggleClassInSelection } from './umlClassSelection';
+import { UMLDiagramClassBoxes } from './UMLDiagramClassBoxes';
 import {
   UMLRelationshipBaseLayer,
   UMLRelationshipOverlayLayers,
 } from './UMLRelationshipLayers';
 import type { UmlDiagramClass } from './umlDiagramTypes';
-import {
-  getUmlClassBoxHeight,
-  type UmlDiagramRelationshipLayout,
-} from './umlDiagramLayoutGeometry';
+import type { UmlDiagramRelationshipLayout } from './umlDiagramLayoutGeometry';
 import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
 import { useUmlDiagramViewport } from '../../hooks/useUmlDiagramViewport';
 import { useUmlRelationshipLayers } from '../../hooks/useUmlRelationshipLayers';
 import { useUmlDiagramPrimaryEditing } from '../../hooks/useUmlDiagramPrimaryEditing';
 import { useUmlDiagramInteraction } from '../../hooks/useUmlDiagramInteraction';
-import { useUmlSelectionBox } from '../../hooks/useUmlSelectionBox';
+import { useUmlDiagramSelectionBox } from '../../hooks/useUmlDiagramSelectionBox';
 import { useUmlClassClipboard } from '../../hooks/useUmlClassClipboard';
+import { useUmlAutoLayout, type UmlAutoLayoutMode } from '../../hooks/useUmlAutoLayout';
+import { useUmlClassDetail } from '../../hooks/useUmlClassDetail';
+import { useUmlDiagramFocus } from '../../hooks/useUmlDiagramFocus';
+import { useUmlFocusLayout } from '../../hooks/useUmlFocusLayout';
+import { getUmlZoomTier } from './umlClassDetail';
+import { useUmlClassGroups } from '../../hooks/useUmlClassGroups';
+import { useUmlDiagramNavigation } from '../../hooks/useUmlDiagramNavigation';
+import { UMLPackageFrames, packageNodeToDiagramClass } from './UMLPackageGroups';
+import {
+  getDiagramCursor,
+  getSaveButtonTitle,
+  hasMovedClasses,
+  isCanvasWheelTarget,
+  isClassBoxEditControl,
+  isEmptyCanvasTarget,
+  isPastePositionTarget,
+  saveWorkspaceEcore,
+  swappedRelationshipEnds,
+  SAVE_MESSAGE_DURATION_MS,
+  type UmlDiagramSaveContext,
+} from './umlDiagramCanvasHelpers';
 
 export { WORKSPACE_DOT_BACKGROUND };
-
-// ── helpers ──────────────────────────────────────────────────────────────────
-
-/** Scrolling over an edit panel or banner scrolls it instead of moving the canvas. */
-function isCanvasWheelTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return true;
-  return !target.closest(
-    '[data-class-edit-panel], [data-rel-edit-panel], [data-uml-validation], [data-uml-toolbar]',
-  );
-}
-
-function isEmptyCanvasTarget(target: HTMLElement): boolean {
-  return !target.closest('[data-classbox]')
-    && !target.closest('[data-rel-hit-line]')
-    && !target.closest('[data-rel-direction-marker]')
-    && !target.closest('[data-uml-toolbar]')
-    && !target.closest('[data-uml-minimap]')
-    && !target.closest('[data-rel-edit-panel]')
-    && !target.closest('[data-class-edit-panel]')
-    && !target.closest('[data-uml-connect-banner]')
-    && !target.closest('[data-uml-validation]');
-}
-
-/**
- * A field of an open inline edit in a class box (name, type, visibility,
- * documentation), or an "Add attribute" / "Add operation" button. Pressing one
- * must not save and close the open edit: the button saves it itself on click.
- */
-function isClassBoxEditControl(target: EventTarget | null): boolean {
-  return target instanceof Element
-    && Boolean(target.closest('[data-classbox]'))
-    && Boolean(target.closest('input, select, textarea, [data-uml-add-member]'));
-}
-
-/** Clicks on the diagram itself (canvas, classes, connections) set where Ctrl/Cmd+V pastes. */
-function isPastePositionTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return !target.closest(
-    '[data-uml-toolbar], [data-uml-minimap], [data-class-edit-panel], [data-rel-edit-panel], '
-      + '[data-uml-connect-banner], [data-uml-validation]',
-  );
-}
-
-/** `library` persists to the metamodel library API; `workspace` persists to the project's copy via `persistWorkspaceEcore`. */
-export type UmlDiagramSaveTarget = 'library' | 'workspace';
-
-export interface UmlDiagramSaveContext {
-  metaModelId: string;
-  ecoreFileId: number;
-  modelName: string;
-  /** Defaults to `library` (Model Library / drawer). Canvas UML uses `workspace`. */
-  saveTarget?: UmlDiagramSaveTarget;
-  /**
-   * `workspace` only: stores the serialized ecore in the project's copy. Rejects to keep the changes
-   * unsaved. May return the file id of the project's copy when saving gave it a new one.
-   */
-  persistWorkspaceEcore?: (ecoreContent: string) => Promise<{ ecoreFileId?: number } | undefined>;
-  /** Passed to library save so relink works when GET /meta-models/{id} is unavailable. */
-  metaModelMetadata?: MetaModelSaveMetadata;
-  onSaved?: (result: { ecoreContent: string; ecoreFileId: number }) => void;
-  onError?: (message: string) => void;
-}
+export type { UmlDiagramSaveContext, UmlDiagramSaveTarget } from './umlDiagramCanvasHelpers';
 
 // ── UMLDiagram ────────────────────────────────────────────────────────────────
 
@@ -140,45 +100,6 @@ interface UMLDiagramProps {
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
 }
 
-function getDiagramCursor(panning: boolean, connectMode: boolean): React.CSSProperties['cursor'] {
-  if (panning) return 'grabbing';
-  if (connectMode) return 'crosshair';
-  return 'default';
-}
-
-const SAVE_MESSAGE_DURATION_MS = 4000;
-
-/** True when a class was moved (or added) since the positions were last saved. */
-function hasMovedClasses(classes: UmlDiagramClass[], savedPositions: UmlPositionMap): boolean {
-  return classes.some(classItem => {
-    const saved = savedPositions[classItem.id];
-    return saved?.x !== classItem.x || saved?.y !== classItem.y;
-  });
-}
-
-function getSaveButtonTitle(
-  hasUnsavedChanges: boolean,
-  hasSemanticChanges: boolean,
-  saveContext: UmlDiagramSaveContext,
-): string {
-  if (!hasUnsavedChanges) return 'No unsaved changes';
-  if (!hasSemanticChanges) return 'Save class positions';
-  if (saveContext.saveTarget === 'workspace') return 'Save changes to project';
-  return 'Save metamodel changes';
-}
-
-async function saveWorkspaceEcore(
-  saveContext: UmlDiagramSaveContext,
-  ecoreContent: string,
-): Promise<{ ecoreContent: string; ecoreFileId: number }> {
-  // Never report "saved" when nothing was written, or the edit is lost when the project closes.
-  if (!saveContext.persistWorkspaceEcore) {
-    throw new Error('This model cannot be saved to the project.');
-  }
-  const persisted = await saveContext.persistWorkspaceEcore(ecoreContent);
-  return { ecoreContent, ecoreFileId: persisted?.ecoreFileId ?? saveContext.ecoreFileId };
-}
-
 export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   ecoreContent,
   fileName,
@@ -199,6 +120,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     return base.map(c => ({ ...c, operations: c.operations ?? [] }));
   });
   const [relationships, setRelationships] = useState<UMLRelationship[]>(() => parsed.relationships);
+  const classDetail = useUmlClassDetail();
+  const { heightOf } = classDetail;
   const [originalEcore, setOriginalEcore] = useState(ecoreContent);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
@@ -206,37 +129,44 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   /** Class positions as last loaded or saved; moving away from them makes the diagram dirty. */
   const savedPositionsRef = useRef<UmlPositionMap>(positionsFromUmlClasses(classes));
   const skipNextEcoreResetRef = useRef(false);
-const rels = useMemo(
-  () => assignParallelRelMeta(relationships) as UmlDiagramRelationshipLayout[],
-  [relationships],
-);
-  const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
-  const selectedClassIdsRef = useRef(selectedClassIds);
-  selectedClassIdsRef.current = selectedClassIds;
-  // The edit panel and inline editing work on a single class, so they only
-  // see a selected class when exactly one class is selected.
-  const selectedClassId = selectedClassIds.length === 1 ? selectedClassIds[0] : null;
-  const [selectedRelId, setSelectedRelId] = useState<string | null>(null);
-  // Only one edit panel is open at a time: selecting a class closes the
-  // relationship panel and vice versa. Updater functions only remap or clear
-  // the current selection, so they never close the other panel.
-  const selectClass = useCallback((next: React.SetStateAction<string | null>) => {
-    setSelectedClassIds(previousIds => applyClassSelectionUpdate(previousIds, next));
-    if (typeof next === 'string') setSelectedRelId(null);
-  }, []);
-  const toggleClassSelection = useCallback((classId: string) => {
-    setSelectedClassIds(previousIds => toggleClassInSelection(previousIds, classId));
-    setSelectedRelId(null);
-  }, []);
-  const getSelectedClassIds = useCallback(() => selectedClassIdsRef.current, []);
-  const selectClasses = useCallback((classIds: string[]) => {
-    setSelectedClassIds(classIds);
-    setSelectedRelId(null);
-  }, []);
-  const selectRelationship = useCallback((next: React.SetStateAction<string | null>) => {
-    setSelectedRelId(next);
-    if (typeof next === 'string') setSelectedClassIds([]);
-  }, []);
+  const rels = useMemo(
+    () => assignParallelRelMeta(relationships) as UmlDiagramRelationshipLayout[],
+    [relationships],
+  );
+  const {
+    selectedClassIds,
+    setSelectedClassIds,
+    selectedClassId,
+    selectedRelId,
+    setSelectedRelId,
+    selectClass,
+    toggleClassSelection,
+    getSelectedClassIds,
+    selectClasses,
+    selectRelationship,
+  } = useUmlDiagramSelection();
+  const focusView = useUmlDiagramFocus({ classes, relationships: rels, selectedClassIds });
+  const focusLayout = useUmlFocusLayout({
+    focusActive: Boolean(focusView.focus),
+    visibleClasses: focusView.visibleClasses,
+    visibleRelationships: focusView.visibleRelationships,
+    allRelationships: relationships,
+    heightOf,
+    getSelectedClassIds,
+  });
+  const groups = useUmlClassGroups({
+    classes,
+    relationships: rels,
+    visibleClasses: focusLayout.classes,
+    visibleRelationships: focusView.visibleRelationships,
+    boxWidth: UML_CLASS_BOX_WIDTH,
+    heightOf,
+  });
+  /** Shown classes plus collapsed packages: everything drawn as a box. */
+  const displayClasses = useMemo(
+    () => [...groups.shownClasses, ...groups.packageNodes.map(packageNodeToDiagramClass)],
+    [groups.shownClasses, groups.packageNodes],
+  );
   const [connectMode, setConnectMode] = useState(false);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const resetInteractionState = useCallback(() => {
@@ -244,7 +174,7 @@ const rels = useMemo(
     setSelectedRelId(null);
     setConnectMode(false);
     setConnectSourceId(null);
-  }, []);
+  }, [setSelectedClassIds, setSelectedRelId]);
   const classesRef = useRef(classes);
   classesRef.current = classes;
   const relationshipsRef = useRef(relationships);
@@ -255,59 +185,56 @@ const rels = useMemo(
   (classesOverride?: UmlDiagramClass[]) => void
   >(() => {});
 
-  const {
-    canUndo: historyCanUndo,
-    canRedo: historyCanRedo,
-    recordBeforeChange,
-    undo: undoHistory,
-    redo: redoHistory,
-    clearHistory,
-  } = useUmlEditHistory();
-
-  const takeSnapshot = useCallback((): UmlEditSnapshot => ({
-    classes: structuredClone(classesRef.current),
-    relationships: structuredClone(relationshipsRef.current),
-  }), []);
-
   const applySnapshot = useCallback((snapshot: UmlEditSnapshot) => {
     setClasses(snapshot.classes);
     setRelationships(snapshot.relationships);
     cancelPrimaryEditRef.current();
     resetInteractionState();
   }, [resetInteractionState]);
-
-  const notifyHistoryChange = useCallback(() => {
-    onHistoryChange?.({
-      canUndo: historyCanUndo,
-      canRedo: historyCanRedo,
-    });
-  }, [onHistoryChange, historyCanUndo, historyCanRedo]);
-
-  useEffect(() => {
-    notifyHistoryChange();
-  }, [notifyHistoryChange, historyCanUndo, historyCanRedo]);
-
-  const recordChange = useCallback(() => {
-    if (!interactive) return;
-    recordBeforeChange(takeSnapshot());
-  }, [interactive, recordBeforeChange, takeSnapshot]);
-
-  const handleUndo = useCallback(() => {
-    if (!interactive || !historyCanUndo) return;
-    const restored = undoHistory(takeSnapshot());
-    if (restored) applySnapshot(restored);
-  }, [interactive, historyCanUndo, undoHistory, takeSnapshot, applySnapshot]);
-
-  const handleRedo = useCallback(() => {
-    if (!interactive || !historyCanRedo) return;
-    const restored = redoHistory(takeSnapshot());
-    if (restored) applySnapshot(restored);
-  }, [interactive, historyCanRedo, redoHistory, takeSnapshot, applySnapshot]);
+  const {
+    historyCanUndo,
+    historyCanRedo,
+    recordChange,
+    handleUndo,
+    handleRedo,
+    clearHistory,
+  } = useUmlDiagramUndo({ interactive, classesRef, relationshipsRef, applySnapshot, onHistoryChange });
 
   const getModel = useCallback((): UMLModel => ({
     classes: classesRef.current,
     relationships: relationshipsRef.current,
   }), []);
+
+  // ── automatic layout ───────────────────────────────────────────────────────
+  /** Fit the diagram into view once the positions from an automatic layout are rendered. */
+  const pendingFitRef = useRef(false);
+  const handleLayoutApplied = useCallback((
+    laidOutClasses: UmlDiagramClass[],
+    mode: UmlAutoLayoutMode,
+  ) => {
+    // A diagram without saved positions is laid out on load; that is not an unsaved change.
+    if (mode === 'initial') savedPositionsRef.current = positionsFromUmlClasses(laidOutClasses);
+    pendingFitRef.current = true;
+  }, []);
+  const {
+    arranging,
+    layoutError,
+    edgeRoutes,
+    arrange,
+    reloadEdgeRoutes,
+    persistEdgeRoutes,
+    clearEdgeRoutes,
+  } = useUmlAutoLayout({
+    classesRef,
+    relationshipsRef,
+    setClasses,
+    recordChange,
+    getBoxHeight: heightOf,
+    getGroupPath: groups.getGroupPath,
+    fileName,
+    layoutScopeId,
+    onLayoutApplied: handleLayoutApplied,
+  });
 
   const resetFromEcore = useCallback((content: string, preserveLivePositions = false) => {
     const livePositions = preserveLivePositions
@@ -323,8 +250,9 @@ const rels = useMemo(
         return live ? { ...c, x: live.x, y: live.y } : c;
       });
     }
+    const nextClasses = baseClasses.map(c => ({ ...c, operations: c.operations ?? [] }));
     setOriginalEcore(content);
-    setClasses(baseClasses.map(c => ({ ...c, operations: c.operations ?? [] })));
+    setClasses(nextClasses);
     setRelationships(next.relationships);
     resetInteractionState();
     cancelPrimaryEditRef.current();
@@ -336,9 +264,27 @@ const rels = useMemo(
     setSaveMessage('');
     if (preserveLivePositions && fileName) {
       persistViewportLayoutRef.current(baseClasses);
+      persistEdgeRoutes();
+    }
+    if (!preserveLivePositions) {
+      if (fileName && hasSavedUmlLayout(layoutScopeId, fileName)) {
+        reloadEdgeRoutes();
+      } else {
+        clearEdgeRoutes();
+        void arrange('initial', nextClasses, next.relationships);
+      }
     }
     clearHistory();
-  }, [fileName, layoutScopeId, clearHistory, resetInteractionState]);
+  }, [
+    fileName,
+    layoutScopeId,
+    clearHistory,
+    resetInteractionState,
+    persistEdgeRoutes,
+    reloadEdgeRoutes,
+    clearEdgeRoutes,
+    arrange,
+  ]);
 
   // Re-apply saved layout when ecore content or file changes
   useEffect(() => {
@@ -379,6 +325,7 @@ const rels = useMemo(
     zoomIn,
     zoomOut,
     fitToView,
+    zoomToRect,
     clientToDiagram,
     handleMinimapPan,
     persistLayout,
@@ -387,7 +334,7 @@ const rels = useMemo(
     restoreViewportAfterReload,
     getCurrentLayoutOffset,
   } = useUmlDiagramViewport({
-    classes,
+    classes: displayClasses,
     allClasses: classes,
     diagramIdentity: ecoreContent,
     fileName,
@@ -396,37 +343,11 @@ const rels = useMemo(
     isPanBlocked: isCanvasPanBlocked,
     isPanTarget: isCanvasPanTarget,
     isWheelTarget: isCanvasWheelTarget,
+    getBoxHeight: groups.displayHeightOf,
   });
   persistViewportLayoutRef.current = persistLayout;
 
-  const {
-    edit,
-    startNameEdit,
-    startAttributeEdit,
-    startOperationEdit,
-    changeEdit,
-    cancelEdit,
-    flushPendingEdit,
-    saveName,
-    saveAttribute: saveAttr,
-    saveOperation: saveOp,
-    addAttribute: addAttr,
-    deleteAttribute: deleteAttr,
-    addOperation: addOp,
-    deleteOperation: deleteOp,
-    addClass,
-    deleteClass,
-    deleteClasses,
-    updateClass,
-    getInheritanceParentId,
-    setInheritanceParent,
-    beginClassDrag,
-    moveClass,
-    finishClassDrag,
-    addRelationship,
-    deleteRelationship,
-    updateRelationship,
-  } = useUmlDiagramPrimaryEditing({
+  const editing = useUmlDiagramPrimaryEditing({
     classes,
     relationships,
     setClasses,
@@ -440,7 +361,25 @@ const rels = useMemo(
     getCurrentLayoutOffset,
     getSelectedClassIds,
   });
+  const {
+    edit,
+    cancelEdit,
+    flushPendingEdit,
+    addClass,
+    deleteClass,
+    deleteClasses,
+    updateClass,
+    getInheritanceParentId,
+    setInheritanceParent,
+    addRelationship,
+    deleteRelationship,
+    updateRelationship,
+  } = editing;
   flushPendingEditRef.current = flushPendingEdit;
+  // In a focus view with its own layout, dragging moves classes in that view only.
+  const classBoxEditing = useMemo(() => (focusLayout.active
+    ? { ...editing, beginClassDrag: focusLayout.beginDrag, moveClass: focusLayout.moveClass, finishClassDrag: focusLayout.beginDrag }
+    : editing), [editing, focusLayout.active, focusLayout.beginDrag, focusLayout.moveClass]);
   cancelPrimaryEditRef.current = cancelEdit;
 
   const {
@@ -479,48 +418,22 @@ const rels = useMemo(
   });
 
   // ── selection box ──────────────────────────────────────────────────────────
-  const getSelectableClassRects = useCallback(() => {
-    const { offsetX: layoutOffsetX, offsetY: layoutOffsetY } = getCurrentLayoutOffset();
-    return classesRef.current.map(classItem => {
-      const left = classItem.x + layoutOffsetX;
-      const top = classItem.y + layoutOffsetY;
-      return {
-        id: classItem.id,
-        left,
-        top,
-        right: left + UML_CLASS_BOX_WIDTH,
-        bottom: top + getUmlClassBoxHeight(classItem),
-      };
-    });
-  }, [getCurrentLayoutOffset]);
-  const handleSelectionBoxStart = useCallback((additive: boolean) => {
-    flushPendingEdit();
-    if (additive) return;
-    // A press on the empty canvas deselects everything, like in Figma.
-    cancelEdit();
-    setSelectedClassIds([]);
-    setSelectedRelId(null);
-  }, [cancelEdit, flushPendingEdit]);
-  const handleSelectionBoxChange = useCallback((classIds: string[]) => {
-    setSelectedClassIds(previousIds => (
-      previousIds.length === classIds.length
-        && previousIds.every((id, index) => id === classIds[index])
-        ? previousIds
-        : classIds
-    ));
-    if (classIds.length > 0) setSelectedRelId(null);
-  }, []);
-  const { selectionBox } = useUmlSelectionBox({
+  const { selectionBox } = useUmlDiagramSelectionBox({
     containerRef,
     enabled: selectionBoxEnabled,
     classCount: classes.length,
     isStartTarget: isCanvasPanTarget,
     clientToDiagram,
-    getClassRects: getSelectableClassRects,
     getSelectedClassIds,
-    onStart: handleSelectionBoxStart,
-    onSelectionChange: handleSelectionBoxChange,
+    shownClasses: groups.shownClasses,
+    heightOf,
+    getCurrentLayoutOffset,
+    flushPendingEdit,
+    cancelEdit,
+    setSelectedClassIds,
+    setSelectedRelId,
   });
+
 
   // ── copy / paste / duplicate ───────────────────────────────────────────────
   const clientToClassPosition = useCallback((clientX: number, clientY: number) => {
@@ -558,6 +471,7 @@ const rels = useMemo(
     if (onlyClassesMoved) {
       // Positions are stored locally; the ecore is unchanged, so nothing is sent to the backend.
       persistLayout();
+      persistEdgeRoutes();
       savedPositionsRef.current = positionsFromUmlClasses(classesRef.current);
       clearHistory();
       setSaveMessage('Layout saved');
@@ -599,8 +513,35 @@ const rels = useMemo(
     originalEcore,
     resetFromEcore,
     persistLayout,
+    persistEdgeRoutes,
     clearHistory,
   ]);
+
+  useEffect(() => {
+    if (!pendingFitRef.current) return;
+    pendingFitRef.current = false;
+    fitToView();
+  }, [classes, fitToView]);
+
+  const { handleFocusSelection, handleSearchSelect } = useUmlDiagramNavigation({
+    classesRef,
+    visibleClasses: focusLayout.classes,
+    layoutRevision: focusLayout.revision,
+    heightOf,
+    getSelectedClassIds,
+    selectClass,
+    focusOnClasses: focusView.focusOnClasses,
+    exitFocus: focusView.exitFocus,
+    revealClass: groups.revealClass,
+    zoomToRect,
+  });
+
+  const handleArrange = useCallback(() => {
+    flushPendingEdit();
+    classDetail.clearBoxSizesChanged();
+    groups.clearGroupingChanged();
+    void arrange('user');
+  }, [arrange, classDetail.clearBoxSizesChanged, groups.clearGroupingChanged, flushPendingEdit]);
 
   // ── imperative handle ──────────────────────────────────────────────────────
   useImperativeHandle(ref, () => {
@@ -620,6 +561,7 @@ const rels = useMemo(
           fileName,
           previousClasses,
         ));
+        reloadEdgeRoutes();
       },
       getModel,
       isDirty,
@@ -647,6 +589,7 @@ const rels = useMemo(
     isDirty,
     layoutScopeId,
     persistViewport,
+    reloadEdgeRoutes,
     resetFromEcore,
     restoreViewportAfterReload,
     tryEscape,
@@ -661,10 +604,13 @@ const rels = useMemo(
     handleRelationshipMouseEnter,
     handleRelationshipMouseLeave,
   } = useUmlRelationshipLayers({
-    parallelRelationships: rels,
-    classes,
+    parallelRelationships: groups.shownRelationships,
+    classes: displayClasses,
     offsetX,
     offsetY,
+    edgeRoutes: focusLayout.edgeRoutes ?? edgeRoutes,
+    allRelationships: relationships,
+    getBoxHeight: groups.displayHeightOf,
   });
 
   const validationIssues = useMemo(
@@ -682,6 +628,7 @@ const rels = useMemo(
   const selectedClass = selectedClassId ? classes.find(c => c.id === selectedClassId) : null;
   const hasUnsavedChanges = isDirty();
   const diagramCursor = getDiagramCursor(panning, connectMode);
+  const zoomTier = getUmlZoomTier(vscale);
   const saveButtonTitle = saveContext
     ? getSaveButtonTitle(hasUnsavedChanges, hasSemanticChanges(), saveContext)
     : '';
@@ -714,57 +661,39 @@ const rels = useMemo(
         selectedRelationshipId={selectedRelId}
         hoveredRelationshipId={hoveredRelationshipId}
         onBackgroundClick={handleRelationshipBackgroundClick}
+        showLabels={zoomTier === 'full'}
+        highlightedRelationshipIds={focusView.highlight?.relationshipIds}
+      />
+
+      <UMLPackageFrames
+        frames={groups.frames}
+        nodes={groups.packageNodes}
+        nodeWidth={UML_CLASS_BOX_WIDTH}
+        offsetX={offsetX}
+        offsetY={offsetY}
+        scale={vscale}
+        onToggleCollapsed={groups.toggleGroupCollapsed}
       />
 
       {/* Class boxes */}
-      {classes.map(cls => (
-        <UMLClassBox
-          key={cls.id}
-          cls={cls}
-          offsetX={offsetX}
-          offsetY={offsetY}
-          scale={vscale}
-          selected={selectedClassIds.includes(cls.id)}
-          multiSelected={multipleClassesSelected && selectedClassIds.includes(cls.id)}
-          connectSource={connectSourceId === cls.id}
-          interactive={interactive}
-          edit={edit?.classId === cls.id ? edit : null}
-          onSelect={additive => handleClassSelect(cls.id, additive)}
-          onDragStart={beginClassDrag}
-          onMove={moveClass}
-          onDragEnd={finishClassDrag}
-          onStartEditName={() => {
-            if (!interactive) return;
-            startNameEdit(cls.id);
-          }}
-          onSaveName={name => saveName(cls.id, name)}
-          onStartEditAttr={attrId => {
-            if (!interactive) return;
-            startAttributeEdit(cls.id, attrId);
-          }}
-          onSaveAttr={(attrId, n, t, v, documentation) => saveAttr(cls.id, attrId, n, t, v, documentation)}
-          onCancelEdit={cancelEdit}
-          onAddAttr={() => {
-            if (!interactive) return;
-            selectClass(cls.id);
-            addAttr(cls.id);
-          }}
-          onDeleteAttr={attrId => deleteAttr(cls.id, attrId)}
-          onStartEditOp={opId => {
-            if (!interactive) return;
-            startOperationEdit(cls.id, opId);
-          }}
-          onSaveOp={(opId, n, rt, v, documentation) => saveOp(cls.id, opId, n, rt, v, documentation)}
-          onAddOp={() => {
-            if (!interactive) return;
-            selectClass(cls.id);
-            addOp(cls.id);
-          }}
-          onDeleteOp={opId => deleteOp(cls.id, opId)}
-          onDelete={() => deleteClass(cls.id)}
-          onEditChange={changeEdit}
-        />
-      ))}
+      <UMLDiagramClassBoxes
+        classes={groups.shownClasses}
+        editing={classBoxEditing}
+        offsetX={offsetX}
+        offsetY={offsetY}
+        scale={vscale}
+        zoomTier={zoomTier}
+        interactive={interactive}
+        selectedClassIds={selectedClassIds}
+        connectSourceId={connectSourceId}
+        onClassSelect={handleClassSelect}
+        selectClass={selectClass}
+        detailOf={classDetail.detailOf}
+        heightOf={heightOf}
+        onToggleCollapsed={classDetail.toggleClassCollapsed}
+        highlightedClassIds={focusView.highlight?.classIds}
+        onHoverChange={focusView.setHoveredClassId}
+      />
 
       <UMLRelationshipOverlayLayers
         totalWidth={totalW}
@@ -776,6 +705,8 @@ const rels = useMemo(
         onRelationshipClick={handleRelationshipClick}
         onRelationshipMouseEnter={handleRelationshipMouseEnter}
         onRelationshipMouseLeave={handleRelationshipMouseLeave}
+        showMultiplicities={zoomTier === 'full'}
+        highlightedRelationshipIds={focusView.highlight?.relationshipIds}
       />
     </div>
     </div>
@@ -800,8 +731,21 @@ const rels = useMemo(
           onSave={() => { void handleSave(); }}
         />
       )}
+      <UMLDiagramViewControls
+        classes={classes}
+        selectedCount={selectedClassIds.length}
+        arranging={arranging}
+        onArrange={handleArrange}
+        classDetail={classDetail}
+        groups={groups}
+        focusView={focusView}
+        focusLayout={focusLayout}
+        onFocusSelection={handleFocusSelection}
+        onSearchSelect={handleSearchSelect}
+      />
       {selectionBox && <UMLDiagramSelectionBox {...selectionBox} />}
       {saveMessage && <UMLDiagramSaveMessageBanner message={saveMessage} />}
+      {!saveMessage && layoutError && <UMLDiagramSaveMessageBanner message={layoutError} />}
       {interactive && multipleClassesSelected && (
         <UMLDiagramSelectionCountBanner count={selectedClassIds.length} />
       )}
@@ -829,17 +773,12 @@ const rels = useMemo(
           classes={classes}
           onUpdate={patch => updateRelationship(selectedRel.id, patch)}
           onClose={() => setSelectedRelId(null)}
-          onSwapEndpoints={() => updateRelationship(selectedRel.id, {
-            sourceId: selectedRel.targetId,
-            targetId: selectedRel.sourceId,
-            sourceMultiplicity: selectedRel.targetMultiplicity,
-            targetMultiplicity: selectedRel.sourceMultiplicity,
-          })}
+          onSwapEndpoints={() => updateRelationship(selectedRel.id, swappedRelationshipEnds(selectedRel))}
         />
       )}
       <UMLDiagramMinimap
-        classes={classes}
-        relationships={rels}
+        classes={displayClasses}
+        relationships={groups.shownRelationships}
         offsetX={offsetX}
         offsetY={offsetY}
         vx={vx}
@@ -847,6 +786,8 @@ const rels = useMemo(
         vscale={vscale}
         containerRef={containerRef}
         onViewportChange={handleMinimapPan}
+        // The minimap draws the boxes passed above, so each item is a diagram class or package node.
+        getBoxHeight={classItem => groups.displayHeightOf(classItem as UmlDiagramClass)}
       />
     </section>
   );

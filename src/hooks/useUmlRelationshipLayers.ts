@@ -1,52 +1,121 @@
+import type { UMLRelationship } from '../utils/ecoreToUml';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  computeLineBridges,
   optimizeMultiplicityBadges,
   resolveMultiplicityBadgeCollisions,
-  type LineBridge,
   type MultiplicityBadge,
   type Point,
 } from '../utils/umlDiagramGeometry';
+import {
+  computePolylineBridges,
+  insetPolylineEnds,
+  type PolylineBridge,
+} from '../utils/umlPolylineGeometry';
+import {
+  resolveUmlEdgeRoute,
+  umlRelationshipRouteKeys,
+  type UmlBoxRect,
+  type UmlEdgeRouteMap,
+} from '../utils/umlEdgeRoutes';
 import {
   getUmlRelationDirectionMarkerSide,
 } from '../components/canvas/UMLRelationVisuals';
 import {
   buildUmlClassObstacleRects,
+  getUmlClassBoxHeight,
   getUmlMultiplicityPosition,
   getUmlRelationshipEndpoints,
-  insetUmlRelationshipEndpoints,
   UML_MULTIPLICITY_ALONG_OFFSET,
   UML_MULTIPLICITY_BADGE_HALF_HEIGHT,
   UML_MULTIPLICITY_BADGE_HALF_WIDTH,
   UML_MULTIPLICITY_PERPENDICULAR_OFFSET,
   type UmlDiagramRelationshipLayout,
 } from '../components/canvas/umlDiagramLayoutGeometry';
+import { UML_CLASS_BOX_WIDTH } from '../components/canvas/umlDiagramClassMetrics';
 import type {
   UmlDiagramClass,
 } from '../components/canvas/umlDiagramTypes';
 
+export type UmlEdgeSegment = readonly [Point, Point];
+
 export interface UmlRelationshipEdgeLayout {
   rel: UmlDiagramRelationshipLayout;
+  /** Where the line meets the source box. */
   p1: Point;
+  /** Where the line meets the target box. */
   p2: Point;
   drawP1: Point;
   drawP2: Point;
-  bridges: LineBridge[];
+  /** Drawn line from `drawP1` to `drawP2`, including bend points of routed edges. */
+  points: Point[];
+  /** First segment from the source box; markers and multiplicities at the start use it. */
+  startSegment: UmlEdgeSegment;
+  /** Last segment into the target box; markers and multiplicities at the end use it. */
+  endSegment: UmlEdgeSegment;
+  /** True when the line follows an orthogonal route from the automatic layout. */
+  routed: boolean;
+  bridges: PolylineBridge[];
 }
 
-interface UmlRelationshipEdgeGeometry {
-  rel: UmlDiagramRelationshipLayout;
-  p1: Point;
-  p2: Point;
-  drawP1: Point;
-  drawP2: Point;
-}
+type UmlRelationshipEdgeGeometry = Omit<UmlRelationshipEdgeLayout, 'bridges'>;
 
 export interface UseUmlRelationshipLayersOptions {
   parallelRelationships: UmlDiagramRelationshipLayout[];
   classes: UmlDiagramClass[];
   offsetX: number;
   offsetY: number;
+  /** Orthogonal routes from the automatic layout; edges without a valid route are straight. */
+  edgeRoutes?: UmlEdgeRouteMap;
+  /**
+   * All relationships of the model. Route keys are numbered over this list, as when the routes
+   * were stored, so filtering relationships does not shift them. Defaults to the drawn ones.
+   */
+  allRelationships?: readonly UMLRelationship[];
+  /** Height of a class box as shown; defaults to the full box with all members. */
+  getBoxHeight?: (classItem: UmlDiagramClass) => number;
+}
+
+const RELATIONSHIP_ENDPOINT_INSET = 10;
+const NO_ROUTES: UmlEdgeRouteMap = {};
+
+function routedGeometry(
+  rel: UmlDiagramRelationshipLayout,
+  route: Point[],
+  offsetX: number,
+  offsetY: number,
+): UmlRelationshipEdgeGeometry {
+  const shifted = route.map(point => ({ x: point.x + offsetX, y: point.y + offsetY }));
+  const points = insetPolylineEnds(shifted, RELATIONSHIP_ENDPOINT_INSET);
+  return {
+    rel,
+    p1: shifted[0],
+    p2: shifted.at(-1)!,
+    drawP1: points[0],
+    drawP2: points.at(-1)!,
+    points,
+    startSegment: [shifted[0], shifted[1]],
+    endSegment: [shifted.at(-2)!, shifted.at(-1)!],
+    routed: true,
+  };
+}
+
+function straightGeometry(
+  rel: UmlDiagramRelationshipLayout,
+  p1: Point,
+  p2: Point,
+): UmlRelationshipEdgeGeometry {
+  const points = insetPolylineEnds([p1, p2], RELATIONSHIP_ENDPOINT_INSET);
+  return {
+    rel,
+    p1,
+    p2,
+    drawP1: points[0],
+    drawP2: points[1],
+    points,
+    startSegment: [p1, p2],
+    endSegment: [p1, p2],
+    routed: false,
+  };
 }
 
 export interface UseUmlRelationshipLayersResult {
@@ -62,55 +131,69 @@ export function useUmlRelationshipLayers({
   classes,
   offsetX,
   offsetY,
+  edgeRoutes = NO_ROUTES,
+  allRelationships,
+  getBoxHeight,
 }: UseUmlRelationshipLayersOptions): UseUmlRelationshipLayersResult {
   const [hoveredRelationshipId, setHoveredRelationshipId] = useState<
     string | null
   >(null);
 
   const edgeLayouts = useMemo(() => {
+    const heightOf = getBoxHeight ?? getUmlClassBoxHeight;
+    const byId = new Map(classes.map(classItem => [classItem.id, classItem]));
+    const rectOf = (classId: string): UmlBoxRect | undefined => {
+      const classItem = byId.get(classId);
+      if (!classItem) return undefined;
+      return {
+        x: classItem.x,
+        y: classItem.y,
+        width: UML_CLASS_BOX_WIDTH,
+        height: heightOf(classItem),
+      };
+    };
+    const routeKeys = umlRelationshipRouteKeys(allRelationships ?? parallelRelationships);
     const raw = parallelRelationships.flatMap<UmlRelationshipEdgeGeometry>(
       relationship => {
+        const route = resolveUmlEdgeRoute(
+          relationship,
+          routeKeys.get(relationship.id),
+          edgeRoutes,
+          rectOf,
+        );
+        if (route) return [routedGeometry(relationship, route, offsetX, offsetY)];
         const endpoints = getUmlRelationshipEndpoints(
           relationship,
           classes,
           offsetX,
           offsetY,
+          heightOf,
         );
         if (!endpoints) return [];
-        const { drawP1, drawP2 } = insetUmlRelationshipEndpoints(
-          endpoints.p1,
-          endpoints.p2,
-        );
-        return [{
-          rel: relationship,
-          p1: endpoints.p1,
-          p2: endpoints.p2,
-          drawP1,
-          drawP2,
-        }];
+        return [straightGeometry(relationship, endpoints.p1, endpoints.p2)];
       },
     );
 
-    const bridges = computeLineBridges(raw.map(layout => ({
+    const bridges = computePolylineBridges(raw.map(layout => ({
       id: layout.rel.id,
-      drawP1: layout.drawP1,
-      drawP2: layout.drawP2,
+      points: layout.points,
     })));
 
     return raw.map(layout => ({
       ...layout,
       bridges: bridges.get(layout.rel.id) ?? [],
     }));
-  }, [parallelRelationships, classes, offsetX, offsetY]);
+  }, [parallelRelationships, allRelationships, classes, offsetX, offsetY, edgeRoutes, getBoxHeight]);
 
   const multiplicityBadges = useMemo(() => {
     const raw: MultiplicityBadge[] = [];
     for (const layout of edgeLayouts) {
-      const { rel, p1, p2 } = layout;
+      const { rel, startSegment, endSegment } = layout;
 
       const markerSide = getUmlRelationDirectionMarkerSide(rel.type);
 
       if (rel.sourceMultiplicity) {
+        const [p1, p2] = startSegment;
         const position = getUmlMultiplicityPosition(
           p1.x,
           p1.y,
@@ -129,6 +212,7 @@ export function useUmlRelationshipLayers({
         });
       }
       if (rel.targetMultiplicity) {
+        const [p1, p2] = endSegment;
         const position = getUmlMultiplicityPosition(
           p1.x,
           p1.y,
@@ -151,6 +235,7 @@ export function useUmlRelationshipLayers({
       classes,
       offsetX,
       offsetY,
+      getBoxHeight,
     );
     return resolveMultiplicityBadgeCollisions(
       optimizeMultiplicityBadges(
@@ -162,7 +247,7 @@ export function useUmlRelationshipLayers({
       UML_MULTIPLICITY_BADGE_HALF_WIDTH,
       UML_MULTIPLICITY_BADGE_HALF_HEIGHT,
     );
-  }, [edgeLayouts, classes, offsetX, offsetY]);
+  }, [edgeLayouts, classes, offsetX, offsetY, getBoxHeight]);
 
   const handleRelationshipMouseEnter = useCallback(
     (relationshipId: string) => {

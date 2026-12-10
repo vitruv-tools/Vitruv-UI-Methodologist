@@ -34,9 +34,13 @@ function dispatchMetaModelBox(model: VsumMetaModelRef, fileContent: string): voi
  * Puts a box on the canvas for each metamodel with an ecore file, by announcing it with
  * `vitruv.addFileToWorkspace` (marked `fromServerLoad`). The files are read at once; a metamodel
  * whose file cannot be read gets no box. The boxes are added in the given order, one every
- * {@link BOX_DELAY_MS}, so the canvas places each before the next arrives.
+ * {@link BOX_DELAY_MS}, so the canvas places each before the next arrives. Once `isCancelled`
+ * returns true (e.g. the page was left), no further boxes are announced.
  */
-export async function dispatchWorkspaceMetaModels(metaModels: VsumMetaModelRef[]): Promise<void> {
+export async function dispatchWorkspaceMetaModels(
+  metaModels: VsumMetaModelRef[],
+  isCancelled: () => boolean = () => false,
+): Promise<void> {
   const withFile = metaModels.filter(model => model.ecoreFileId);
   const contents = await Promise.all(
     withFile.map(model => apiService.getFile(model.ecoreFileId as number).catch(() => null)),
@@ -46,7 +50,9 @@ export async function dispatchWorkspaceMetaModels(metaModels: VsumMetaModelRef[]
     return fileContent == null ? [] : [{ model, fileContent }];
   });
   await Promise.all(boxes.map(({ model, fileContent }, index) =>
-    delay(index * BOX_DELAY_MS).then(() => dispatchMetaModelBox(model, fileContent))));
+    delay(index * BOX_DELAY_MS).then(() => {
+      if (!isCancelled()) dispatchMetaModelBox(model, fileContent);
+    })));
   if (boxes.length > 0) await delay(BOX_DELAY_MS);
 }
 

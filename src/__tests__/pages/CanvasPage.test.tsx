@@ -807,3 +807,48 @@ describe('CanvasPage build problems', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+describe('CanvasPage leaving while a project loads', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRouteId = '10';
+    (apiService.findMetaModels as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
+    (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
+    const details = vsumDetails(10, 'Project A');
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: {
+        ...details.data,
+        metaModels: [
+          { id: 1, sourceId: 1, name: 'Persons', ecoreFileId: 101 },
+          { id: 2, sourceId: 2, name: 'Families', ecoreFileId: 102 },
+        ],
+      },
+    });
+  });
+
+  it('adds no model boxes after the page was left', async () => {
+    let releaseFiles: () => void = () => undefined;
+    const filesRead = new Promise<void>(resolve => { releaseFiles = resolve; });
+    (apiService.getFile as Mock).mockImplementation(async (id: number) => {
+      await filesRead;
+      return `<ecore ${id}/>`;
+    });
+    const added: unknown[] = [];
+    const onAdd = (event: Event) => added.push((event as CustomEvent).detail);
+    globalThis.addEventListener('vitruv.addFileToWorkspace', onAdd);
+    try {
+      const { unmount } = render(<CanvasPage />);
+      await waitFor(() => expect(apiService.getFile).toHaveBeenCalledTimes(2));
+
+      unmount();
+      releaseFiles();
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      expect(added).toEqual([]);
+    } finally {
+      globalThis.removeEventListener('vitruv.addFileToWorkspace', onAdd);
+    }
+  });
+});
