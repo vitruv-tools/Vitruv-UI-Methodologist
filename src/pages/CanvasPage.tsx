@@ -120,6 +120,7 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+import { getEmbeddedMode } from '../config/embeddedMode';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
 
@@ -510,6 +511,8 @@ export const CanvasPage: React.FC = () => {
 
   const isViewOnly = effectiveVsumRole === 'VIEWER';
   const canShare = effectiveVsumRole === 'OWNER';
+  // Inside a host application, the host's own header has project selection, user and theme switch.
+  const embedded = getEmbeddedMode();
   const isSharedAccess = effectiveVsumRole === 'VIEWER'
     || effectiveVsumRole === 'MEMBER'
     || Boolean(navAccess?.sharedBy);
@@ -1795,7 +1798,7 @@ export const CanvasPage: React.FC = () => {
         onConstraintNodeFilter={setConstraintFilterNodeId}
         buildProblems={markedProblems}
         projectTabsBelowModeToggle={
-          openTabs.length > 0 ? (
+          !embedded.enabled && openTabs.length > 0 ? (
             <CanvasProjectTabs
               tabs={openTabs}
               activeInstanceId={activeInstanceId}
@@ -1924,7 +1927,7 @@ export const CanvasPage: React.FC = () => {
         onPublish={() => { void publish(); }}
         publishing={publishing}
         latestVersionLabel={formatVersionLabel(latestVersion)}
-        onOpenLatestVersion={openLatestVersion}
+        onOpenLatestVersion={embedded.enabled ? undefined : openLatestVersion}
       />
 
       <UnsavedTabCloseDialog
@@ -1938,7 +1941,7 @@ export const CanvasPage: React.FC = () => {
 
       {collaborationStatus && <CollaborationStatus {...collaborationStatus} />}
 
-      <CanvasProjectAccessControls
+      {!embedded.enabled && <CanvasProjectAccessControls
         projectMembers={projectMembers}
         projectSharer={displayProjectSharer}
         canShare={canShare}
@@ -1950,7 +1953,7 @@ export const CanvasPage: React.FC = () => {
         onRefreshMembers={refreshProjectMembers}
         onRemoveMember={canShare ? handleRemoveMember : undefined}
         onShareClick={() => setShowShareModal(true)}
-      />
+      />}
 
       {canShare && (
       <ShareProjectModal

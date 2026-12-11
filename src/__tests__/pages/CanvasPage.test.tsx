@@ -5,6 +5,7 @@ import { CanvasPage } from '../../pages/CanvasPage';
 import { apiService } from '../../services/api';
 import { useModalBodyLock } from '../../components/ui/modalUtils';
 import { canvasModeStorageKey } from '../../utils/canvasModeStorage';
+import { resetEmbeddedMode } from '../../config/embeddedMode';
 
 const mockNavigate = vi.fn();
 const mockOpenReactionFileAt = vi.fn();
@@ -805,5 +806,59 @@ describe('CanvasPage build problems', () => {
 
     expect(await screen.findByTestId('canvas-popup-notification')).toHaveTextContent('Build failed');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('CanvasPage embedded mode', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Project access (role, sharer) is kept in sessionStorage; start every test without it.
+    sessionStorage.clear();
+    mockRouteId = '10';
+    (apiService.findMetaModels as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
+    (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumDetails as Mock).mockResolvedValue(vsumDetails(10, 'Project A'));
+    (apiService.getLatestVsumVersion as Mock).mockResolvedValue({ number: 3, buildId: 99 });
+  });
+
+  afterEach(() => {
+    globalThis.history.replaceState({}, '', '/');
+    resetEmbeddedMode();
+  });
+
+  const embed = (query: string) => {
+    globalThis.history.replaceState({}, '', `/canvas/10?${query}`);
+    resetEmbeddedMode();
+  };
+
+  async function waitForLoaded() {
+    await screen.findByText('Project A');
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading project…|Opening workspace…/)).not.toBeInTheDocument();
+    });
+  }
+
+  it('shows project tabs, theme toggle and the published-version link without it', async () => {
+    resetEmbeddedMode();
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('latest-version').tagName).toBe('BUTTON'));
+  });
+
+  it('hides project tabs, member/sharing/account controls and the theme toggle', async () => {
+    embed('embedded=1');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(screen.queryByRole('tab', { name: /Project A/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to dark mode' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/Share project/)).not.toBeInTheDocument();
+    // The published version opens in a new browser tab, which a host's web view may not have.
+    await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent('v3'));
+    expect(screen.getByTestId('latest-version').tagName).toBe('SPAN');
   });
 });
