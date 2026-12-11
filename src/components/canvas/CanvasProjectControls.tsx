@@ -5,6 +5,8 @@ import { VsumLineStyleMenu } from './VsumLineStyleMenu';
 interface CanvasProjectControlsProps {
   readOnly?: boolean;
   sharedByLabel?: string;
+  /** Text of the view-only badge instead of "Shared by …" / "View only", e.g. set by a host that embeds the canvas. */
+  readOnlyLabel?: string;
   projectName: string;
   projectId?: number;
   openProjectIds: number[];
@@ -183,6 +185,7 @@ const XIcon = () => (
 export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
   readOnly = false,
   sharedByLabel,
+  readOnlyLabel,
   projectName,
   projectId,
   openProjectIds,
@@ -292,9 +295,9 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
           )}
           {readOnly && (
             <span
-              title={sharedByLabel
+              title={readOnlyLabel ?? (sharedByLabel
                 ? `View-only access — shared by ${sharedByLabel}`
-                : 'You have view-only access to this project'}
+                : 'You have view-only access to this project')}
               style={{
                 marginLeft: 4,
                 padding: '2px 8px',
@@ -310,7 +313,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
                 textOverflow: 'ellipsis',
               }}
             >
-              {sharedByLabel ? `Shared by ${sharedByLabel}` : 'View only'}
+              {readOnlyLabel ?? (sharedByLabel ? `Shared by ${sharedByLabel}` : 'View only')}
             </span>
           )}
         </>

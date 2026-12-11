@@ -885,6 +885,18 @@ describe('CanvasPage embedded mode', () => {
     }
   });
 
+  it('shows the read-only label from the URL for a view-only project', async () => {
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: { ...vsumDetails(10, 'Project A').data, role: 'VIEWER' },
+    });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: { role: 'VIEWER' } });
+    embed('embedded=1&readOnlyLabel=Served%20read-only');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(await screen.findByText('Served read-only')).toBeInTheDocument();
+  });
+
   it('hides logo and minimap on request', async () => {
     embed('embedded=1&hideLogo=1&hideMinimap=1');
     render(<CanvasPage />);

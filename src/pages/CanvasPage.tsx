@@ -1907,6 +1907,7 @@ export const CanvasPage: React.FC = () => {
             ? getCanvasPanelMemberName(displayProjectSharer)
             : undefined
         }
+        readOnlyLabel={embedded.readOnlyLabel}
         projectName={vsumName || (loadingProject ? 'Loading…' : 'Project')}
         projectId={activeProjectId}
         openProjectIds={openTabs.map(t => t.projectId)}

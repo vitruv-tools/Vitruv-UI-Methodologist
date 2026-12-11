@@ -197,6 +197,20 @@ describe('CanvasProjectControls', () => {
     expect(screen.getByRole('button', { name: 'Project picker' })).toBeInTheDocument();
   });
 
+  it('shows a given read-only label in the view-only badge', () => {
+    render(
+      <CanvasProjectControls
+        {...createProps()}
+        readOnly
+        sharedByLabel="Ada Lovelace"
+        readOnlyLabel="Served read-only"
+      />,
+    );
+
+    expect(screen.queryByText('Shared by Ada Lovelace')).not.toBeInTheDocument();
+    expect(screen.getByText('Served read-only')).toHaveAttribute('title', 'Served read-only');
+  });
+
   it('disables the project picker while loading', () => {
     render(<CanvasProjectControls {...createProps()} loading />);
 
