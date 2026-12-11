@@ -76,6 +76,7 @@ vi.mock('../../components/flow/FlowCanvas', async () => {
           {nodes.map((node: any) => <span key={node.id}>{node.id}</span>)}
           <span data-testid="canvas-viewport">{`${viewport.x},${viewport.y},${viewport.zoom}`}</span>
           <span data-testid="canvas-locked">{String(locked)}</span>
+          {props.showMinimap !== false && <span data-testid="canvas-minimap" />}
           {/* Like a model card, which stops every key event while it has the focus. */}
           <div role="button" tabIndex={0} onKeyDown={(e: any) => e.stopPropagation()}>
             Test model card
@@ -846,6 +847,8 @@ describe('CanvasPage embedded mode', () => {
     await waitForProject('Project A');
 
     expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-minimap')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('latest-version').tagName).toBe('BUTTON'));
   });
 
@@ -860,5 +863,17 @@ describe('CanvasPage embedded mode', () => {
     // The published version opens in a new browser tab, which a host's web view may not have.
     await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent('v3'));
     expect(screen.getByTestId('latest-version').tagName).toBe('SPAN');
+    // Logo and minimap stay unless the host asks to hide them.
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-minimap')).toBeInTheDocument();
+  });
+
+  it('hides logo and minimap on request', async () => {
+    embed('embedded=1&hideLogo=1&hideMinimap=1');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(screen.queryByRole('button', { name: 'Back to overview' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-minimap')).not.toBeInTheDocument();
   });
 });

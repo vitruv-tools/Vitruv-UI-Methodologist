@@ -33,6 +33,8 @@ interface CanvasProjectControlsProps {
   latestVersionLabel?: string | null;
   /** Opens the latest published version read-only; the label is a button only with a version. */
   onOpenLatestVersion?: () => void;
+  /** The Vitruvius logo, which leads back to the overview; hidden by hosts that embed the canvas. */
+  showLogo?: boolean;
 }
 
 /** "v4 · 5 Nov" for a published version, or null without one. */
@@ -205,41 +207,46 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
   publishing = false,
   latestVersionLabel,
   onOpenLatestVersion,
+  showLogo = true,
 }) => (
   <div data-testid="project-controls" style={projectControlsStyle}>
     <div data-testid="project-controls-row-name" style={projectControlsRowStyle}>
-      <button
-        type="button"
-        onClick={onBack}
-        title="Back to overview"
-        aria-label="Back to overview"
-        style={{
-          padding: 0,
-          border: 'none',
-          background: 'transparent',
-          width: 24,
-          height: 24,
-          borderRadius: 6,
-          flexShrink: 0,
-          margin: '0 4px',
-          cursor: 'pointer',
-          transition: 'opacity 0.15s',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-        onMouseEnter={event => { event.currentTarget.style.opacity = '0.75'; }}
-        onMouseLeave={event => { event.currentTarget.style.opacity = '1'; }}
-      >
-        <img
-          src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`}
-          alt=""
-          aria-hidden="true"
-          style={{ width: 24, height: 24, borderRadius: 6, display: 'block' }}
-        />
-      </button>
+      {showLogo && (
+        <>
+          <button
+            type="button"
+            onClick={onBack}
+            title="Back to overview"
+            aria-label="Back to overview"
+            style={{
+              padding: 0,
+              border: 'none',
+              background: 'transparent',
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              flexShrink: 0,
+              margin: '0 4px',
+              cursor: 'pointer',
+              transition: 'opacity 0.15s',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            onMouseEnter={event => { event.currentTarget.style.opacity = '0.75'; }}
+            onMouseLeave={event => { event.currentTarget.style.opacity = '1'; }}
+          >
+            <img
+              src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`}
+              alt=""
+              aria-hidden="true"
+              style={{ width: 24, height: 24, borderRadius: 6, display: 'block' }}
+            />
+          </button>
 
-      <ProjectControlsDivider />
+          <ProjectControlsDivider />
+        </>
+      )}
 
       {editingName ? (
         <>

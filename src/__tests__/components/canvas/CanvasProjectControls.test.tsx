@@ -188,6 +188,15 @@ describe('CanvasProjectControls', () => {
     expect(screen.getByTitle('Reload latest changes from owner')).toBeInTheDocument();
   });
 
+  it('shows the logo that leads back to the overview, unless a host hides it', () => {
+    const { rerender } = render(<CanvasProjectControls {...createProps()} />);
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
+
+    rerender(<CanvasProjectControls {...createProps()} showLogo={false} />);
+    expect(screen.queryByRole('button', { name: 'Back to overview' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Project picker' })).toBeInTheDocument();
+  });
+
   it('disables the project picker while loading', () => {
     render(<CanvasProjectControls {...createProps()} loading />);
 

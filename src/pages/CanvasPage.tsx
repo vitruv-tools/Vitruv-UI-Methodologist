@@ -1797,6 +1797,7 @@ export const CanvasPage: React.FC = () => {
         constraintFilterNodeId={constraintFilterNodeId}
         onConstraintNodeFilter={setConstraintFilterNodeId}
         buildProblems={markedProblems}
+        showMinimap={!embedded.hideMinimap}
         projectTabsBelowModeToggle={
           !embedded.enabled && openTabs.length > 0 ? (
             <CanvasProjectTabs
@@ -1928,6 +1929,7 @@ export const CanvasPage: React.FC = () => {
         publishing={publishing}
         latestVersionLabel={formatVersionLabel(latestVersion)}
         onOpenLatestVersion={embedded.enabled ? undefined : openLatestVersion}
+        showLogo={!embedded.hideLogo}
       />
 
       <UnsavedTabCloseDialog
