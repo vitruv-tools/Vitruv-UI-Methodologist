@@ -98,7 +98,7 @@ export function removeElement(element: Element): void {
   const parent = element.parentElement;
   if (isBlankText(element.previousSibling)) element.previousSibling.remove();
   element.remove();
-  if (parent && parent.children.length === 0) {
+  if (parent?.children.length === 0) {
     for (const node of Array.from(parent.childNodes)) {
       if (isBlankText(node)) node.remove();
     }

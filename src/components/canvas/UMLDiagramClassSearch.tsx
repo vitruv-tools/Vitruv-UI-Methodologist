@@ -102,6 +102,10 @@ export const UMLDiagramClassSearch = ({ classes, onSelectClass }: UMLDiagramClas
               aria-selected={index === activeIndex}
               onMouseDown={event => event.preventDefault()}
               onClick={() => choose(match.id)}
+              // The input keeps the focus and handles the arrow keys; Enter on the option also picks it.
+              onKeyDown={event => {
+                if (event.key === 'Enter') choose(match.id);
+              }}
               onMouseEnter={() => setActiveIndex(index)}
               style={{
                 padding: '6px 8px',

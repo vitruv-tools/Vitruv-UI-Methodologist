@@ -87,7 +87,7 @@ export function resolveUmlEdgeRoute(
   rectOf: (classId: string) => UmlBoxRect | undefined,
 ): Point[] | null {
   const route = routeKey ? routes[routeKey] : undefined;
-  if (!route || route.sourceId !== rel.sourceId || route.targetId !== rel.targetId) return null;
+  if (route?.sourceId !== rel.sourceId || route.targetId !== rel.targetId) return null;
   const sourceRect = rectOf(rel.sourceId);
   const targetRect = rectOf(rel.targetId);
   if (!sourceRect || !targetRect) return null;
@@ -123,7 +123,7 @@ function sanitizeRoute(value: unknown): UmlEdgeRoute | null {
   const points = route.points.map(sanitizePoint);
   const sourceRect = sanitizeRect(route.sourceRect);
   const targetRect = sanitizeRect(route.targetRect);
-  if (points.some(point => point === null) || !sourceRect || !targetRect) return null;
+  if (points.includes(null) || !sourceRect || !targetRect) return null;
   return {
     sourceId: route.sourceId,
     targetId: route.targetId,

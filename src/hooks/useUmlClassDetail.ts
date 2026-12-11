@@ -26,13 +26,13 @@ export interface UseUmlClassDetailResult {
  * boxes show their "Add" rows, which changes their height.
  */
 export function useUmlClassDetail(interactive = true): UseUmlClassDetailResult {
-  const [detailLevel, setDetailLevelState] = useState<UmlClassDetail>('all');
+  const [detailLevel, setDetailLevel] = useState<UmlClassDetail>('all');
   const [overrides, setOverrides] = useState<UmlClassDetailOverrides>({});
   const [boxSizesChanged, setBoxSizesChanged] = useState(false);
 
-  const setDetailLevel = useCallback((level: UmlClassDetail) => {
+  const changeDetailLevel = useCallback((level: UmlClassDetail) => {
     if (level !== detailLevel) setBoxSizesChanged(true);
-    setDetailLevelState(level);
+    setDetailLevel(level);
     setOverrides({});
   }, [detailLevel]);
 
@@ -54,7 +54,7 @@ export function useUmlClassDetail(interactive = true): UseUmlClassDetailResult {
 
   return {
     detailLevel,
-    setDetailLevel,
+    setDetailLevel: changeDetailLevel,
     detailOf,
     heightOf,
     toggleClassCollapsed,

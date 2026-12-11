@@ -105,13 +105,15 @@ export const UMLDiagramFilterMenu = ({
         </DiagramToolButton>
       )}
       {open && (
-        <div
-          role="dialog"
+        <dialog
+          open
           aria-label="Diagram filter"
           style={{
             position: 'absolute',
             top: 42,
             left: 0,
+            right: 'auto',
+            margin: 0,
             width: 240,
             padding: 12,
             borderRadius: 10,
@@ -150,7 +152,7 @@ export const UMLDiagramFilterMenu = ({
 
           <p style={{ ...sectionTitleStyle, marginTop: 10 }}>Focus</p>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            Neighbors up to
+            <span>Neighbors up to</span>
             <select
               aria-label="Focus distance"
               value={focusHops}
@@ -180,7 +182,7 @@ export const UMLDiagramFilterMenu = ({
               Show only the selection and its neighbors
             </button>
           )}
-        </div>
+        </dialog>
       )}
     </div>
   );

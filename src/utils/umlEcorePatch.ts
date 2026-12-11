@@ -150,7 +150,7 @@ function patchDocumentation(element: Element, value: string | undefined, loaded:
     .find(candidate => candidate.getAttribute('key') === 'documentation');
   if (!value) {
     if (detail) removeElement(detail);
-    if (annotation && annotation.children.length === 0) removeElement(annotation);
+    if (annotation?.children.length === 0) removeElement(annotation);
     return;
   }
   if (detail) {
@@ -190,7 +190,7 @@ function repairBuiltInType(element: Element): void {
   const eType = isAttribute
     ? attributeEType(builtIn)
     : operationEType(builtIn);
-  if (eType && eType.endsWith(`#//${builtIn}`)) element.setAttribute('eType', eType);
+  if (eType?.endsWith(`#//${builtIn}`)) element.setAttribute('eType', eType);
 }
 
 function patchAttribute(element: Element, attribute: UMLAttribute, loaded: UMLAttribute): void {

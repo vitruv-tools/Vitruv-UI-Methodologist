@@ -123,7 +123,7 @@ export function useUmlFocusLayout({
     };
   }, [key]);
 
-  const active = Boolean(layout && layout.key === key);
+  const active = layout?.key === key;
   const classes = useMemo(() => {
     if (!active || !layout) return visibleClasses;
     return visibleClasses.map(classItem => {

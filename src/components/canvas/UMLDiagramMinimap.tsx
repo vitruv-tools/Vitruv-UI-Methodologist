@@ -136,7 +136,7 @@ export function UMLDiagramMinimap<C extends UMLDiagramMinimapClass>({
   containerRef,
   onViewportChange,
   getBoxHeight = minimapBoxH,
-}: UMLDiagramMinimapProps<C>) {
+}: Readonly<UMLDiagramMinimapProps<C>>) {
   const mapRef = useRef<HTMLButtonElement>(null);
   const containerSize = useElementSize(containerRef);
 

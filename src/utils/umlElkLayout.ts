@@ -278,17 +278,19 @@ function edgeRoute(
     sectionPoints.forEach(point => {
       const next = toPoint(point, offsetX, offsetY);
       const last = points.at(-1);
-      if (!last || last.x !== next.x || last.y !== next.y) points.push(next);
+      if (last?.x !== next.x || last?.y !== next.y) points.push(next);
     });
   });
   return points.length >= 2 ? points : null;
 }
 
 /** Turn ELK output into class positions, edge routes and group frames. Exported for tests. */
+const ZERO_ORIGIN: Readonly<Point> = Object.freeze({ x: 0, y: 0 });
+
 export function readUmlElkLayout(
   laidOut: ElkNode,
   classIds: ReadonlySet<string>,
-  origin: Point = { x: 0, y: 0 },
+  origin: Point = ZERO_ORIGIN,
 ): UmlElkLayoutResult {
   const absoluteNodes = new Map<string, AbsoluteNode>();
   collectAbsoluteNodes(laidOut, origin.x, origin.y, [], absoluteNodes);

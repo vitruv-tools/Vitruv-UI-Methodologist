@@ -17,7 +17,7 @@ vi.mock('reactflow', () => import('./__mocks__/reactflow'));
 // call vi.unmock('…/utils/umlElkLayout') or mock it with their own results.
 vi.mock('./utils/umlElkLayout', async importOriginal => ({
   ...(await importOriginal<typeof import('./utils/umlElkLayout')>()),
-  computeUmlElkLayout: async () => ({ positions: new Map(), routes: new Map(), groups: [] }),
+  computeUmlElkLayout: () => Promise.resolve({ positions: new Map(), routes: new Map(), groups: [] }),
 }));
 
 // Testing Library's waitFor only advances fake timers when it finds a global `jest`.
