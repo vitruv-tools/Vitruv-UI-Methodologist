@@ -5,7 +5,6 @@ import {
   normalizeOperationReturnType,
   type UMLAttribute,
   type UMLOperation,
-  type UMLRelationship,
   type UMLVisibility,
 } from '../../utils/ecoreToUml';
 import type { UmlDiagramClass } from './umlDiagramTypes';
@@ -22,60 +21,6 @@ export function nextUniqueClassName(
     candidate = `NewClass${suffix++}`;
   }
   return candidate;
-}
-
-function remapAttributeIds(
-  attributes: readonly UMLAttribute[],
-  classId: string,
-): UMLAttribute[] {
-  return attributes.map((attribute, index) => ({
-    ...attribute,
-    id: `${classId}-${index}`,
-  }));
-}
-
-function remapOperationIds(
-  operations: readonly UMLOperation[],
-  classId: string,
-): UMLOperation[] {
-  return operations.map((operation, index) => ({
-    ...operation,
-    id: `${classId}-op-${index}`,
-  }));
-}
-
-export function renameClassInList(
-  classes: readonly UmlDiagramClass[],
-  oldId: string,
-  newId: string,
-  trimmedName: string,
-): UmlDiagramClass[] {
-  return classes.map(classItem => {
-    if (classItem.id !== oldId) return classItem;
-    return {
-      ...classItem,
-      id: newId,
-      name: trimmedName,
-      attributes: remapAttributeIds(classItem.attributes, newId),
-      operations: remapOperationIds(classItem.operations, newId),
-    };
-  });
-}
-
-export function renameClassInRelationships(
-  relationships: readonly UMLRelationship[],
-  oldId: string,
-  newId: string,
-): UMLRelationship[] {
-  return relationships.map(relationship => ({
-    ...relationship,
-    sourceId: relationship.sourceId === oldId
-      ? newId
-      : relationship.sourceId,
-    targetId: relationship.targetId === oldId
-      ? newId
-      : relationship.targetId,
-  }));
 }
 
 export function updateClassById(

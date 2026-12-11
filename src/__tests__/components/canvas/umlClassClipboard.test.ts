@@ -95,16 +95,14 @@ describe('createUmlClassSnapshot', () => {
 
 describe('nextCopyClassName', () => {
   it('appends _copy, then a number', () => {
-    expect(nextCopyClassName('Person', new Set(['person']), new Set(['Person']))).toBe('Person_copy');
+    expect(nextCopyClassName('Person', new Set(['person']))).toBe('Person_copy');
     expect(nextCopyClassName(
       'Person',
       new Set(['person', 'person_copy']),
-      new Set(['Person', 'Person_copy']),
     )).toBe('Person_copy2');
     expect(nextCopyClassName(
       'Person',
       new Set(['person', 'person_copy', 'person_copy2']),
-      new Set(),
     )).toBe('Person_copy3');
   });
 
@@ -112,21 +110,19 @@ describe('nextCopyClassName', () => {
     expect(nextCopyClassName(
       'Person_copy',
       new Set(['person', 'person_copy']),
-      new Set(),
     )).toBe('Person_copy2');
     expect(nextCopyClassName(
       'Person_copy2',
       new Set(['person', 'person_copy', 'person_copy2']),
-      new Set(),
     )).toBe('Person_copy3');
   });
 
   it('compares names case-insensitively', () => {
-    expect(nextCopyClassName('Person', new Set(['person_copy']), new Set())).toBe('Person_copy2');
+    expect(nextCopyClassName('Person', new Set(['person_copy']))).toBe('Person_copy2');
   });
 
-  it('avoids names whose class id is already taken', () => {
-    expect(nextCopyClassName('My Class', new Set(), new Set(['My_Class_copy']))).toBe('My Class_copy2');
+  it('chooses the copy name from names, not from class ids', () => {
+    expect(nextCopyClassName('My Class', new Set())).toBe('My Class_copy');
   });
 });
 
@@ -153,15 +149,20 @@ describe('pasteUmlClassSnapshot', () => {
 
     const pasted = pasteUmlClassSnapshot(snapshot, classes, relationships);
 
-    expect(pasted.classes).toEqual([{
-      ...person,
-      id: 'Person_copy',
+    const pastedPerson = pasted.classes[0];
+    expect(pastedPerson).toEqual(expect.objectContaining({
       name: 'Person_copy',
-      attributes: [{ ...person.attributes[0], id: 'Person_copy-0' }],
-      operations: [{ ...person.operations[0], id: 'Person_copy-op-0' }],
+      isAbstract: true,
+      documentation: 'A person',
       x: person.x + UML_PASTE_OFFSET,
       y: person.y + UML_PASTE_OFFSET,
-    }]);
+    }));
+    expect(pastedPerson.id).not.toBe(person.id);
+    expect(pastedPerson.attributes[0]).toEqual(expect.objectContaining({
+      name: 'name', type: 'String', visibility: '-', documentation: 'Full name',
+    }));
+    expect(pastedPerson.attributes[0].id).not.toBe(person.attributes[0].id);
+    expect(pastedPerson.operations[0].id).not.toBe(person.operations[0].id);
     expect(pasted.relationships).toEqual([]);
   });
 
@@ -170,8 +171,8 @@ describe('pasteUmlClassSnapshot', () => {
 
     const pasted = pasteUmlClassSnapshot(snapshot, [address], []);
 
-    expect(pasted.classes[0].id).toBe('Person');
     expect(pasted.classes[0].name).toBe('Person');
+    expect(pasted.classes[0].id).not.toBe(person.id);
   });
 
   it('connects copied relationships to the new classes and keeps their details', () => {
@@ -179,13 +180,17 @@ describe('pasteUmlClassSnapshot', () => {
 
     const pasted = pasteUmlClassSnapshot(snapshot, classes, relationships);
 
-    expect(pasted.classes.map(classItem => classItem.id)).toEqual(['Person_copy', 'Address_copy']);
-    expect(pasted.relationships).toEqual([{
-      ...personToAddress,
-      id: 'rel-0-copy',
-      sourceId: 'Person_copy',
-      targetId: 'Address_copy',
-    }]);
+    expect(pasted.classes.map(classItem => classItem.name)).toEqual(['Person_copy', 'Address_copy']);
+    const [personCopy, addressCopy] = pasted.classes;
+    expect(pasted.relationships).toEqual([expect.objectContaining({
+      sourceId: personCopy.id,
+      targetId: addressCopy.id,
+      type: 'composition',
+      label: 'address',
+      sourceMultiplicity: '1',
+      targetMultiplicity: '0..*',
+    })]);
+    expect(pasted.relationships[0].id).not.toBe(personToAddress.id);
   });
 
   it('keeps the positions of the pasted classes relative to each other', () => {
@@ -208,11 +213,14 @@ describe('pasteUmlClassSnapshot', () => {
     const second = pasteUmlClassSnapshot(snapshot, afterFirst.classes, afterFirst.relationships);
 
     expect(second.classes.map(classItem => classItem.name)).toEqual(['Person_copy2', 'Address_copy2']);
+    expect(second.classes[0].id).not.toBe(first.classes[0].id);
     expect(second.relationships[0]).toEqual(expect.objectContaining({
-      id: 'rel-0-copy2',
-      sourceId: 'Person_copy2',
-      targetId: 'Address_copy2',
+      sourceId: second.classes[0].id,
+      targetId: second.classes[1].id,
+      type: 'composition',
+      label: 'address',
     }));
+    expect(second.relationships[0].id).not.toBe(first.relationships[0].id);
     expect(second.classes[0].x).toBe(person.x + 2 * UML_PASTE_OFFSET);
   });
 

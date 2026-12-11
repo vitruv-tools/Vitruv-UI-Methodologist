@@ -160,6 +160,25 @@ describe('umlLayoutStorage', () => {
     expect(hasSavedUmlLayout(scopeId, fileName)).toBe(false);
   });
 
+  it('stores UML class positions by class name when the element id changes', () => {
+    saveUmlLayout(scopeId, fileName, positionsFromUmlClasses([
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Employee', x: 10, y: 20 },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'My Class', x: 30, y: 40 },
+    ]));
+
+    const stored = loadUmlLayout(scopeId, fileName);
+    expect(stored?.Employee).toEqual({ x: 10, y: 20 });
+    expect(stored?.My_Class).toEqual({ x: 30, y: 40 });
+    expect(stored?.['11111111-1111-4111-8111-111111111111']).toBeUndefined();
+
+    const restored = applyLayoutToUmlClasses(scopeId, fileName, [
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Employee', x: 0, y: 0 },
+      { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'My Class', x: 0, y: 0 },
+    ] as any);
+    expect(restored[0]).toMatchObject({ x: 10, y: 20 });
+    expect(restored[1]).toMatchObject({ x: 30, y: 40 });
+  });
+
   it('round-trips UMLDiagram class positions', () => {
     const classes = [
       { id: 'A', x: 100, y: 200 },

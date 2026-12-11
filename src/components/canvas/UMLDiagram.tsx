@@ -8,7 +8,7 @@ import {
   applyLayoutToUmlClasses,
   loadUmlLayout,
   positionsFromUmlClasses,
-  sanitizeUmlClassId,
+  umlClassLayoutKey,
   type UmlPositionMap,
 } from '../../utils/umlLayoutStorage';
 import { assignParallelRelMeta } from '../../utils/umlClassLayout';
@@ -151,7 +151,7 @@ const SAVE_MESSAGE_DURATION_MS = 4000;
 /** True when a class was moved (or added) since the positions were last saved. */
 function hasMovedClasses(classes: UmlDiagramClass[], savedPositions: UmlPositionMap): boolean {
   return classes.some(classItem => {
-    const saved = savedPositions[classItem.id];
+    const saved = savedPositions[umlClassLayoutKey(classItem)];
     return saved?.x !== classItem.x || saved?.y !== classItem.y;
   });
 }
@@ -319,7 +319,7 @@ const rels = useMemo(
       : next.classes;
     if (livePositions) {
       baseClasses = baseClasses.map(c => {
-        const live = livePositions[c.id] ?? livePositions[sanitizeUmlClassId(c.name)];
+        const live = livePositions[umlClassLayoutKey(c)];
         return live ? { ...c, x: live.x, y: live.y } : c;
       });
     }
@@ -418,8 +418,9 @@ const rels = useMemo(
     deleteClass,
     deleteClasses,
     updateClass,
-    getInheritanceParentId,
-    setInheritanceParent,
+    getInheritanceParentIds,
+    addInheritanceParent,
+    removeInheritanceParent,
     beginClassDrag,
     moveClass,
     finishClassDrag,
@@ -816,9 +817,10 @@ const rels = useMemo(
         <ClassEditPanel
           cls={selectedClass}
           classes={classes}
-          parentId={getInheritanceParentId(selectedClass.id)}
+          parentIds={getInheritanceParentIds(selectedClass.id)}
           onUpdate={patch => updateClass(selectedClass.id, patch)}
-          onSetParent={parentId => setInheritanceParent(selectedClass.id, parentId)}
+          onAddParent={parentId => addInheritanceParent(selectedClass.id, parentId)}
+          onRemoveParent={parentId => removeInheritanceParent(selectedClass.id, parentId)}
           onDelete={() => deleteClass(selectedClass.id)}
           onClose={() => setSelectedClassIds([])}
         />
