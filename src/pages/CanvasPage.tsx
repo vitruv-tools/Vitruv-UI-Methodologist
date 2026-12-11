@@ -121,6 +121,7 @@ import {
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
 import { getEmbeddedMode } from '../config/embeddedMode';
+import { dispatchCanvasReady } from '../utils/canvasReadyEvent';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
 
@@ -1207,6 +1208,7 @@ export const CanvasPage: React.FC = () => {
         loadedTabsRef.current,
       );
       setProjectLoadState({ status: 'ready' });
+      dispatchCanvasReady({ vsumId, nodeCount: flowCanvasRef.current?.getNodes?.().length ?? 0 });
     } catch (e) {
       console.error('Failed to load VSUM:', e);
       if (isStaleTabLoad(forInstanceId, activeInstanceIdRef.current)) return;

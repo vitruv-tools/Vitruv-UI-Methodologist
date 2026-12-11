@@ -6,6 +6,7 @@ import { apiService } from '../../services/api';
 import { useModalBodyLock } from '../../components/ui/modalUtils';
 import { canvasModeStorageKey } from '../../utils/canvasModeStorage';
 import { resetEmbeddedMode } from '../../config/embeddedMode';
+import { CANVAS_READY_EVENT, type CanvasReadyDetail } from '../../utils/canvasReadyEvent';
 
 const mockNavigate = vi.fn();
 const mockOpenReactionFileAt = vi.fn();
@@ -866,6 +867,22 @@ describe('CanvasPage embedded mode', () => {
     // Logo and minimap stay unless the host asks to hide them.
     expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
     expect(screen.getByTestId('canvas-minimap')).toBeInTheDocument();
+  });
+
+  it('fires vitruv:canvas-ready once the project has loaded', async () => {
+    const ready: CanvasReadyDetail[] = [];
+    const onReady = (event: Event) => ready.push((event as CustomEvent<CanvasReadyDetail>).detail);
+    globalThis.addEventListener(CANVAS_READY_EVENT, onReady);
+    try {
+      embed('embedded=1');
+      render(<CanvasPage />);
+
+      await waitFor(() => expect(ready).toEqual([{ vsumId: 10, nodeCount: 0 }]));
+      await waitForLoaded();
+      expect(ready).toHaveLength(1);
+    } finally {
+      globalThis.removeEventListener(CANVAS_READY_EVENT, onReady);
+    }
   });
 
   it('hides logo and minimap on request', async () => {
