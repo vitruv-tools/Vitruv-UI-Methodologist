@@ -5,6 +5,8 @@ import { CanvasPage } from '../../pages/CanvasPage';
 import { apiService } from '../../services/api';
 import { useModalBodyLock } from '../../components/ui/modalUtils';
 import { canvasModeStorageKey } from '../../utils/canvasModeStorage';
+import { resetEmbeddedMode } from '../../config/embeddedMode';
+import { CANVAS_READY_EVENT, type CanvasReadyDetail } from '../../utils/canvasReadyEvent';
 
 const mockNavigate = vi.fn();
 const mockOpenReactionFileAt = vi.fn();
@@ -75,6 +77,7 @@ vi.mock('../../components/flow/FlowCanvas', async () => {
           {nodes.map((node: any) => <span key={node.id}>{node.id}</span>)}
           <span data-testid="canvas-viewport">{`${viewport.x},${viewport.y},${viewport.zoom}`}</span>
           <span data-testid="canvas-locked">{String(locked)}</span>
+          {props.showMinimap !== false && <span data-testid="canvas-minimap" />}
           {/* Like a model card, which stops every key event while it has the focus. */}
           <div role="button" tabIndex={0} onKeyDown={(e: any) => e.stopPropagation()}>
             Test model card
@@ -805,5 +808,101 @@ describe('CanvasPage build problems', () => {
 
     expect(await screen.findByTestId('canvas-popup-notification')).toHaveTextContent('Build failed');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('CanvasPage embedded mode', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Project access (role, sharer) is kept in sessionStorage; start every test without it.
+    sessionStorage.clear();
+    mockRouteId = '10';
+    (apiService.findMetaModels as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
+    (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumDetails as Mock).mockResolvedValue(vsumDetails(10, 'Project A'));
+    (apiService.getLatestVsumVersion as Mock).mockResolvedValue({ number: 3, buildId: 99 });
+  });
+
+  afterEach(() => {
+    globalThis.history.replaceState({}, '', '/');
+    resetEmbeddedMode();
+  });
+
+  const embed = (query: string) => {
+    globalThis.history.replaceState({}, '', `/canvas/10?${query}`);
+    resetEmbeddedMode();
+  };
+
+  async function waitForLoaded() {
+    await screen.findByText('Project A');
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading project…|Opening workspace…/)).not.toBeInTheDocument();
+    });
+  }
+
+  it('shows project tabs, theme toggle and the published-version link without it', async () => {
+    resetEmbeddedMode();
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-minimap')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('latest-version').tagName).toBe('BUTTON'));
+  });
+
+  it('hides project tabs, member/sharing/account controls and the theme toggle', async () => {
+    embed('embedded=1');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(screen.queryByRole('tab', { name: /Project A/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to dark mode' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/Share project/)).not.toBeInTheDocument();
+    // The published version opens in a new browser tab, which a host's web view may not have.
+    await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent('v3'));
+    expect(screen.getByTestId('latest-version').tagName).toBe('SPAN');
+    // Logo and minimap stay unless the host asks to hide them.
+    expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-minimap')).toBeInTheDocument();
+  });
+
+  it('fires vitruv:canvas-ready once the project has loaded', async () => {
+    const ready: CanvasReadyDetail[] = [];
+    const onReady = (event: Event) => ready.push((event as CustomEvent<CanvasReadyDetail>).detail);
+    globalThis.addEventListener(CANVAS_READY_EVENT, onReady);
+    try {
+      embed('embedded=1');
+      render(<CanvasPage />);
+
+      await waitFor(() => expect(ready).toEqual([{ vsumId: 10, nodeCount: 0 }]));
+      await waitForLoaded();
+      expect(ready).toHaveLength(1);
+    } finally {
+      globalThis.removeEventListener(CANVAS_READY_EVENT, onReady);
+    }
+  });
+
+  it('shows the read-only label from the URL for a view-only project', async () => {
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: { ...vsumDetails(10, 'Project A').data, role: 'VIEWER' },
+    });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: { role: 'VIEWER' } });
+    embed('embedded=1&readOnlyLabel=Served%20read-only');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(await screen.findByText('Served read-only')).toBeInTheDocument();
+  });
+
+  it('hides logo and minimap on request', async () => {
+    embed('embedded=1&hideLogo=1&hideMinimap=1');
+    render(<CanvasPage />);
+    await waitForLoaded();
+
+    expect(screen.queryByRole('button', { name: 'Back to overview' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-minimap')).not.toBeInTheDocument();
   });
 });

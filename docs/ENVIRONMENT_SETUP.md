@@ -36,6 +36,30 @@ All environment variables use the `REACT_APP_` prefix (kept from Create React Ap
 **Description:** Environment identifier  
 **Values:** `local` | `staging` | `production`
 
+### `REACT_APP_EMBEDDED`, `REACT_APP_EMBEDDED_HIDE_LOGO`, `REACT_APP_EMBEDDED_HIDE_MINIMAP`
+**Required:** No  
+**Description:** Builds the app for embedding in a host application; see [Embedded mode](#embedded-mode).  
+**Values:** `true` | unset
+
+## Embedded mode
+
+For a host application that shows the canvas in an iframe or a web view and has its own header. Off by default.
+Switched on per page with `?embedded=1` (kept for the browser session) or for a whole build with
+`REACT_APP_EMBEDDED=true`.
+
+| Query parameter | Build flag | Effect |
+|---|---|---|
+| `embedded=1` | `REACT_APP_EMBEDDED=true` | no project tabs, no member/share/account controls, no theme toggle; the latest published version is a label, not a link to a new tab |
+| `hideLogo=1` | `REACT_APP_EMBEDDED_HIDE_LOGO=true` | no Vitruvius logo ("back to overview") |
+| `hideMinimap=1` | `REACT_APP_EMBEDDED_HIDE_MINIMAP=true` | no minimap |
+| `theme=light\|dark` | | starting theme; not written to `localStorage` |
+| `readOnlyLabel=…` | | text of the view-only badge (at most 80 characters) |
+
+The host switches the theme later with
+`window.postMessage({ type: 'vitruv:set-theme', theme: 'dark' }, '*')`, run in the page (web view) or sent to the
+iframe's window. In every mode, the page fires `vitruv:canvas-ready` on `window` with
+`{ vsumId, nodeCount }` each time a project has loaded and its metamodels are on the canvas.
+
 ## Setup Instructions
 
 ### First Time Setup

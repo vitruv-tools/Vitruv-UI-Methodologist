@@ -344,6 +344,8 @@ interface FlowCanvasProps {
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
   /** Rendered directly under the Modeling / View Types toggle (e.g. project tabs). */
   projectTabsBelowModeToggle?: React.ReactNode;
+  /** The minimap in the corner; hidden by hosts that embed the canvas. */
+  showMinimap?: boolean;
   /** Pan and zoom to start with, e.g. the view a project tab had when the user left it. */
   initialViewport?: Viewport;
   /** Start locked, e.g. because the project tab was locked when the user left it. */
@@ -477,6 +479,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       onToggleReactionMode,
       onHistoryChange,
       projectTabsBelowModeToggle,
+      showMinimap = true,
       initialViewport,
       initialLocked = false,
       onCanvasModeChange,
@@ -2515,17 +2518,19 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           />
         )}
 
-        <CanvasMinimap
-          nodes={nodes}
-          edges={mappedEdges}
-          reactionRoutes={reactionRoutes}
-          circle={circleVisible ? circle : undefined}
-          viewport={viewport}
-          containerW={minimapSize.width}
-          containerH={minimapSize.height}
-          width={200}
-          height={204}
-        />
+        {showMinimap && (
+          <CanvasMinimap
+            nodes={nodes}
+            edges={mappedEdges}
+            reactionRoutes={reactionRoutes}
+            circle={circleVisible ? circle : undefined}
+            viewport={viewport}
+            containerW={minimapSize.width}
+            containerH={minimapSize.height}
+            width={200}
+            height={204}
+          />
+        )}
 
         <CanvasModeToggle
           activeCanvasMode={activeCanvasMode}

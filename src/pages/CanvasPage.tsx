@@ -120,6 +120,8 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+import { getEmbeddedMode } from '../config/embeddedMode';
+import { dispatchCanvasReady } from '../utils/canvasReadyEvent';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
 
@@ -510,6 +512,8 @@ export const CanvasPage: React.FC = () => {
 
   const isViewOnly = effectiveVsumRole === 'VIEWER';
   const canShare = effectiveVsumRole === 'OWNER';
+  // Inside a host application, the host's own header has project selection, user and theme switch.
+  const embedded = getEmbeddedMode();
   const isSharedAccess = effectiveVsumRole === 'VIEWER'
     || effectiveVsumRole === 'MEMBER'
     || Boolean(navAccess?.sharedBy);
@@ -1204,6 +1208,7 @@ export const CanvasPage: React.FC = () => {
         loadedTabsRef.current,
       );
       setProjectLoadState({ status: 'ready' });
+      dispatchCanvasReady({ vsumId, nodeCount: flowCanvasRef.current?.getNodes?.().length ?? 0 });
     } catch (e) {
       console.error('Failed to load VSUM:', e);
       if (isStaleTabLoad(forInstanceId, activeInstanceIdRef.current)) return;
@@ -1794,8 +1799,9 @@ export const CanvasPage: React.FC = () => {
         constraintFilterNodeId={constraintFilterNodeId}
         onConstraintNodeFilter={setConstraintFilterNodeId}
         buildProblems={markedProblems}
+        showMinimap={!embedded.hideMinimap}
         projectTabsBelowModeToggle={
-          openTabs.length > 0 ? (
+          !embedded.enabled && openTabs.length > 0 ? (
             <CanvasProjectTabs
               tabs={openTabs}
               activeInstanceId={activeInstanceId}
@@ -1901,6 +1907,7 @@ export const CanvasPage: React.FC = () => {
             ? getCanvasPanelMemberName(displayProjectSharer)
             : undefined
         }
+        readOnlyLabel={embedded.readOnlyLabel}
         projectName={vsumName || (loadingProject ? 'Loading…' : 'Project')}
         projectId={activeProjectId}
         openProjectIds={openTabs.map(t => t.projectId)}
@@ -1924,7 +1931,8 @@ export const CanvasPage: React.FC = () => {
         onPublish={() => { void publish(); }}
         publishing={publishing}
         latestVersionLabel={formatVersionLabel(latestVersion)}
-        onOpenLatestVersion={openLatestVersion}
+        onOpenLatestVersion={embedded.enabled ? undefined : openLatestVersion}
+        showLogo={!embedded.hideLogo}
       />
 
       <UnsavedTabCloseDialog
@@ -1938,7 +1946,7 @@ export const CanvasPage: React.FC = () => {
 
       {collaborationStatus && <CollaborationStatus {...collaborationStatus} />}
 
-      <CanvasProjectAccessControls
+      {!embedded.enabled && <CanvasProjectAccessControls
         projectMembers={projectMembers}
         projectSharer={displayProjectSharer}
         canShare={canShare}
@@ -1950,7 +1958,7 @@ export const CanvasPage: React.FC = () => {
         onRefreshMembers={refreshProjectMembers}
         onRemoveMember={canShare ? handleRemoveMember : undefined}
         onShareClick={() => setShowShareModal(true)}
-      />
+      />}
 
       {canShare && (
       <ShareProjectModal
