@@ -30,6 +30,7 @@ All environment variables use the `REACT_APP_` prefix (kept from Create React Ap
 - Local: `http://localhost:9811`
 - Staging: `https://fe3ab829-d558-4834-afcf-6ed7ca440ca4.ka.bw-cloud-instance.org`
 - Production: `https://mwa.sdq.kastel.kit.edu`
+- Served by the backend itself, or embedded in another host: `same-origin` (the API is the host that served the page)
 
 ### `REACT_APP_ENV`
 **Required:** Yes  
