@@ -1,3 +1,19 @@
+/*
+ * Theme-independent tokens: brand colour, font stacks and radii. Components use these instead of
+ * literals, so a deployment can re-brand by overriding them in one place. Alpha variants of the
+ * brand colour are written as color-mix(in srgb, var(--v-brand) N%, transparent).
+ */
+:root {
+  --v-brand: #049484;
+  --v-brand-strong: #037368;
+  --v-brand-bright: #06b89e;
+  --v-brand-muted: #7fc4bc;
+  --v-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --v-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --v-radius-control: 8px;
+  --v-radius-card: 12px;
+}
+
 :root,
 [data-theme="light"] {
   color-scheme: light;

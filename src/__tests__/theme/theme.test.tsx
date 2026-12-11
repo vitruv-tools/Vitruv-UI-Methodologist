@@ -93,4 +93,35 @@ describe('MuiAppThemeProvider', () => {
     });
     expect(screen.getByTestId('mui-mode')).toHaveTextContent('dark');
   });
+
+  it('takes the primary colour from the --v-brand variable', () => {
+    function PrimaryProbe() {
+      const theme = useMuiTheme();
+      return <span data-testid="mui-primary">{theme.palette.primary.main}</span>;
+    }
+    document.documentElement.style.setProperty('--v-brand', '#123456');
+    try {
+      render(
+        <MuiAppThemeProvider>
+          <PrimaryProbe />
+        </MuiAppThemeProvider>,
+      );
+      expect(screen.getByTestId('mui-primary')).toHaveTextContent('#123456');
+    } finally {
+      document.documentElement.style.removeProperty('--v-brand');
+    }
+  });
+
+  it('falls back to the default brand colour without the stylesheet', () => {
+    function PrimaryProbe() {
+      const theme = useMuiTheme();
+      return <span data-testid="mui-primary">{theme.palette.primary.main}</span>;
+    }
+    render(
+      <MuiAppThemeProvider>
+        <PrimaryProbe />
+      </MuiAppThemeProvider>,
+    );
+    expect(screen.getByTestId('mui-primary')).toHaveTextContent('#049484');
+  });
 });
