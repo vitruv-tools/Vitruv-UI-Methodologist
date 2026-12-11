@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import { memo, type MouseEvent as ReactMouseEvent } from 'react';
 
 /** Opacity of relationships outside the highlighted neighborhood. */
 const DIMMED_OPACITY = 0.15;
@@ -36,7 +36,8 @@ export interface UMLRelationshipBaseLayerProps {
   highlightedRelationshipIds?: ReadonlySet<string> | null;
 }
 
-export const UMLRelationshipBaseLayer = ({
+/** Memoized: panning the diagram does not redraw it. */
+export const UMLRelationshipBaseLayer = memo(({
   totalWidth,
   totalHeight,
   edgeLayouts,
@@ -79,7 +80,8 @@ export const UMLRelationshipBaseLayer = ({
       );
     })}
   </svg>
-);
+));
+UMLRelationshipBaseLayer.displayName = 'UMLRelationshipBaseLayer';
 
 export interface UMLRelationshipOverlayLayersProps {
   totalWidth: number;
@@ -100,7 +102,8 @@ export interface UMLRelationshipOverlayLayersProps {
   highlightedRelationshipIds?: ReadonlySet<string> | null;
 }
 
-export const UMLRelationshipOverlayLayers = ({
+/** Memoized: panning the diagram does not redraw it. */
+export const UMLRelationshipOverlayLayers = memo(({
   totalWidth,
   totalHeight,
   edgeLayouts,
@@ -203,4 +206,5 @@ export const UMLRelationshipOverlayLayers = ({
       );
     })}
   </>
-);
+));
+UMLRelationshipOverlayLayers.displayName = 'UMLRelationshipOverlayLayers';

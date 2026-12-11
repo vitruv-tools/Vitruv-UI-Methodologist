@@ -1,13 +1,17 @@
 const renders = vi.hoisted(() => new Map<string, number>());
+const dragScales = vi.hoisted(() => new Map<string, () => number>());
 vi.mock('../../../components/canvas/UMLClassBox', () => ({
-  UMLClassBox: ({ cls, selected, dimmed }: { cls: { id: string }; selected: boolean; dimmed: boolean }) => {
+  UMLClassBox: ({ cls, selected, dimmed, getDragScale }: {
+    cls: { id: string }; selected: boolean; dimmed: boolean; getDragScale: () => number;
+  }) => {
     renders.set(cls.id, (renders.get(cls.id) ?? 0) + 1);
+    dragScales.set(cls.id, getDragScale);
     return <div data-testid={`box-${cls.id}`} data-selected={selected} data-dimmed={dimmed} />;
   },
 }));
 
 import { render } from '@testing-library/react';
-import { UMLDiagramClassBoxes, type UMLDiagramClassBoxesProps } from '../../../components/canvas/UMLDiagramClassBoxes';
+import { roundedBoxScale, UMLDiagramClassBoxes, type UMLDiagramClassBoxesProps } from '../../../components/canvas/UMLDiagramClassBoxes';
 import type { UmlDiagramClass } from '../../../components/canvas/umlDiagramTypes';
 
 const cls = (id: string): UmlDiagramClass => ({
@@ -57,5 +61,26 @@ describe('UMLDiagramClassBoxes', () => {
     const { rerender } = render(<UMLDiagramClassBoxes {...baseProps} />);
     rerender(<UMLDiagramClassBoxes {...baseProps} scale={0.5} />);
     expect([...renders.values()]).toEqual([2, 2, 2]);
+  });
+
+  it('does not re-render the boxes for a small zoom step', () => {
+    const { rerender } = render(<UMLDiagramClassBoxes {...baseProps} />);
+    rerender(<UMLDiagramClassBoxes {...baseProps} scale={1.01} />);
+    expect([...renders.values()]).toEqual([1, 1, 1]);
+  });
+
+  it('gives a drag the exact zoom factor', () => {
+    const { rerender } = render(<UMLDiagramClassBoxes {...baseProps} />);
+    rerender(<UMLDiagramClassBoxes {...baseProps} scale={1.01} />);
+    expect(dragScales.get('a')?.()).toBe(1.01);
+  });
+});
+
+describe('roundedBoxScale', () => {
+  it('rounds the zoom factor to steps of about 5 %', () => {
+    expect(roundedBoxScale(1)).toBeCloseTo(1);
+    expect(roundedBoxScale(1.01)).toBeCloseTo(1);
+    expect(roundedBoxScale(1.04)).toBeCloseTo(1.05);
+    expect(Math.abs(roundedBoxScale(0.123) / 0.123 - 1)).toBeLessThan(0.026);
   });
 });

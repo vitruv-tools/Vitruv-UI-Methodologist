@@ -19,6 +19,17 @@ function setup(selectedClassIds: string[] = []) {
 const ids = (items: ReadonlyArray<{ id: string }>) => items.map(item => item.id);
 
 describe('useUmlDiagramFocus', () => {
+  it('reports a type filter while some relationship types are hidden', () => {
+    const { result } = setup();
+    expect(result.current.typeFilterActive).toBe(false);
+
+    act(() => result.current.showOnlyRelationshipType('inheritance'));
+    expect(result.current.typeFilterActive).toBe(true);
+
+    act(() => result.current.showAllRelationshipTypes());
+    expect(result.current.typeFilterActive).toBe(false);
+  });
+
   it('shows everything by default', () => {
     const { result } = setup();
     expect(ids(result.current.visibleClasses)).toEqual(['A', 'B', 'C', 'D']);

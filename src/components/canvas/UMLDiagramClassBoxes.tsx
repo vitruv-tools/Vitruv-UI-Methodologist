@@ -1,5 +1,5 @@
 import type React from 'react';
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useMemo, useRef } from 'react';
 import { UMLClassBox } from './UMLClassBox';
 import type { UmlClassDetail, UmlZoomTier } from './umlClassDetail';
 import type { UmlDiagramClass, UmlDiagramEditState } from './umlDiagramTypes';
@@ -38,6 +38,7 @@ interface ClassBoxActions extends Pick<UmlDiagramEditing,
   selectClass: UMLDiagramClassBoxesProps['selectClass'];
   onToggleCollapsed: UMLDiagramClassBoxesProps['onToggleCollapsed'];
   onHoverChange: UMLDiagramClassBoxesProps['onHoverChange'];
+  getDragScale: () => number;
 }
 
 interface ClassBoxItemProps {
@@ -56,6 +57,13 @@ interface ClassBoxItemProps {
   dimmed: boolean;
 }
 
+const BOX_SCALE_STEP = Math.log(1.05);
+
+/** Rounds the zoom factor to steps of about 5 %. */
+export function roundedBoxScale(scale: number): number {
+  return Math.exp(Math.round(Math.log(scale) / BOX_SCALE_STEP) * BOX_SCALE_STEP);
+}
+
 /**
  * One class box. Memoized: hovering, selecting or dragging one class re-renders only the boxes
  * whose props changed, which keeps large diagrams responsive.
@@ -67,6 +75,7 @@ const UMLDiagramClassBoxItem = memo(({ cls, actions, ...boxProps }: ClassBoxItem
       cls={cls}
       {...boxProps}
       interactive={interactive}
+      getDragScale={actions.getDragScale}
       onSelect={additive => actions.onClassSelect(cls.id, additive)}
       onDragStart={actions.beginClassDrag}
       onMove={actions.moveClass}
@@ -129,16 +138,22 @@ export const UMLDiagramClassBoxes = ({
     saveAttribute, cancelEdit, addAttribute, deleteAttribute, startOperationEdit, saveOperation,
     addOperation, deleteOperation, deleteClass, changeEdit,
   } = editing;
+  // Boxes get a rounded zoom factor, so a zoom step re-renders them only every few percent; a drag
+  // reads the exact factor from this ref when it starts.
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const getDragScale = useCallback(() => scaleRef.current, []);
+  const boxScale = roundedBoxScale(scale);
   const actions = useMemo<ClassBoxActions>(() => ({
     beginClassDrag, moveClass, finishClassDrag, startNameEdit, saveName, startAttributeEdit,
     saveAttribute, cancelEdit, addAttribute, deleteAttribute, startOperationEdit, saveOperation,
     addOperation, deleteOperation, deleteClass, changeEdit,
-    interactive, onClassSelect, selectClass, onToggleCollapsed, onHoverChange,
+    interactive, onClassSelect, selectClass, onToggleCollapsed, onHoverChange, getDragScale,
   }), [
     beginClassDrag, moveClass, finishClassDrag, startNameEdit, saveName, startAttributeEdit,
     saveAttribute, cancelEdit, addAttribute, deleteAttribute, startOperationEdit, saveOperation,
     addOperation, deleteOperation, deleteClass, changeEdit,
-    interactive, onClassSelect, selectClass, onToggleCollapsed, onHoverChange,
+    interactive, onClassSelect, selectClass, onToggleCollapsed, onHoverChange, getDragScale,
   ]);
   const selected = useMemo(() => new Set(selectedClassIds), [selectedClassIds]);
   const multipleClassesSelected = selectedClassIds.length > 1;
@@ -151,7 +166,7 @@ export const UMLDiagramClassBoxes = ({
           actions={actions}
           offsetX={offsetX}
           offsetY={offsetY}
-          scale={scale}
+          scale={boxScale}
           zoomTier={zoomTier}
           selected={selected.has(cls.id)}
           multiSelected={multipleClassesSelected && selected.has(cls.id)}

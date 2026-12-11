@@ -21,8 +21,11 @@ export interface UseUmlClassDetailResult {
   clearBoxSizesChanged: () => void;
 }
 
-/** Diagram-wide and per-class level of detail of UML class boxes. */
-export function useUmlClassDetail(): UseUmlClassDetailResult {
+/**
+ * Diagram-wide and per-class level of detail of UML class boxes. `interactive` tells whether the
+ * boxes show their "Add" rows, which changes their height.
+ */
+export function useUmlClassDetail(interactive = true): UseUmlClassDetailResult {
   const [detailLevel, setDetailLevelState] = useState<UmlClassDetail>('all');
   const [overrides, setOverrides] = useState<UmlClassDetailOverrides>({});
   const [boxSizesChanged, setBoxSizesChanged] = useState(false);
@@ -39,8 +42,8 @@ export function useUmlClassDetail(): UseUmlClassDetailResult {
   );
 
   const heightOf = useCallback(
-    (classItem: UmlDiagramClass) => getUmlClassBoxHeight(classItem, detailOf(classItem.id)),
-    [detailOf],
+    (classItem: UmlDiagramClass) => getUmlClassBoxHeight(classItem, detailOf(classItem.id), interactive),
+    [detailOf, interactive],
   );
 
   const toggleClassCollapsed = useCallback((classId: string) => {

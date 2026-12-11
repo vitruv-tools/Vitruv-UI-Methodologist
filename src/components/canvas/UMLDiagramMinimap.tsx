@@ -1,7 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { edgeIndicatorPos } from '../../utils/minimapGeometry';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
+import {
+  fitMinimapContent,
+  minimapToContent,
+  type MinimapBox,
+  type MinimapFit,
+} from '../../utils/umlMinimapFit';
 
-const BW = 190;
 const NAME_H = 36;
 const STEREO_H = 54;
 const ATTR_ROW = 22;
@@ -9,12 +14,14 @@ const ATTR_PAD = 10;
 const ADD_BTN_H = 22;
 const METH_H = 26;
 
-const MAP_W = 132;
-const MAP_H = 92;
-const MIN_MM_SCALE = 0.03;
-const MAX_MM_SCALE = 2;
-const VIEWPORT_FILL_RATIO = 0.8;
-const INDICATOR_MARGIN = 6;
+export const UML_MINIMAP_WIDTH = 220;
+export const UML_MINIMAP_HEIGHT = 150;
+/** Above this many relationships the lines only blur the overview, so they are left out. */
+export const UML_MINIMAP_MAX_EDGES = 150;
+const MIN_VIEWPORT_SIZE = 4;
+/** Boxes of large diagrams are drawn at least this big, so the overview never looks empty. */
+const MIN_BOX_WIDTH = 3;
+const MIN_BOX_HEIGHT = 2.5;
 
 export interface UMLDiagramMinimapClass {
   id: string;
@@ -25,23 +32,21 @@ export interface UMLDiagramMinimapClass {
   attributes: ReadonlyArray<unknown>;
 }
 
-export interface UMLDiagramMinimapRelationship {
+/** A relationship line as drawn in the diagram, in the same coordinates as the boxes. */
+export interface UMLDiagramMinimapEdge {
   id: string;
-  sourceId: string;
-  targetId: string;
+  points: ReadonlyArray<{ x: number; y: number }>;
 }
 
-type MinimapClass = UMLDiagramMinimapClass;
-type MinimapRelationship = UMLDiagramMinimapRelationship;
-
-function minimapBoxH(c: MinimapClass): number {
+function minimapBoxH(c: UMLDiagramMinimapClass): number {
   const nh = c.isAbstract || c.isInterface ? STEREO_H : NAME_H;
   return nh + 1 + c.attributes.length * ATTR_ROW + ATTR_PAD + ADD_BTN_H + 1 + METH_H;
 }
 
-export interface UMLDiagramMinimapProps {
-  classes: MinimapClass[];
-  relationships?: MinimapRelationship[];
+export interface UMLDiagramMinimapProps<C extends UMLDiagramMinimapClass> {
+  classes: C[];
+  /** Lines from box border to box border, with their bend points, as the diagram draws them. */
+  edges?: UMLDiagramMinimapEdge[];
   offsetX: number;
   offsetY: number;
   vx: number;
@@ -50,12 +55,79 @@ export interface UMLDiagramMinimapProps {
   containerRef: React.RefObject<HTMLElement | null>;
   onViewportChange: (vx: number, vy: number) => void;
   /** Height of a class box as shown in the diagram; defaults to the full box. */
-  getBoxHeight?: (classItem: MinimapClass) => number;
+  getBoxHeight?: (classItem: C) => number;
 }
 
-export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
+interface MinimapContentProps {
+  boxes: MinimapBox[];
+  edges: UMLDiagramMinimapEdge[];
+  fit: MinimapFit;
+}
+
+/**
+ * Class boxes and relationships of the overview. Memoized: panning only moves the viewport
+ * rectangle, so large diagrams are not redrawn on every scroll step.
+ */
+const MinimapContent = memo(({ boxes, edges, fit }: MinimapContentProps) => {
+  const mapX = (x: number) => (x - fit.minX) * fit.scale + fit.dx;
+  const mapY = (y: number) => (y - fit.minY) * fit.scale + fit.dy;
+  const shownEdges = edges.length <= UML_MINIMAP_MAX_EDGES ? edges : [];
+  return (
+    <g data-uml-minimap-content>
+      {shownEdges.map(edge => (
+        <polyline
+          key={edge.id}
+          data-uml-minimap-edge={edge.id}
+          points={edge.points.map(point => `${mapX(point.x)},${mapY(point.y)}`).join(' ')}
+          fill="none"
+          stroke="var(--v-text-muted)"
+          strokeOpacity={0.45}
+          strokeWidth={0.6}
+        />
+      ))}
+      {boxes.map(box => {
+        const w = Math.max(MIN_BOX_WIDTH, box.w * fit.scale);
+        const h = Math.max(MIN_BOX_HEIGHT, box.h * fit.scale);
+        return (
+          <rect
+            key={box.id}
+            data-uml-minimap-class={box.id}
+            x={mapX(box.x)}
+            y={mapY(box.y)}
+            width={w}
+            height={h}
+            // The edge color is visible in both themes, also for boxes only 2px wide.
+            fill="var(--v-uml-edge, #0c436e)"
+            fillOpacity={w > 6 ? 0.22 : 0.85}
+            stroke={w > 6 ? 'var(--v-uml-edge, #0c436e)' : 'none'}
+            strokeWidth={0.6}
+            rx={Math.min(1.5, w / 4)}
+          />
+        );
+      })}
+    </g>
+  );
+});
+MinimapContent.displayName = 'MinimapContent';
+
+function useElementSize(ref: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/** Overview of the whole diagram with the visible area marked; click or drag to pan. */
+export function UMLDiagramMinimap<C extends UMLDiagramMinimapClass>({
   classes,
-  relationships = [],
+  edges = [],
   offsetX,
   offsetY,
   vx,
@@ -64,78 +136,40 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
   containerRef,
   onViewportChange,
   getBoxHeight = minimapBoxH,
-}) => {
+}: UMLDiagramMinimapProps<C>) {
   const mapRef = useRef<HTMLButtonElement>(null);
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const containerSize = useElementSize(containerRef);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => {
-      setContainerSize({ width: el.clientWidth, height: el.clientHeight });
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [containerRef]);
+  const boxes = useMemo<MinimapBox[]>(() => classes.map(c => ({
+    id: c.id,
+    x: c.x + offsetX,
+    y: c.y + offsetY,
+    w: UML_CLASS_BOX_WIDTH,
+    h: getBoxHeight(c),
+  })), [classes, offsetX, offsetY, getBoxHeight]);
 
-  const classById = useMemo(() => new Map(classes.map(c => [c.id, c])), [classes]);
-
-  // Viewport center in content (display) coordinates — the minimap always tracks
-  // the current viewport center, same approach as the main canvas's overview map.
-  const flowCX = containerSize.width > 0 ? (-vx + containerSize.width / 2) / vscale : 0;
-  const flowCY = containerSize.height > 0 ? (-vy + containerSize.height / 2) / vscale : 0;
-  const visW = containerSize.width / vscale;
-  const visH = containerSize.height / vscale;
-
-  // Scale so the current viewport fills ~80% of the minimap — clamped so extreme zooms stay sane.
-  const mmScale = Math.max(MIN_MM_SCALE, Math.min(MAX_MM_SCALE, Math.min(
-    (MAP_W * VIEWPORT_FILL_RATIO) / Math.max(visW, 50),
-    (MAP_H * VIEWPORT_FILL_RATIO) / Math.max(visH, 50),
-  )));
-
-  const toX = useCallback((dx: number) => (dx - flowCX) * mmScale + MAP_W / 2, [flowCX, mmScale]);
-  const toY = useCallback((dy: number) => (dy - flowCY) * mmScale + MAP_H / 2, [flowCY, mmScale]);
-
-  const panToContentPoint = useCallback(
-    (contentX: number, contentY: number) => {
-      if (containerSize.width <= 0) return;
-      const newVx = containerSize.width / 2 - contentX * vscale;
-      const newVy = containerSize.height / 2 - contentY * vscale;
-      onViewportChange(newVx, newVy);
-    },
-    [containerSize, vscale, onViewportChange],
+  const fit = useMemo(
+    () => fitMinimapContent(boxes, UML_MINIMAP_WIDTH, UML_MINIMAP_HEIGHT),
+    [boxes],
   );
 
-  // Snapshot the current map-to-content mapping at gesture start so a drag stays
-  // predictable — otherwise panning would shift the map itself (flowCX/flowCY move
-  // with vx/vy), and the content under the cursor would slide away mid-drag.
-  const gestureRef = useRef<{ flowCX: number; flowCY: number; mmScale: number } | null>(null);
-
-  const handlePointer = useCallback(
-    (clientX: number, clientY: number) => {
-      const mapEl = mapRef.current;
-      const snap = gestureRef.current;
-      if (!mapEl || !snap) return;
-      const rect = mapEl.getBoundingClientRect();
-      const mx = clientX - rect.left;
-      const my = clientY - rect.top;
-      const contentX = snap.flowCX + (mx - MAP_W / 2) / snap.mmScale;
-      const contentY = snap.flowCY + (my - MAP_H / 2) / snap.mmScale;
-      panToContentPoint(contentX, contentY);
-    },
-    [panToContentPoint],
-  );
+  const panToMapPoint = useCallback((clientX: number, clientY: number) => {
+    const mapEl = mapRef.current;
+    if (!mapEl || containerSize.width <= 0) return;
+    const rect = mapEl.getBoundingClientRect();
+    const content = minimapToContent(fit, clientX - rect.left, clientY - rect.top);
+    onViewportChange(
+      containerSize.width / 2 - content.x * vscale,
+      containerSize.height / 2 - content.y * vscale,
+    );
+  }, [containerSize, fit, onViewportChange, vscale]);
 
   const onMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    gestureRef.current = { flowCX, flowCY, mmScale };
-    handlePointer(e.clientX, e.clientY);
-    const onMove = (ev: MouseEvent) => handlePointer(ev.clientX, ev.clientY);
+    panToMapPoint(e.clientX, e.clientY);
+    const onMove = (ev: MouseEvent) => panToMapPoint(ev.clientX, ev.clientY);
     const onUp = () => {
-      gestureRef.current = null;
       globalThis.removeEventListener('mousemove', onMove);
       globalThis.removeEventListener('mouseup', onUp);
     };
@@ -145,37 +179,22 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    let dx = 0;
-    let dy = 0;
-    if (e.key === 'ArrowLeft') dx = 32;
-    if (e.key === 'ArrowRight') dx = -32;
-    if (e.key === 'ArrowUp') dy = 32;
-    if (e.key === 'ArrowDown') dy = -32;
-    if (!dx && !dy) return;
+    const step = { ArrowLeft: [32, 0], ArrowRight: [-32, 0], ArrowUp: [0, 32], ArrowDown: [0, -32] }[e.key];
+    if (!step) return;
     e.preventDefault();
-    onViewportChange(vx + dx, vy + dy);
+    onViewportChange(vx + step[0], vy + step[1]);
   };
 
   if (classes.length === 0) return null;
 
   const viewportRect = containerSize.width > 0 && containerSize.height > 0
     ? {
-        x: toX(flowCX - visW / 2),
-        y: toY(flowCY - visH / 2),
-        w: visW * mmScale,
-        h: visH * mmScale,
+        x: (-vx / vscale - fit.minX) * fit.scale + fit.dx,
+        y: (-vy / vscale - fit.minY) * fit.scale + fit.dy,
+        w: Math.max(MIN_VIEWPORT_SIZE, (containerSize.width / vscale) * fit.scale),
+        h: Math.max(MIN_VIEWPORT_SIZE, (containerSize.height / vscale) * fit.scale),
       }
     : null;
-
-  // Off-screen indicators: small dots at the map border pointing toward classes
-  // that fall outside the minimap's current view.
-  const indicators: { id: string; x: number; y: number }[] = [];
-  classes.forEach(c => {
-    const cx = toX(c.x + offsetX + BW / 2);
-    const cy = toY(c.y + offsetY + getBoxHeight(c) / 2);
-    const ind = edgeIndicatorPos(cx, cy, MAP_W, MAP_H, INDICATOR_MARGIN);
-    if (ind) indicators.push({ id: c.id, ...ind });
-  });
 
   return (
     <button
@@ -189,8 +208,8 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
         position: 'absolute',
         left: 10,
         bottom: 10,
-        width: MAP_W,
-        height: MAP_H,
+        width: UML_MINIMAP_WIDTH,
+        height: UML_MINIMAP_HEIGHT,
         display: 'block',
         margin: 0,
         padding: 0,
@@ -204,73 +223,23 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
         pointerEvents: 'auto',
       }}
     >
-      <svg width={MAP_W} height={MAP_H} style={{ display: 'block' }} aria-hidden="true">
-        {/* Relationships — drawn under the class boxes, like the canvas's edges */}
-        {relationships.map(rel => {
-          const src = classById.get(rel.sourceId);
-          const tgt = classById.get(rel.targetId);
-          if (!src || !tgt) return null;
-          return (
-            <line
-              key={rel.id}
-              x1={toX(src.x + offsetX + BW / 2)} y1={toY(src.y + offsetY + getBoxHeight(src) / 2)}
-              x2={toX(tgt.x + offsetX + BW / 2)} y2={toY(tgt.y + offsetY + getBoxHeight(tgt) / 2)}
-              stroke="var(--v-text-muted)"
-              strokeWidth={1}
-            />
-          );
-        })}
-
-        {/* Classes */}
-        {classes.map(c => {
-          const x = toX(c.x + offsetX);
-          const y = toY(c.y + offsetY);
-          const w = BW * mmScale;
-          const h = getBoxHeight(c) * mmScale;
-          if (x + w < 0 || x > MAP_W || y + h < 0 || y > MAP_H) return null;
-          return (
-            <rect
-              key={c.id}
-              x={x}
-              y={y}
-              width={Math.max(2, w)}
-              height={Math.max(2, h)}
-              fill="var(--v-uml-primary-soft)"
-              stroke="var(--v-uml-edge, #0c436e)"
-              strokeWidth={0.75}
-              rx={1}
-            />
-          );
-        })}
-
-        {/* Current viewport rectangle */}
+      <svg width={UML_MINIMAP_WIDTH} height={UML_MINIMAP_HEIGHT} style={{ display: 'block' }} aria-hidden="true">
+        <MinimapContent boxes={boxes} edges={edges} fit={fit} />
         {viewportRect && (
           <rect
+            data-uml-minimap-viewport
             x={viewportRect.x}
             y={viewportRect.y}
             width={viewportRect.w}
             height={viewportRect.h}
-            fill="rgba(4, 148, 132, 0.12)"
+            fill="rgba(4, 148, 132, 0.05)"
             stroke="#049484"
             strokeWidth={1.25}
             rx={2}
             pointerEvents="none"
           />
         )}
-
-        {/* Off-screen class indicators */}
-        {indicators.map(ind => (
-          <circle
-            key={ind.id}
-            cx={ind.x}
-            cy={ind.y}
-            r={3.5}
-            fill="#049484"
-            stroke="var(--v-surface)"
-            strokeWidth={1}
-          />
-        ))}
       </svg>
     </button>
   );
-};
+}

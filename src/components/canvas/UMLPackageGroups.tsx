@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { UML } from './umlDiagramTheme';
 import type { UmlDiagramClass } from './umlDiagramTypes';
 import {
@@ -43,8 +44,9 @@ export interface UMLPackageFramesProps {
 /**
  * Frames around the classes of each package or cluster, and collapsed groups as package nodes.
  * Only the frame labels take clicks, so classes and connections inside stay reachable.
+ * Memoized: panning the diagram does not redraw it.
  */
-export const UMLPackageFrames = ({
+export const UMLPackageFrames = memo(({
   frames,
   nodes,
   nodeWidth,
@@ -125,7 +127,8 @@ export const UMLPackageFrames = ({
       />
     ))}
   </>
-);
+));
+UMLPackageFrames.displayName = 'UMLPackageFrames';
 
 export interface UMLPackageNodeBoxProps {
   node: UmlPackageNode;

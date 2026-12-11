@@ -74,6 +74,12 @@ describe('polylineMidpoint', () => {
 });
 
 describe('insetPolylineEnds', () => {
+  it('shortens each end by its own amount, and not at all for 0', () => {
+    expect(insetPolylineEnds([{ x: 0, y: 0 }, { x: 0, y: 100 }], 0, 16))
+      .toEqual([{ x: 0, y: 0 }, { x: 0, y: 84 }]);
+  });
+
+
   it('moves both ends inwards along their own segments', () => {
     expect(insetPolylineEnds([{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }], 10))
       .toEqual([{ x: 0, y: 10 }, { x: 0, y: 100 }, { x: 90, y: 100 }]);

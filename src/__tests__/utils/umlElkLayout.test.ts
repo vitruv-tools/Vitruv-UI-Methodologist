@@ -4,6 +4,8 @@ import {
   buildUmlElkGraph,
   computeUmlElkLayout,
   readUmlElkLayout,
+  UML_ELK_LARGE_GRAPH_EDGES,
+  UML_ELK_LARGE_GRAPH_NODES,
   type UmlElkLayoutEdge,
   type UmlElkLayoutNode,
 } from '../../utils/umlElkLayout';
@@ -32,6 +34,31 @@ function isOrthogonal(route: Point[]): boolean {
 }
 
 describe('buildUmlElkGraph', () => {
+  const FAST_PLACEMENT = 'BRANDES_KOEPF';
+  const placementOf = (graph: ReturnType<typeof buildUmlElkGraph>) => (
+    graph.layoutOptions?.['elk.layered.nodePlacement.strategy']
+  );
+
+  it('keeps the thorough settings for small diagrams', () => {
+    const graph = buildUmlElkGraph([box('A'), box('B')], []);
+    expect(placementOf(graph)).toBe('NETWORK_SIMPLEX');
+  });
+
+  it('uses the faster settings for diagrams with many classes', () => {
+    const nodes = Array.from({ length: UML_ELK_LARGE_GRAPH_NODES }, (_, index) => box(`C${index}`));
+    const graph = buildUmlElkGraph(nodes, []);
+    expect(placementOf(graph)).toBe(FAST_PLACEMENT);
+    expect(graph.layoutOptions?.['elk.layered.considerModelOrder.strategy']).toBe('NONE');
+  });
+
+  it('uses the faster settings for diagrams with many relationships', () => {
+    const nodes = [box('A'), box('B')];
+    const edges: UmlElkLayoutEdge[] = Array.from({ length: UML_ELK_LARGE_GRAPH_EDGES }, (_, index) => ({
+      id: `e${index}`, sourceId: 'A', targetId: 'B', type: 'association',
+    }));
+    expect(placementOf(buildUmlElkGraph(nodes, edges))).toBe(FAST_PLACEMENT);
+  });
+
   it('routes inheritance edges to one shared port on the superclass', () => {
     const graph = buildUmlElkGraph(
       [box('Parent'), box('A'), box('B')],

@@ -45,6 +45,7 @@ import { useUmlDiagramSelectionBox } from '../../hooks/useUmlDiagramSelectionBox
 import { useUmlClassClipboard } from '../../hooks/useUmlClassClipboard';
 import { useUmlAutoLayout, type UmlAutoLayoutMode } from '../../hooks/useUmlAutoLayout';
 import { useUmlClassDetail } from '../../hooks/useUmlClassDetail';
+import { useUmlArrangeOnDetailChange } from '../../hooks/useUmlArrangeOnDetailChange';
 import { useUmlDiagramFocus } from '../../hooks/useUmlDiagramFocus';
 import { useUmlFocusLayout } from '../../hooks/useUmlFocusLayout';
 import { getUmlZoomTier } from './umlClassDetail';
@@ -121,7 +122,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     return base.map(c => ({ ...c, operations: c.operations ?? [] }));
   });
   const [relationships, setRelationships] = useState<UMLRelationship[]>(() => parsed.relationships);
-  const classDetail = useUmlClassDetail();
+  const classDetail = useUmlClassDetail(interactive);
   const { heightOf } = classDetail;
   const [originalEcore, setOriginalEcore] = useState(ecoreContent);
   const [saving, setSaving] = useState(false);
@@ -149,6 +150,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   const focusView = useUmlDiagramFocus({ classes, relationships: rels, selectedClassIds });
   const focusLayout = useUmlFocusLayout({
     focusActive: Boolean(focusView.focus),
+    typeFilterActive: focusView.typeFilterActive,
     visibleClasses: focusView.visibleClasses,
     visibleRelationships: focusView.visibleRelationships,
     allRelationships: relationships,
@@ -458,9 +460,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     isPastePositionTarget,
   });
 
-  const hasSemanticChanges = useCallback(() => {
-    return umlSemanticSnapshot(getModel()) !== initialSnapshotRef.current;
-  }, [getModel]);
+  // Rendering asks on every pan step; the snapshot is only computed again when the model changed.
+  const semanticSnapshot = useMemo(() => umlSemanticSnapshot({ classes, relationships }), [classes, relationships]);
+  const hasSemanticChanges = useCallback(() => semanticSnapshot !== initialSnapshotRef.current, [semanticSnapshot]);
 
   const isDirty = useCallback(() => {
     return hasSemanticChanges()
@@ -546,6 +548,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     groups.clearGroupingChanged();
     void arrange('user');
   }, [arrange, classDetail.clearBoxSizesChanged, groups.clearGroupingChanged, flushPendingEdit]);
+  useUmlArrangeOnDetailChange(classDetail.detailLevel, handleArrange);
 
   // ── imperative handle ──────────────────────────────────────────────────────
   useImperativeHandle(ref, () => {
@@ -603,6 +606,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
 
   const {
     edgeLayouts,
+    minimapEdges,
     multiplicityBadges,
     hoveredRelationshipId,
     handleRelationshipMouseEnter,
@@ -617,10 +621,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     getBoxHeight: groups.displayHeightOf,
   });
 
-  const validationIssues = useMemo(
-    () => validateUmlModel({ classes, relationships }),
-    [classes, relationships],
-  );
+  const validationIssues = useMemo(() => validateUmlModel({ classes, relationships }), [classes, relationships]);
 
   if (classes.length === 0) {
     return <UMLDiagramEmptyState interactive={interactive} onAddClass={addClass} />;
@@ -782,7 +783,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       )}
       <UMLDiagramMinimap
         classes={displayClasses}
-        relationships={groups.shownRelationships}
+        edges={minimapEdges}
         offsetX={offsetX}
         offsetY={offsetY}
         vx={vx}
@@ -790,8 +791,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         vscale={vscale}
         containerRef={containerRef}
         onViewportChange={handleMinimapPan}
-        // The minimap draws the boxes passed above, so each item is a diagram class or package node.
-        getBoxHeight={classItem => groups.displayHeightOf(classItem as UmlDiagramClass)}
+        getBoxHeight={groups.displayHeightOf}
       />
     </section>
   );

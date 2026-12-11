@@ -72,8 +72,36 @@ function getDirectionMarkerSize(type: UMLRelationship['type']): number {
   return type === 'composition' ? 20 : 18;
 }
 
-function getDirectionMarkerAnchor(anchor: Point): Point {
-  return anchor;
+/** Distance from the marker's center to its tip: the diamond spans 12 of its 14 viewBox units. */
+function getDirectionMarkerTipOffset(type: UMLRelationship['type']): number {
+  const size = getDirectionMarkerSize(type);
+  return type === 'composition' ? (size * 6) / 14 : size / 2;
+}
+
+/** Length of the arrowhead or diamond along its line; the line ends under the marker. */
+export function getUmlRelationMarkerLength(type: UMLRelationship['type']): number {
+  return 2 * getDirectionMarkerTipOffset(type);
+}
+
+/**
+ * Center of the marker: half a marker away from the box border, so its tip touches the border
+ * instead of reaching into the box.
+ */
+function getDirectionMarkerAnchor(
+  side: UmlRelationDirectionMarkerSide,
+  lineStart: Point,
+  lineEnd: Point,
+  tipOffset: number,
+): Point {
+  const length = Math.hypot(lineEnd.x - lineStart.x, lineEnd.y - lineStart.y);
+  const anchor = side === 'start' ? lineStart : lineEnd;
+  if (length < 0.0001) return anchor;
+  const toward = side === 'start' ? 1 : -1;
+  const shift = Math.min(tipOffset, length / 2) * toward;
+  return {
+    x: anchor.x + ((lineEnd.x - lineStart.x) / length) * shift,
+    y: anchor.y + ((lineEnd.y - lineStart.y) / length) * shift,
+  };
 }
 
 export interface UMLRelationLineProps {
@@ -251,9 +279,8 @@ export const UMLRelationDirectionMarker = ({
     rotation: number,
     markerKey: string,
   ) => {
-    const lineAnchor = side === 'start' ? lineStart : lineEnd;
-    const { x, y } = getDirectionMarkerAnchor(lineAnchor);
     const markerSize = getDirectionMarkerSize(rel.type);
+    const { x, y } = getDirectionMarkerAnchor(side, lineStart, lineEnd, getDirectionMarkerTipOffset(rel.type));
     const viewBox = getDirectionMarkerViewBox(rel.type);
 
     return (

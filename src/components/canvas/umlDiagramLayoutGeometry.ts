@@ -58,10 +58,16 @@ export interface UmlMultiplicityPosition extends UmlDiagramPoint {
   lineLength: number;
 }
 
+/**
+ * Height of a class box. Read-only boxes have no "Add attribute" / "Add operation" rows, so
+ * `interactive` must match how the box is drawn; the box is rendered at exactly this height.
+ */
 export function getUmlClassBoxHeight(
   classItem: UmlDiagramClass,
   detail: UmlClassDetail = 'all',
+  interactive = true,
 ): number {
+  const addRowHeight = interactive ? UML_CLASS_ADD_MEMBER_ROW_HEIGHT : 0;
   const nameSectionHeight = classItem.isAbstract || classItem.isInterface
     ? UML_CLASS_STEREOTYPE_SECTION_HEIGHT
     : UML_CLASS_NAME_SECTION_HEIGHT;
@@ -69,7 +75,7 @@ export function getUmlClassBoxHeight(
   const attributeSectionHeight = classItem.attributes.length
     * UML_CLASS_MEMBER_ROW_HEIGHT
     + UML_CLASS_MEMBER_SECTION_PADDING
-    + UML_CLASS_ADD_MEMBER_ROW_HEIGHT;
+    + addRowHeight;
   if (!showsUmlOperations(detail)) return nameSectionHeight + 1 + attributeSectionHeight;
   const operationSectionHeight = classItem.operations.length
     * UML_CLASS_MEMBER_ROW_HEIGHT
@@ -78,7 +84,7 @@ export function getUmlClassBoxHeight(
         ? UML_CLASS_MEMBER_SECTION_PADDING
         : 0
     )
-    + UML_CLASS_ADD_MEMBER_ROW_HEIGHT;
+    + addRowHeight;
   const methodSectionHeight = Math.max(
     UML_CLASS_EMPTY_OPERATION_SECTION_HEIGHT,
     operationSectionHeight,

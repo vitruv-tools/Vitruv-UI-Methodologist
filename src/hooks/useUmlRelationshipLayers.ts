@@ -19,6 +19,7 @@ import {
 } from '../utils/umlEdgeRoutes';
 import {
   getUmlRelationDirectionMarkerSide,
+  getUmlRelationMarkerLength,
 } from '../components/canvas/UMLRelationVisuals';
 import {
   buildUmlClassObstacleRects,
@@ -75,7 +76,22 @@ export interface UseUmlRelationshipLayersOptions {
   getBoxHeight?: (classItem: UmlDiagramClass) => number;
 }
 
-const RELATIONSHIP_ENDPOINT_INSET = 10;
+/** The line runs this far under its arrowhead or diamond, so no gap shows at the marker base. */
+const MARKER_LINE_OVERLAP = 2;
+
+/**
+ * Only the end with an arrowhead or diamond is shortened: the marker's tip touches the box border
+ * and the line ends under the marker. The other end runs right up to its box.
+ */
+function insetEdgeEnds(rel: UmlDiagramRelationshipLayout, points: Point[]): Point[] {
+  const markerSide = getUmlRelationDirectionMarkerSide(rel.type);
+  const markerInset = getUmlRelationMarkerLength(rel.type) - MARKER_LINE_OVERLAP;
+  return insetPolylineEnds(
+    points,
+    markerSide === 'start' ? markerInset : 0,
+    markerSide === 'end' ? markerInset : 0,
+  );
+}
 const NO_ROUTES: UmlEdgeRouteMap = {};
 
 function routedGeometry(
@@ -85,7 +101,7 @@ function routedGeometry(
   offsetY: number,
 ): UmlRelationshipEdgeGeometry {
   const shifted = route.map(point => ({ x: point.x + offsetX, y: point.y + offsetY }));
-  const points = insetPolylineEnds(shifted, RELATIONSHIP_ENDPOINT_INSET);
+  const points = insetEdgeEnds(rel, shifted);
   return {
     rel,
     p1: shifted[0],
@@ -104,7 +120,7 @@ function straightGeometry(
   p1: Point,
   p2: Point,
 ): UmlRelationshipEdgeGeometry {
-  const points = insetPolylineEnds([p1, p2], RELATIONSHIP_ENDPOINT_INSET);
+  const points = insetEdgeEnds(rel, [p1, p2]);
   return {
     rel,
     p1,
@@ -120,6 +136,8 @@ function straightGeometry(
 
 export interface UseUmlRelationshipLayersResult {
   edgeLayouts: UmlRelationshipEdgeLayout[];
+  /** The same lines for the minimap: from box border to box border, with their bend points. */
+  minimapEdges: { id: string; points: Point[] }[];
   multiplicityBadges: MultiplicityBadge[];
   hoveredRelationshipId: string | null;
   handleRelationshipMouseEnter: (relationshipId: string) => void;
@@ -260,8 +278,15 @@ export function useUmlRelationshipLayers({
     setHoveredRelationshipId(null);
   }, []);
 
+  const minimapEdges = useMemo(() => edgeLayouts.map(layout => ({
+    id: layout.rel.id,
+    // The drawn line is shortened under its arrowhead; the minimap has no arrowheads.
+    points: [layout.p1, ...layout.points.slice(1, -1), layout.p2],
+  })), [edgeLayouts]);
+
   return {
     edgeLayouts,
+    minimapEdges,
     multiplicityBadges,
     hoveredRelationshipId,
     handleRelationshipMouseEnter,

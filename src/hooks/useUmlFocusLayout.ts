@@ -9,6 +9,11 @@ import type { UmlDiagramClass } from '../components/canvas/umlDiagramTypes';
 export interface UseUmlFocusLayoutOptions {
   /** A focus view is shown. */
   focusActive: boolean;
+  /**
+   * Some relationship types are hidden. The shown classes are then always arranged by the shown
+   * relationships only, so the layout fits what is visible.
+   */
+  typeFilterActive?: boolean;
   /** Classes and relationships of the focus view, at their positions in the diagram. */
   visibleClasses: UmlDiagramClass[];
   visibleRelationships: UMLRelationship[];
@@ -19,9 +24,6 @@ export interface UseUmlFocusLayoutOptions {
 }
 
 export interface UseUmlFocusLayoutResult {
-  /** The user wants focus views arranged on their own. */
-  ownLayout: boolean;
-  setOwnLayout: (enabled: boolean) => void;
   /** The focus view currently shows its own layout. */
   active: boolean;
   arranging: boolean;
@@ -62,22 +64,23 @@ function focusLayoutKey(
 }
 
 /**
- * Optional layout of its own for a focus view: the classes shown are arranged with the layered
- * layout as a temporary view. The diagram's saved positions are not changed, and leaving the
- * focus view shows them again.
+ * Layout of its own for a focus view or a relationship type filter: the classes shown are
+ * arranged by the shown relationships with the layered layout as a temporary view. The
+ * diagram's saved positions are not changed, and leaving the focus view or showing all types
+ * again shows them again.
  */
 export function useUmlFocusLayout({
   focusActive,
+  typeFilterActive = false,
   visibleClasses,
   visibleRelationships,
   allRelationships,
   heightOf,
   getSelectedClassIds,
 }: UseUmlFocusLayoutOptions): UseUmlFocusLayoutResult {
-  const [ownLayout, setOwnLayout] = useState(false);
   const [layout, setLayout] = useState<FocusLayoutState | null>(null);
   const [revision, setRevision] = useState(0);
-  const wanted = ownLayout && focusActive && visibleClasses.length > 0;
+  const wanted = visibleClasses.length > 0 && (focusActive || typeFilterActive);
   const key = wanted ? focusLayoutKey(visibleClasses, visibleRelationships, heightOf) : '';
 
   const inputRef = useRef({ visibleClasses, visibleRelationships, allRelationships, heightOf });
@@ -156,8 +159,6 @@ export function useUmlFocusLayout({
   }, [getSelectedClassIds]);
 
   return {
-    ownLayout,
-    setOwnLayout,
     active,
     arranging: wanted && !active,
     classes,

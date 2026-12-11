@@ -119,9 +119,11 @@ function getClassBoxOuterStyle(params: {
   boxBorder: string;
   boxShadow: string;
   boxZIndex: number;
+  height?: number;
 }): React.CSSProperties {
   return {
     width: '100%',
+    ...(params.height === undefined ? {} : { height: params.height, overflow: 'hidden' }),
     border: params.boxBorder,
     borderRadius: 8,
     background: UML.boxBg,
@@ -604,7 +606,10 @@ export interface UMLClassBoxProps {
   cls: UmlDiagramClass;
   offsetX: number;
   offsetY: number;
+  /** Zoom factor; may be rounded, it only sizes the overview text. */
   scale: number;
+  /** Exact zoom factor when a drag starts; defaults to `scale`. */
+  getDragScale?: () => number;
   selected: boolean;
   /** True when this class is selected together with other classes. */
   multiSelected?: boolean;
@@ -659,6 +664,7 @@ export const UMLClassBox = ({
   offsetX,
   offsetY,
   scale,
+  getDragScale,
   selected,
   multiSelected = false,
   connectSource,
@@ -726,6 +732,9 @@ export const UMLClassBox = ({
     boxBorder,
     boxShadow,
     boxZIndex,
+    // The layout and the edges use the computed height, so the box is drawn at exactly that
+    // height; otherwise arrows end in front of or inside the box. Editing rows are taller.
+    height: isEditingBox ? undefined : boxHeight,
   });
   const boxAriaLabel = getClassBoxAriaLabel(
     cls,
@@ -737,7 +746,7 @@ export const UMLClassBox = ({
     const dragCleanup = startClassBoxDrag({
       event,
       cls,
-      scale,
+      scale: getDragScale?.() ?? scale,
       dragRef,
       didDragRef,
       onDragStart,

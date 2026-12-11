@@ -34,8 +34,8 @@ const positionOf = (list: UmlDiagramClass[], id: string) => {
 };
 
 describe('useUmlFocusLayout', () => {
-  it('keeps the diagram positions until the own layout is switched on', () => {
-    const { result } = renderFocusLayout();
+  it('keeps the diagram positions without a focus view or type filter', () => {
+    const { result } = renderFocusLayout({ focusActive: false });
     expect(result.current.active).toBe(false);
     expect(result.current.classes).toBe(classes);
     expect(result.current.edgeRoutes).toBeNull();
@@ -43,7 +43,6 @@ describe('useUmlFocusLayout', () => {
 
   it('arranges the focus view with its own layout and routes', { timeout: 20_000 }, async () => {
     const { result } = renderFocusLayout();
-    act(() => result.current.setOwnLayout(true));
     expect(result.current.arranging).toBe(true);
 
     await waitFor(() => expect(result.current.active).toBe(true), ELK_WAIT);
@@ -58,7 +57,6 @@ describe('useUmlFocusLayout', () => {
 
   it('moves classes within the focus layout only', { timeout: 20_000 }, async () => {
     const { result } = renderFocusLayout();
-    act(() => result.current.setOwnLayout(true));
     await waitFor(() => expect(result.current.active).toBe(true), ELK_WAIT);
     const start = positionOf(result.current.classes, 'Child');
 
@@ -73,7 +71,6 @@ describe('useUmlFocusLayout', () => {
 
   it('shows the diagram positions again when the focus view ends', { timeout: 20_000 }, async () => {
     const { result, rerender } = renderFocusLayout();
-    act(() => result.current.setOwnLayout(true));
     await waitFor(() => expect(result.current.active).toBe(true), ELK_WAIT);
 
     rerender({
@@ -87,5 +84,53 @@ describe('useUmlFocusLayout', () => {
 
     expect(result.current.active).toBe(false);
     expect(result.current.classes).toBe(classes);
+  });
+});
+
+describe('useUmlFocusLayout with a relationship type filter', () => {
+  const rels: UMLRelationship[] = [
+    { id: 'inh', sourceId: 'Child', targetId: 'Base', type: 'inheritance' },
+    { id: 'assoc', sourceId: 'Base', targetId: 'Child', type: 'association' },
+  ];
+
+  it('arranges the shown classes by the shown relationships only', { timeout: 20_000 }, async () => {
+    const onlyInheritance = rels.filter(rel => rel.type === 'inheritance');
+    const { result } = renderFocusLayout({
+      focusActive: false,
+      typeFilterActive: true,
+      visibleRelationships: onlyInheritance,
+      allRelationships: rels,
+    });
+
+    expect(result.current.arranging).toBe(true);
+    await waitFor(() => expect(result.current.active).toBe(true), ELK_WAIT);
+    expect(positionOf(result.current.classes, 'Child').y)
+      .toBeGreaterThan(positionOf(result.current.classes, 'Base').y);
+    // Only the shown relationship gets a route; the diagram positions stay as they were.
+    expect(Object.keys(result.current.edgeRoutes ?? {})).toHaveLength(1);
+    expect(classes.map(c => [c.x, c.y])).toEqual([[0, 0], [600, 0]]);
+  });
+
+  it('shows the diagram positions again when all types are shown', { timeout: 20_000 }, async () => {
+    const { result, rerender } = renderFocusLayout({
+      focusActive: false,
+      typeFilterActive: true,
+      allRelationships: rels,
+    });
+    await waitFor(() => expect(result.current.active).toBe(true), ELK_WAIT);
+
+    rerender({
+      focusActive: false,
+      typeFilterActive: false,
+      visibleClasses: classes,
+      visibleRelationships: rels,
+      allRelationships: rels,
+      heightOf: () => 80,
+      getSelectedClassIds: () => [],
+    });
+
+    await waitFor(() => expect(result.current.active).toBe(false));
+    expect(result.current.classes).toBe(classes);
+    expect(result.current.edgeRoutes).toBeNull();
   });
 });

@@ -86,6 +86,25 @@ const ROOT_LAYOUT_OPTIONS: LayoutOptions = {
   'elk.padding': '[top=0,left=0,bottom=0,right=0]',
 };
 
+/** From this many classes or relationships on, the faster settings below are used. */
+export const UML_ELK_LARGE_GRAPH_NODES = 80;
+export const UML_ELK_LARGE_GRAPH_EDGES = 200;
+
+/**
+ * Faster settings for large diagrams. NETWORK_SIMPLEX node placement and model-order handling
+ * took 13 s for a SysML model with 175 classes and 546 relationships; with these settings it
+ * takes about 1 s.
+ */
+const LARGE_GRAPH_LAYOUT_OPTIONS: LayoutOptions = {
+  'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+  'elk.layered.considerModelOrder.strategy': 'NONE',
+  'elk.layered.thoroughness': '3',
+};
+
+function isLargeGraph(nodeCount: number, edgeCount: number): boolean {
+  return nodeCount >= UML_ELK_LARGE_GRAPH_NODES || edgeCount >= UML_ELK_LARGE_GRAPH_EDGES;
+}
+
 const GROUP_LAYOUT_OPTIONS: LayoutOptions = {
   'elk.padding': `[top=${GROUP_PADDING + UML_ELK_GROUP_LABEL_HEIGHT},left=${GROUP_PADDING},`
     + `bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
@@ -200,7 +219,9 @@ export function buildUmlElkGraph(
   const portOwners = mergeInheritance ? inheritanceTargets(validEdges) : new Set<string>();
   return {
     id: 'root',
-    layoutOptions: ROOT_LAYOUT_OPTIONS,
+    layoutOptions: isLargeGraph(nodes.length, validEdges.length)
+      ? { ...ROOT_LAYOUT_OPTIONS, ...LARGE_GRAPH_LAYOUT_OPTIONS }
+      : ROOT_LAYOUT_OPTIONS,
     children: buildNodeTree(nodes, portOwners),
     edges: validEdges.map(edge => buildEdge(edge, mergeInheritance)),
   };

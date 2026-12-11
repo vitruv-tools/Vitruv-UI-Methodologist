@@ -25,6 +25,8 @@ export interface UseUmlDiagramFocusOptions<C extends { id: string }, R extends F
 
 export interface UseUmlDiagramFocusResult<C, R> {
   visibleTypes: ReadonlySet<UMLRelType>;
+  /** Some relationship types are hidden. */
+  typeFilterActive: boolean;
   toggleRelationshipType: (type: UMLRelType) => void;
   showOnlyRelationshipType: (type: UMLRelType) => void;
   showAllRelationshipTypes: () => void;
@@ -111,6 +113,7 @@ export function useUmlDiagramFocus<C extends { id: string }, R extends FocusRela
 
   return {
     visibleTypes,
+    typeFilterActive: UML_RELATIONSHIP_TYPES.some(type => !visibleTypes.has(type)),
     toggleRelationshipType,
     showOnlyRelationshipType,
     showAllRelationshipTypes,

@@ -154,12 +154,19 @@ export function polylineMidpoint(points: readonly Point[]): Point {
   return points.at(-1)!;
 }
 
-/** Move the first and last point inwards along their segments, at most half a segment. */
-export function insetPolylineEnds(points: readonly Point[], inset: number): Point[] {
+/**
+ * Move the first and last point inwards along their segments, at most half a segment.
+ * `endInset` defaults to `startInset`; an inset of 0 keeps that end where it is.
+ */
+export function insetPolylineEnds(
+  points: readonly Point[],
+  startInset: number,
+  endInset: number = startInset,
+): Point[] {
   if (points.length < 2) return [...points];
-  const moveTowards = (from: Point, to: Point): Point => {
+  const moveTowards = (from: Point, to: Point, inset: number): Point => {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    if (length < 0.0001) return from;
+    if (length < 0.0001 || inset <= 0) return from;
     const distance = Math.min(inset, Math.max(0, length / 2 - 8));
     return {
       x: from.x + ((to.x - from.x) / length) * distance,
@@ -167,7 +174,7 @@ export function insetPolylineEnds(points: readonly Point[], inset: number): Poin
     };
   };
   const result = [...points];
-  result[0] = moveTowards(points[0], points[1]);
-  result[result.length - 1] = moveTowards(points.at(-1)!, points.at(-2)!);
+  result[0] = moveTowards(points[0], points[1], startInset);
+  result[result.length - 1] = moveTowards(points.at(-1)!, points.at(-2)!, endInset);
   return result;
 }

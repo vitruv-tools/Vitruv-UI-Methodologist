@@ -127,7 +127,7 @@ describe('UMLDiagram focus and filter', () => {
     expect(classWrapper('Unrelated')!.querySelector('[data-classbox]')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('arranges a focus view on its own without changing the saved positions', { timeout: 20_000 }, async () => {
+  it('always arranges a focus view on its own without changing the saved positions', { timeout: 20_000 }, async () => {
     const ref = createRef<UMLDiagramHandle>();
     renderDiagram({ ref, fileName, layoutScopeId: scopeId });
     const modelPositions = ref.current!.getModel().classes.map(({ id, x, y }) => ({ id, x, y }));
@@ -135,7 +135,6 @@ describe('UMLDiagram focus and filter', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Class name: Vehicle/ }));
     const filter = openFilter();
-    fireEvent.click(within(filter).getByRole('checkbox', { name: 'Arrange focus view on its own' }));
     fireEvent.click(within(filter).getByRole('button', { name: /Show only the selection/ }));
 
     await waitFor(() => expect(verticalGap('Vehicle', 'Car')).not.toBe(220), ELK_WAIT);

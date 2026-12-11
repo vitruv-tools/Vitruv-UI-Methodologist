@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { MODAL_Z_INDEX, getAppPortalRoot, useModalBodyLock } from '../ui/modalUtils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { UMLDiagram, UMLDiagramHandle, UmlDiagramSaveContext, WORKSPACE_DOT_BACKGROUND } from './UMLDiagram';
+import { DIAGRAM_TOP_INSET_VAR } from './umlDiagramTheme';
 
 interface FloatingUMLPanelProps {
   id: string;
@@ -36,6 +37,18 @@ interface FloatingUMLPanelProps {
   /** When true, Cmd/Ctrl+S saves the diagram instead of opening the browser's "Save Page As" dialog. */
   saveShortcutEnabled?: boolean;
 }
+
+const PAGE_TOOLBAR_TOP = 12;
+const PAGE_TOOLBAR_HEIGHT = 44;
+
+/** The page toolbar floats over the diagram, so the diagram's own toolbars start below it. */
+const DIAGRAM_AREA_STYLE = {
+  flex: 1,
+  overflow: 'hidden',
+  position: 'relative',
+  minHeight: 0,
+  [DIAGRAM_TOP_INSET_VAR]: `${PAGE_TOOLBAR_TOP + PAGE_TOOLBAR_HEIGHT}px`,
+} as CSSProperties;
 
 /** Vitruv toolbar tokens — aligned with UMLDiagram / canvas */
 const V = {
@@ -245,7 +258,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
         data-testid="uml-page-toolbar"
         style={{
           position: 'absolute',
-          top: 12,
+          top: PAGE_TOOLBAR_TOP,
           left: 12,
           zIndex: 40,
           background: 'var(--v-chrome-bg)',
@@ -253,7 +266,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           boxShadow: `0 4px 14px ${V.primaryRing}, 0 0 0 1px rgba(4,148,132,0.05)`,
           display: 'flex',
           alignItems: 'center',
-          height: 44,
+          height: PAGE_TOOLBAR_HEIGHT,
           padding: '0 8px',
           gap: 3,
           borderRadius: 10,
@@ -428,7 +441,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
         <ThemeToggle />
       </div>
 
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative', minHeight: 0 }}>
+      <div style={DIAGRAM_AREA_STYLE}>
         <UMLDiagram
           ref={diagramRef}
           ecoreContent={ecoreContent}

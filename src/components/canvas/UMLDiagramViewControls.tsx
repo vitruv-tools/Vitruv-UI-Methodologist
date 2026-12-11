@@ -56,8 +56,6 @@ export const UMLDiagramViewControls = ({
       onFocusHopsChange={focusView.setFocusHops}
       onFocusSelection={onFocusSelection}
       onExitFocus={focusView.exitFocus}
-      ownFocusLayout={focusLayout.ownLayout}
-      onOwnFocusLayoutChange={focusLayout.setOwnLayout}
     />
     <UMLDiagramClassSearch classes={classes} onSelectClass={onSearchSelect} />
   </UMLDiagramViewToolbar>

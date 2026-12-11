@@ -23,8 +23,6 @@ export interface UMLDiagramFilterMenuProps {
   onFocusSelection: () => void;
   onExitFocus: () => void;
   /** Focus views are arranged on their own instead of keeping the diagram positions. */
-  ownFocusLayout: boolean;
-  onOwnFocusLayoutChange: (enabled: boolean) => void;
 }
 
 const IconFilter = () => (
@@ -65,8 +63,6 @@ export const UMLDiagramFilterMenu = ({
   onFocusHopsChange,
   onFocusSelection,
   onExitFocus,
-  ownFocusLayout,
-  onOwnFocusLayoutChange,
 }: UMLDiagramFilterMenuProps) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -165,17 +161,6 @@ export const UMLDiagramFilterMenu = ({
                 <option key={hops} value={hops}>{hops === 1 ? '1 hop' : `${hops} hops`}</option>
               ))}
             </select>
-          </label>
-          <label
-            title="Arrange the classes of a focus view on their own; saved positions stay unchanged"
-            style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
-          >
-            <input
-              type="checkbox"
-              checked={ownFocusLayout}
-              onChange={event => onOwnFocusLayoutChange(event.target.checked)}
-            />
-            Arrange focus view on its own
           </label>
           {focusActive ? (
             <button type="button" style={linkButtonStyle} onClick={onExitFocus}>

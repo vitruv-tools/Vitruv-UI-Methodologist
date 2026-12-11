@@ -60,6 +60,13 @@ describe('getUmlClassBoxHeight per level of detail', () => {
     expect(names).toBe(UML_CLASS_NAME_SECTION_HEIGHT);
   });
 
+  it('leaves out the Add rows of read-only boxes', () => {
+    const addRow = 22;
+    expect(getUmlClassBoxHeight(person, 'attributes', false))
+      .toBe(getUmlClassBoxHeight(person, 'attributes') - addRow);
+    expect(getUmlClassBoxHeight(person, 'names', false)).toBe(getUmlClassBoxHeight(person, 'names'));
+  });
+
   it('keeps the stereotype line of abstract classes when only names are shown', () => {
     expect(getUmlClassBoxHeight({ ...person, isAbstract: true }, 'names'))
       .toBe(UML_CLASS_STEREOTYPE_SECTION_HEIGHT);
