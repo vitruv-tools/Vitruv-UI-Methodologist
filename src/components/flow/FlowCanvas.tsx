@@ -854,13 +854,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (canvasModeProp !== 'views') setCircleSelected(false);
     }, [canvasModeProp]);
 
-    useEffect(() => {
-      if (readOnly && activeCanvasMode === 'constraints') {
-        setActiveCanvasMode('modeling');
-        onCanvasModeChange?.('modeling');
-      }
-    }, [readOnly, activeCanvasMode, onCanvasModeChange]);
-
     // Pull stray nodes back inside the circle when Views mode is entered.
     useEffect(() => {
       if (!circleVisible || !circleClampEnabled) return;
@@ -2530,7 +2523,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         <CanvasModeToggle
           activeCanvasMode={activeCanvasMode}
           onSelectMode={handleSelectCanvasMode}
-          readOnly={readOnly}
           projectTabsBelowModeToggle={projectTabsBelowModeToggle}
         />
 

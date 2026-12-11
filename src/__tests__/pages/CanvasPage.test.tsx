@@ -98,7 +98,9 @@ vi.mock('../../components/flow/FlowCanvas', async () => {
 });
 
 vi.mock('../../components/constraints/ConstraintsView', () => ({
-  ConstraintsView: () => <div data-testid="constraints-view" />,
+  ConstraintsView: ({ readOnly }: { readOnly?: boolean }) => (
+    <div data-testid="constraints-view" data-read-only={String(Boolean(readOnly))} />
+  ),
 }));
 
 vi.mock('../../services/api', () => ({
@@ -805,5 +807,50 @@ describe('CanvasPage build problems', () => {
 
     expect(await screen.findByTestId('canvas-popup-notification')).toHaveTextContent('Build failed');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('CanvasPage Constraints mode by role', () => {
+  /** Opens project A as the given role, in the Constraints mode it was left in. */
+  const openInConstraintsMode = async (role: 'OWNER' | 'VIEWER') => {
+    localStorage.setItem(canvasModeStorageKey(10), 'constraints');
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: { ...vsumDetails(10, 'Project A').data, role },
+    });
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Earlier tests leave the canvas mode, the project access and the open tabs behind.
+    localStorage.clear();
+    sessionStorage.clear();
+    mockRouteId = '10';
+    (apiService.findMetaModels as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
+    (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('shows the rule sets to an owner for editing', async () => {
+    await openInConstraintsMode('OWNER');
+
+    expect(screen.getByTestId('canvas-constraints-overlay')).toHaveStyle({ display: 'flex' });
+    expect(screen.getByTestId('constraints-view')).toHaveAttribute('data-read-only', 'false');
+  });
+
+  it('shows the rule sets to a viewer, read-only, and stays in Constraints mode', async () => {
+    await openInConstraintsMode('VIEWER');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('constraints-view')).toHaveAttribute('data-read-only', 'true'));
+    expect(screen.getByTestId('canvas-constraints-overlay')).toHaveStyle({ display: 'flex' });
+    expect(localStorage.getItem(canvasModeStorageKey(10))).toBe('constraints');
   });
 });

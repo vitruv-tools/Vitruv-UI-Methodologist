@@ -748,7 +748,6 @@ export const CanvasPage: React.FC = () => {
     handleCanvasModeChange,
   } = useCanvasModeState({
     projectId: activeProjectId,
-    isViewOnly,
     getCanvasNodes,
     getCanvasEdges,
     getViewTypes,
@@ -1852,10 +1851,11 @@ export const CanvasPage: React.FC = () => {
 
       <CanvasConstraintsOverlay
         projectId={activeProjectId}
-        visible={canvasMode === 'constraints' && !isViewOnly}
+        visible={canvasMode === 'constraints'}
         canvasNodes={constraintsNodes}
         onHighlightNode={setConstraintHighlightNodeId}
         filterNodeId={constraintFilterNodeId}
+        readOnly={isViewOnly}
       />
 
       <CanvasMetricsOverlay

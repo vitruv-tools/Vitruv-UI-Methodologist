@@ -40,8 +40,6 @@ interface ModeOption {
 export interface CanvasModeToggleProps {
   activeCanvasMode: CanvasMode;
   onSelectMode: (mode: CanvasMode) => void;
-  /** Constraints mode is hidden for read-only viewers. */
-  readOnly: boolean;
   /** Rendered directly beneath the toggle (e.g. project tabs). */
   projectTabsBelowModeToggle?: React.ReactNode;
 }
@@ -50,12 +48,11 @@ export interface CanvasModeToggleProps {
 export const CanvasModeToggle: React.FC<CanvasModeToggleProps> = ({
   activeCanvasMode,
   onSelectMode,
-  readOnly,
   projectTabsBelowModeToggle,
 }) => {
   const options: ModeOption[] = [
     { label: 'Modeling', mode: 'modeling', icon: <ModelingIcon /> },
-    ...(readOnly ? [] : [{ label: 'Constraints', mode: 'constraints' as CanvasMode, icon: <ConstraintsIcon /> }]),
+    { label: 'Constraints', mode: 'constraints', icon: <ConstraintsIcon /> },
     { label: 'Views', mode: 'views', icon: <ViewsIcon /> },
     { label: 'Metrics', mode: 'metrics' as CanvasMode, icon: <MetricsIcon /> },
   ];

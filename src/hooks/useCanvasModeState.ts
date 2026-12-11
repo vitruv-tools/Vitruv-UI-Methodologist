@@ -14,7 +14,6 @@ import { readStoredCanvasMode, writeStoredCanvasMode } from '../utils/canvasMode
 
 interface UseCanvasModeStateOptions {
   projectId?: number;
-  isViewOnly: boolean;
   getCanvasNodes: () => Node[];
   getCanvasEdges?: () => Edge[];
   getViewTypes?: () => ViewType[];
@@ -52,7 +51,6 @@ function snapshotMetricsWorkspace(
 
 export function useCanvasModeState({
   projectId,
-  isViewOnly,
   getCanvasNodes,
   getCanvasEdges,
   getViewTypes,
@@ -67,24 +65,13 @@ export function useCanvasModeState({
   const [metricsViewTypes, setMetricsViewTypes] = useState<ViewType[]>([]);
 
   useEffect(() => {
-    if (isViewOnly && canvasMode === 'constraints') {
-      setCanvasMode('modeling');
-      canvasModeRef.current = 'modeling';
-      writeStoredCanvasMode(projectId, 'modeling');
-    }
-  }, [projectId, isViewOnly, canvasMode]);
-
-  useEffect(() => {
     if (!projectId) return;
     const storedMode = readStoredCanvasMode(projectId);
-    const nextMode = isViewOnly && storedMode === 'constraints' ? 'modeling' : storedMode;
-    canvasModeRef.current = nextMode;
-    setCanvasMode(nextMode);
-    if (nextMode !== storedMode) writeStoredCanvasMode(projectId, nextMode);
-  }, [projectId, isViewOnly]);
+    canvasModeRef.current = storedMode;
+    setCanvasMode(storedMode);
+  }, [projectId]);
 
   const handleCanvasModeChange = useCallback((mode: CanvasMode) => {
-    if (mode === 'constraints' && isViewOnly) return;
     if (mode === 'constraints') {
       setConstraintsNodes(getCanvasNodes());
     } else if (mode === 'metrics') {
@@ -99,7 +86,7 @@ export function useCanvasModeState({
     canvasModeRef.current = mode;
     setCanvasMode(mode);
     writeStoredCanvasMode(projectId, mode);
-  }, [getCanvasEdges, getCanvasNodes, getViewTypes, isViewOnly, projectId]);
+  }, [getCanvasEdges, getCanvasNodes, getViewTypes, projectId]);
 
   return {
     canvasMode,
