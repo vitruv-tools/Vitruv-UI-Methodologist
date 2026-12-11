@@ -357,6 +357,26 @@ describe('ConstraintsView', () => {
         }
       }
     });
+
+    it('raises the row with the open menu above the rows below it, so its menu is not covered', async () => {
+      await act(async () => {
+        render(<ConstraintsView canvasNodes={[pfandNode as any]} />);
+      });
+      const rowOf = (name: string) => screen.getByText(name).closest('button')!.parentElement as HTMLElement;
+      const row = rowOf('CrateContainsExactly16Bottles');
+      const nextRow = row.nextElementSibling as HTMLElement;
+      expect(nextRow).not.toBeNull();
+
+      fireEvent.click(row.querySelector('button[title="Options"]')!);
+
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+      expect(Number(row.style.zIndex)).toBeGreaterThan(0);
+      expect(nextRow.style.zIndex).toBe('');
+
+      fireEvent.mouseDown(document.body);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument());
+      expect(row.style.zIndex).toBe('');
+    });
   });
 
   // I. vsumId=undefined — getRuleSets not called
