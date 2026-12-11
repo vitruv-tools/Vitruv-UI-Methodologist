@@ -131,4 +131,16 @@ describe('CanvasConstraintsOverlay', () => {
     constraintsProps.onHighlightNode?.('node-1');
     expect(onHighlightNode).toHaveBeenCalledWith('node-1');
   });
+
+  it('lets the rule sets be edited by default', () => {
+    renderOverlay();
+
+    expect(latestConstraintsViewProps().readOnly).toBe(false);
+  });
+
+  it('forwards read-only to ConstraintsView', () => {
+    renderOverlay({ readOnly: true });
+
+    expect(latestConstraintsViewProps().readOnly).toBe(true);
+  });
 });

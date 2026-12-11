@@ -1222,6 +1222,25 @@ describe('handleEdgeDoubleClick logic', () => {
   });
 });
 
+describe('FlowCanvas – Constraints mode for viewers', () => {
+  it('offers Constraints mode on a read-only canvas and reports the switch', () => {
+    const onCanvasModeChange = vi.fn();
+    render(<FlowCanvas readOnly onCanvasModeChange={onCanvasModeChange} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /constraints/i }));
+
+    expect(onCanvasModeChange).toHaveBeenCalledWith('constraints');
+    expect(onCanvasModeChange).not.toHaveBeenCalledWith('modeling');
+  });
+
+  it('keeps a restored Constraints mode on a read-only canvas', () => {
+    const onCanvasModeChange = vi.fn();
+    render(<FlowCanvas readOnly canvasMode="constraints" onCanvasModeChange={onCanvasModeChange} />);
+
+    expect(onCanvasModeChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('FlowCanvas – opening the files of build problems', () => {
   const ecoreNode = (id: string, ecoreFileId: number, genModelFileId: number) => ({
     id,
