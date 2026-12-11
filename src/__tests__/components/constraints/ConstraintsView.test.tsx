@@ -27,7 +27,7 @@ vi.mock('monaco-editor', () => {
 });
 
 vi.mock('@monaco-editor/react', () => {
-  const MockEditor = ({ value, onChange, onMount, beforeMount, theme }: any) => {
+  const MockEditor = ({ value, onChange, onMount, beforeMount, theme, options }: any) => {
     React.useEffect(() => {
       const monaco = {
         languages: {
@@ -46,6 +46,7 @@ vi.mock('@monaco-editor/react', () => {
     return React.createElement('textarea', {
       'data-testid': 'monaco-editor',
       'data-theme': theme,
+      readOnly: options?.readOnly,
       value: value ?? '',
       onChange: (e: any) => onChange?.(e.target.value),
     });
@@ -65,8 +66,9 @@ vi.mock('../../../hooks/useOclLsp', () => ({
   useOclLsp: () => ({ onMount: vi.fn(), notifyChange: vi.fn() }),
 }));
 
+const mockCodeEditorModal = vi.hoisted(() => vi.fn((_props: any) => null));
 vi.mock('../../../components/flow/CodeEditorModal', () => ({
-  CodeEditorModal: () => null,
+  CodeEditorModal: mockCodeEditorModal,
 }));
 
 vi.mock('../../../components/flow/EcoreFileBox', () => ({
@@ -980,5 +982,101 @@ describe('ConstraintsView predefined rule sets in a project', () => {
 
     expect(await screen.findByText('NewInvariant')).toBeInTheDocument();
     expect(apiService.createRuleSet).not.toHaveBeenCalled();
+  });
+});
+
+// ── Read-only mode (e.g. viewers) ─────────────────────────────────────────────
+
+describe('ConstraintsView read-only', () => {
+  const savedRuleSet = {
+    id: 42,
+    name: 'Backend Rule Set',
+    color: '#3b82f6',
+    description: 'From backend',
+    oclContent: 'context pfand::Kasten inv BackendRule:\n  @severity WARNING\n  @message "test"\n  true',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedRuleSet]);
+  });
+
+  const renderSavedRuleSets = async (readOnly: boolean) => {
+    await act(async () => {
+      render(<ConstraintsView vsumId="7" canvasNodes={[pfandNode as any]} readOnly={readOnly} />);
+    });
+    await screen.findByText('Backend Rule Set');
+  };
+
+  const expectNothingSent = () => {
+    expect(apiService.createRuleSet).not.toHaveBeenCalled();
+    expect(apiService.updateRuleSet).not.toHaveBeenCalled();
+    expect(apiService.deleteRuleSet).not.toHaveBeenCalled();
+  };
+
+  it('lets an editor add, delete and save rules', async () => {
+    await renderSavedRuleSets(false);
+
+    expect(screen.getByText('New Set')).toBeInTheDocument();
+    expect(screen.getByText('Add rule')).toBeInTheDocument();
+    expect(screen.getByTitle('Options')).toBeInTheDocument();
+    expect(screen.getByText('Editing: BackendRule')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
+    expect(screen.getByTestId('monaco-editor')).not.toHaveAttribute('readonly');
+    expect(screen.getByLabelText(/^Name/)).not.toHaveAttribute('readonly');
+  });
+
+  it('shows the saved rule sets, but offers no New Set, Add rule or rule options', async () => {
+    await renderSavedRuleSets(true);
+
+    expect(screen.getByText('BackendRule')).toBeInTheDocument();
+    expect(screen.queryByText('New Set')).not.toBeInTheDocument();
+    expect(screen.queryByText('Add rule')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Options')).not.toBeInTheDocument();
+  });
+
+  it('opens the rule read-only: no save, read-only fields and editor', async () => {
+    await renderSavedRuleSets(true);
+
+    expect(screen.getByText('Viewing: BackendRule')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText(/^Name/)).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Message')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Rule Set')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'WARNING' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'pfand::Kasten' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Open in Full Editor/ }));
+    const lastModalProps = mockCodeEditorModal.mock.calls.at(-1)?.[0];
+    expect(lastModalProps).toMatchObject({ isOpen: true, readOnly: true });
+    expectNothingSent();
+  });
+
+  it('opens the rule set read-only: no delete, no save, read-only fields', async () => {
+    await renderSavedRuleSets(true);
+
+    fireEvent.click(screen.getByText('Backend Rule Set'));
+
+    expect(screen.getByText('Rule Set: Backend Rule Set')).toBeInTheDocument();
+    expect(screen.queryByTitle('Delete Rule Set')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Description')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Color')).toBeDisabled();
+    expectNothingSent();
+  });
+
+  it('offers no predefined rule sets for a project without saved ones, and saves none', async () => {
+    (apiService.getRuleSets as Mock).mockResolvedValue([]);
+    await act(async () => {
+      render(<ConstraintsView vsumId="7" canvasNodes={[pfandNode as any]} readOnly />);
+    });
+    await waitFor(() => expect(apiService.getRuleSets).toHaveBeenCalledWith(7));
+
+    expect(screen.queryByText('Crate Rules')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Rule editor' })).not.toBeInTheDocument();
+    expectNothingSent();
   });
 });
