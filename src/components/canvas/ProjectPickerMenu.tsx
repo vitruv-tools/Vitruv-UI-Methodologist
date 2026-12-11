@@ -235,7 +235,7 @@ export const ProjectPickerMenu: React.FC<ProjectPickerMenuProps> = ({
             padding: '9px 11px',
             fontSize: 13,
             border: '1px solid var(--v-border)',
-            borderRadius: 8,
+            borderRadius: 'var(--v-radius-control)',
             outline: 'none',
             background: 'var(--v-input-bg)',
             color: 'var(--v-text)',
@@ -274,7 +274,7 @@ export const ProjectPickerMenu: React.FC<ProjectPickerMenuProps> = ({
 
           let statusDotColor = '#e2e8f0';
           if (isActive) {
-            statusDotColor = '#049484';
+            statusDotColor = 'var(--v-brand)';
           } else if (isShared) {
             statusDotColor = '#60a5fa';
           } else if (isOpen) {
@@ -302,7 +302,7 @@ export const ProjectPickerMenu: React.FC<ProjectPickerMenuProps> = ({
                 padding: '10px 12px',
                 marginBottom: 2,
                 border: isActive ? '1px solid #a7f3d0' : '1px solid transparent',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 background: isActive ? '#ecfdf5' : 'transparent',
                 cursor: 'pointer',
                 display: 'flex',

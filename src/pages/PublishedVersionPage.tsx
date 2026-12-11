@@ -148,7 +148,7 @@ const bannerStyle: React.CSSProperties = {
 
 const mutedStyle: React.CSSProperties = { opacity: 0.8 };
 
-const linkStyle: React.CSSProperties = { marginLeft: 'auto', color: '#049484', fontWeight: 600 };
+const linkStyle: React.CSSProperties = { marginLeft: 'auto', color: 'var(--v-brand)', fontWeight: 600 };
 
 const messageStyle: React.CSSProperties = { padding: 24, color: 'var(--v-text-muted)' };
 

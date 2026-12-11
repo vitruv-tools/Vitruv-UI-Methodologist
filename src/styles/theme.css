@@ -99,7 +99,7 @@
   --v-scrollbar-track: #0f172a;
   --v-scrollbar-thumb: #64748b;
   --v-scrollbar-thumb-hover: #94a3b8;
-  --v-uml-primary-soft: rgba(4, 148, 132, 0.18);
+  --v-uml-primary-soft: color-mix(in srgb, var(--v-brand) 18%, transparent);
   --v-uml-primary-border: #0f766e;
   --v-uml-edge: #5eead4;
   --v-uml-edge-halo: #0f172a;
@@ -126,7 +126,7 @@
   --v-info-text: #93c5fd;
   --v-disabled-bg: #334155;
   --v-disabled-text: #64748b;
-  --v-brand-soft: rgba(4, 148, 132, 0.16);
+  --v-brand-soft: color-mix(in srgb, var(--v-brand) 16%, transparent);
 }
 
 html,
@@ -152,12 +152,12 @@ body,
 
 .themed-scroll::-webkit-scrollbar-track {
   background: var(--v-scrollbar-track);
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
 }
 
 .themed-scroll::-webkit-scrollbar-thumb {
   background: var(--v-scrollbar-thumb);
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
   border: 2px solid var(--v-scrollbar-track);
 }
 

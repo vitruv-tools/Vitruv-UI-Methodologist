@@ -193,7 +193,7 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
         padding: 0,
         background: 'var(--v-surface)',
         border: '1px solid var(--v-border)',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         boxShadow: 'var(--v-card-shadow)',
         overflow: 'hidden',
         zIndex: 5,
@@ -247,8 +247,8 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
             y={viewportRect.y}
             width={viewportRect.w}
             height={viewportRect.h}
-            fill="rgba(4, 148, 132, 0.12)"
-            stroke="#049484"
+            fill="color-mix(in srgb, var(--v-brand) 12%, transparent)"
+            stroke="var(--v-brand)"
             strokeWidth={1.25}
             rx={2}
             pointerEvents="none"
@@ -262,7 +262,7 @@ export const UMLDiagramMinimap: React.FC<UMLDiagramMinimapProps> = ({
             cx={ind.x}
             cy={ind.y}
             r={3.5}
-            fill="#049484"
+            fill="var(--v-brand)"
             stroke="var(--v-surface)"
             strokeWidth={1}
           />

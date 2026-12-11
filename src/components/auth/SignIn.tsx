@@ -319,7 +319,7 @@ export function SignIn({ onSignInSuccess, onSwitchToSignUp }: Readonly<SignInPro
               {resetError && (
                 <div style={{
                   padding: '10px 12px',
-                  borderRadius: 8,
+                  borderRadius: 'var(--v-radius-control)',
                   marginBottom: 12,
                   fontSize: 13,
                   lineHeight: 1.45,
@@ -334,7 +334,7 @@ export function SignIn({ onSignInSuccess, onSwitchToSignUp }: Readonly<SignInPro
               {resetSuccess && (
                 <div style={{
                   padding: '10px 12px',
-                  borderRadius: 8,
+                  borderRadius: 'var(--v-radius-control)',
                   marginBottom: 12,
                   fontSize: 13,
                   lineHeight: 1.45,
@@ -358,7 +358,7 @@ export function SignIn({ onSignInSuccess, onSwitchToSignUp }: Readonly<SignInPro
                   width: '100%',
                   padding: '12px 14px',
                   border: '1px solid #cbd5e1',
-                  borderRadius: 8,
+                  borderRadius: 'var(--v-radius-control)',
                   boxSizing: 'border-box',
                   fontSize: 14,
                   textAlign: 'left',

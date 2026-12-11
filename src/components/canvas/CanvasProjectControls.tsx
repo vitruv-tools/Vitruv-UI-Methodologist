@@ -68,7 +68,7 @@ const projectControlsStyle: React.CSSProperties = {
   position: 'absolute',
   top: PROJECT_CONTROLS_TOP,
   left: 14,
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   zIndex: 400,
   background: 'var(--v-chrome-bg)',
   boxShadow: '0 4px 16px rgba(0,0,0,0.13), 0 0 0 1px rgba(0,0,0,0.07)',
@@ -108,7 +108,7 @@ function getProjectControlButtonBackground(
   active: boolean | undefined,
   hovered: boolean,
 ): string {
-  if (active) return '#049484';
+  if (active) return 'var(--v-brand)';
   if (hovered) return 'var(--v-chrome-hover)';
   return 'transparent';
 }
@@ -385,7 +385,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
             padding: '0 10px',
             border: 'none',
             borderRadius: 6,
-            background: '#049484',
+            background: 'var(--v-brand)',
             color: '#ffffff',
             fontSize: 11,
             fontWeight: 700,

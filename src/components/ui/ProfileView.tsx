@@ -80,12 +80,12 @@ const EditInput: React.FC<{
       style={{
         padding: '10px 14px',
         background: 'var(--v-surface)',
-        border: '1.5px solid #049484',
+        border: '1.5px solid var(--v-brand)',
         borderRadius: 9,
         fontSize: 14,
         color: 'var(--v-text)',
         outline: 'none',
-        boxShadow: '0 0 0 3px rgba(4,148,132,0.12)',
+        boxShadow: '0 0 0 3px color-mix(in srgb, var(--v-brand) 12%, transparent)',
         transition: 'border-color 0.15s, box-shadow 0.15s',
         width: '100%',
         boxSizing: 'border-box',
@@ -210,7 +210,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
         }}>
           <div style={{
             width: 64, height: 64, borderRadius: '50%',
-            background: 'linear-gradient(135deg, #049484, #06b89e)',
+            background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: 22, fontWeight: 700, color: '#fff', flexShrink: 0,
           }}>
@@ -218,7 +218,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--v-text)' }}>{displayName}</div>
-            <div style={{ fontSize: 13, color: '#049484', fontWeight: 600, marginTop: 2 }}>{userRole}</div>
+            <div style={{ fontSize: 13, color: 'var(--v-brand)', fontWeight: 600, marginTop: 2 }}>{userRole}</div>
             {email && <div style={{ fontSize: 13, color: 'var(--v-text-muted)', marginTop: 2 }}>{email}</div>}
           </div>
         </div>
@@ -244,13 +244,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   background: 'none', border: '1.5px solid var(--v-card-border)',
-                  borderRadius: 8, padding: '6px 12px',
+                  borderRadius: 'var(--v-radius-control)', padding: '6px 12px',
                   fontSize: 13, fontWeight: 600, color: 'var(--v-text-secondary)',
                   cursor: 'pointer', transition: 'all 0.15s',
                 }}
                 onMouseEnter={e => {
-                  e.currentTarget.style.borderColor = '#049484';
-                  e.currentTarget.style.color = '#049484';
+                  e.currentTarget.style.borderColor = 'var(--v-brand)';
+                  e.currentTarget.style.color = 'var(--v-brand)';
                 }}
                 onMouseLeave={e => {
                   e.currentTarget.style.borderColor = 'var(--v-card-border)';
@@ -286,7 +286,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
                   disabled={saving}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6,
-                    background: '#049484', border: 'none', borderRadius: 9,
+                    background: 'var(--v-brand)', border: 'none', borderRadius: 9,
                     padding: '9px 18px', fontSize: 13, fontWeight: 700,
                     color: '#fff', cursor: saving ? 'not-allowed' : 'pointer',
                     opacity: saving ? 0.7 : 1, transition: 'opacity 0.15s',
@@ -333,8 +333,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
           <div style={{
             marginBottom: 16,
             padding: '10px 16px', borderRadius: 9,
-            background: 'rgba(4,148,132,0.10)', border: '1px solid rgba(4,148,132,0.30)',
-            fontSize: 13, fontWeight: 600, color: '#049484',
+            background: 'color-mix(in srgb, var(--v-brand) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--v-brand) 30%, transparent)',
+            fontSize: 13, fontWeight: 600, color: 'var(--v-brand)',
             display: 'flex', alignItems: 'center', gap: 8,
           }}>
             <CheckIcon /> Name updated successfully.
@@ -368,8 +368,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
               cursor: 'pointer', flexShrink: 0, transition: 'all 0.15s',
             }}
             onMouseEnter={e => {
-              e.currentTarget.style.borderColor = '#049484';
-              e.currentTarget.style.color = '#049484';
+              e.currentTarget.style.borderColor = 'var(--v-brand)';
+              e.currentTarget.style.color = 'var(--v-brand)';
             }}
             onMouseLeave={e => {
               e.currentTarget.style.borderColor = 'var(--v-card-border)';

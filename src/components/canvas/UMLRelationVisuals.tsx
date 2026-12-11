@@ -129,7 +129,7 @@ export const UMLRelationLine = ({
           stroke={UML.edgeHalo}
           strokeWidth={3}
           paintOrder="stroke fill"
-          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          fontFamily="var(--v-font-sans)"
           pointerEvents="none"
         >
           {rel.label}

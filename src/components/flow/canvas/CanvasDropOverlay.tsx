@@ -10,7 +10,7 @@ export const CanvasDropOverlay: React.FC = () => (
     background: 'rgba(52, 152, 219, 0.95)',
     color: 'white',
     padding: '24px 48px',
-    borderRadius: '12px',
+    borderRadius: 'var(--v-radius-card)',
     fontSize: '20px',
     fontWeight: 'bold',
     zIndex: 1000,

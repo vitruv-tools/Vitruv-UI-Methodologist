@@ -19,7 +19,7 @@ import { UtilityMethodEditor } from './UtilityMethodEditor';
 import { JavaCodeViewerModal } from './JavaCodeViewerModal';
 import { dedent, formatSignature } from './utilityMethodUtils';
 
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+const MONO = 'var(--v-font-mono)';
 const UTILITY_METHOD_CLASS = 'tools.vitruv.methodologisttemplate.consistency.utils.Utility';
 
 interface UtilityMethodsModalProps {
@@ -193,7 +193,7 @@ export const UtilityMethodsModal: React.FC<UtilityMethodsModalProps> = ({ isOpen
                 placeholder="Filter utility methods…"
                 value={filter}
                 onChange={e => setFilter(e.target.value)}
-                style={{ padding: '6px 10px', border: '1.5px solid var(--v-border)', borderRadius: 8, fontSize: 13, background: 'var(--v-surface-muted)', color: 'var(--v-text)', width: 220 }}
+                style={{ padding: '6px 10px', border: '1.5px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', fontSize: 13, background: 'var(--v-surface-muted)', color: 'var(--v-text)', width: 220 }}
               />
             </div>
             <div style={{ padding: '8px 20px', fontSize: 12, color: 'var(--v-text-secondary)', borderBottom: '1px solid var(--v-border-subtle)', background: 'var(--v-surface-muted)' }}>

@@ -146,16 +146,16 @@ const FILE_CARD_DISPLAY_CONFIGS: Array<{
   badgeColor: string;
   defaultHeaderBg: string;
 }> = [
-  { kind: 'ecore',    accentColor: '#049484', hoverBg: '#f0fdff', badgeBg: '#e6f7f5', badgeBorder: '#b2e4df', badgeColor: '#049484', defaultHeaderBg: '#f8fffe' },
+  { kind: 'ecore',    accentColor: 'var(--v-brand)', hoverBg: '#f0fdff', badgeBg: '#e6f7f5', badgeBorder: '#b2e4df', badgeColor: 'var(--v-brand)', defaultHeaderBg: '#f8fffe' },
 ];
 
 // ─── Style constants ──────────────────────────────────────────────────────────
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 
 const modalStyle: React.CSSProperties = {
   background: 'var(--v-surface)',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   padding: 0,
   width: '540px',
   maxWidth: '94vw',
@@ -174,7 +174,7 @@ const modalHeaderStyle: React.CSSProperties = {
   justifyContent: 'space-between',
   alignItems: 'flex-start',
   padding: '22px 24px 18px',
-  background: 'linear-gradient(135deg, #049484, #037368)',
+  background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-strong))',
   flexShrink: 0,
 };
 
@@ -211,9 +211,9 @@ const closeButtonHoverStyle: React.CSSProperties = {
 };
 
 const inputFocusStyle: React.CSSProperties = {
-  borderColor: '#049484',
+  borderColor: 'var(--v-brand)',
   outline: 'none',
-  boxShadow: '0 0 0 3px rgba(4,148,132,0.1)',
+  boxShadow: '0 0 0 3px color-mix(in srgb, var(--v-brand) 10%, transparent)',
   background: 'var(--v-input-bg)',
 };
 
@@ -336,7 +336,7 @@ const overlayStyle: React.CSSProperties = {
 const overlayCardStyle: React.CSSProperties = {
   width: 'min(400px, 90vw)',
   background: 'var(--v-surface)',
-  borderRadius: 12,
+  borderRadius: 'var(--v-radius-card)',
   overflow: 'hidden',
   boxShadow: '0 24px 60px rgba(0,0,0,0.28), 0 4px 16px rgba(0,0,0,0.08)',
   border: '1px solid var(--v-border)',
@@ -348,7 +348,7 @@ const overlayTitleStyle: React.CSSProperties = {
   color: '#ffffff',
   marginBottom: 2,
   textAlign: 'center',
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontFamily: 'var(--v-font-sans)',
 };
 
 const overlayTextStyle: React.CSSProperties = {
@@ -356,7 +356,7 @@ const overlayTextStyle: React.CSSProperties = {
   color: 'rgba(255,255,255,0.75)',
   marginBottom: 0,
   textAlign: 'center',
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontFamily: 'var(--v-font-sans)',
 };
 
 // ─── Upload-state label lookup (avoids nested ternaries) ─────────────────────
@@ -393,7 +393,7 @@ const creationModeButtonStyle: React.CSSProperties = {
 };
 
 const creationModeButtonSelectedStyle: React.CSSProperties = {
-  background: '#049484', color: '#ffffff',
+  background: 'var(--v-brand)', color: '#ffffff',
 };
 
 const emptyEcoreNoteStyle: React.CSSProperties = {
@@ -457,7 +457,7 @@ const SubmitProgressOverlay: React.FC<{ progress: number }> = ({ progress }) => 
     <div style={overlayCardStyle}>
       {/* Teal gradient header */}
       <div style={{
-        background: 'linear-gradient(135deg, #049484, #037368)',
+        background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-strong))',
         padding: '18px 24px 16px',
         display: 'flex',
         flexDirection: 'column',
@@ -551,7 +551,7 @@ const FileDropZone: React.FC<FileDropZoneProps> = ({
         <div title={uploadedFileName} style={{
           fontSize: 11, color: 'var(--v-text-muted)', maxWidth: '100%',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontFamily: 'var(--v-font-mono)',
         }}>
           {uploadedFileName}
         </div>
@@ -607,7 +607,7 @@ const UrlImportRow: React.FC<UrlImportRowProps> = ({
             padding: '8px 16px', border: 'none', borderRadius: '6px',
             fontSize: '12px', fontWeight: 600, fontFamily: FONT,
             cursor: isDisabled ? 'not-allowed' : 'pointer',
-            background: isUploaded ? '#22c55e' : '#049484',
+            background: isUploaded ? '#22c55e' : 'var(--v-brand)',
             color: '#ffffff',
             opacity: isDisabled ? 0.5 : 1,
             transition: 'all 0.2s', whiteSpace: 'nowrap',
@@ -678,12 +678,12 @@ const FileUploadCard: React.FC<FileUploadCardProps> = ({
   };
   const fileModeStyle: React.CSSProperties = {
     ...modeButtonBaseStyle,
-    background: inputMode === 'file' ? '#049484' : 'transparent',
+    background: inputMode === 'file' ? 'var(--v-brand)' : 'transparent',
     color:      inputMode === 'file' ? '#ffffff'  : 'var(--v-text-muted)',
   };
   const urlModeStyle: React.CSSProperties = {
     ...modeButtonBaseStyle,
-    background: inputMode === 'url' ? '#049484' : 'transparent',
+    background: inputMode === 'url' ? 'var(--v-brand)' : 'transparent',
     color:      inputMode === 'url' ? '#ffffff'  : 'var(--v-text-muted)',
   };
 
@@ -794,7 +794,7 @@ const FormActionButtons: React.FC<FormActionButtonsProps> = ({
         style={{ ...primaryButtonStyle, ...(canSave && !isLoading ? {} : primaryButtonDisabledStyle) }}
         onClick={onSubmit}
         disabled={!canSave || isDisabled}
-        onMouseEnter={(e) => canSave && !isDisabled && Object.assign(e.currentTarget.style, { background: '#049484' })}
+        onMouseEnter={(e) => canSave && !isDisabled && Object.assign(e.currentTarget.style, { background: 'var(--v-brand)' })}
         onMouseLeave={(e) => canSave && !isDisabled && Object.assign(e.currentTarget.style, primaryButtonStyle)}
       >
         {buttonText}

@@ -24,7 +24,7 @@ const panelInputStyle: CSSProperties = {
   width: '100%',
   fontSize: 12,
   border: `1px solid ${UML.border}`,
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   padding: '6px 9px',
   boxSizing: 'border-box',
   fontFamily: UML.fontSans,
@@ -260,7 +260,7 @@ export const ClassEditPanel = ({
         type="button"
         onClick={onDelete}
         style={{
-          width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #fecaca',
+          width: '100%', padding: '8px 10px', borderRadius: 'var(--v-radius-control)', border: '1px solid #fecaca',
           background: '#fef2f2', color: '#dc2626', fontSize: 12, fontWeight: 600, cursor: 'pointer',
         }}
       >
@@ -306,7 +306,7 @@ export const RelationshipEditPanel = ({
       background: UML.surface,
       border: `1px solid ${UML.primaryBorder}`,
       borderRadius: 10,
-      boxShadow: `0 8px 24px ${UML.primaryRing}, 0 0 0 1px rgba(4,148,132,0.05)`,
+      boxShadow: `0 8px 24px ${UML.primaryRing}, 0 0 0 1px color-mix(in srgb, var(--v-brand) 5%, transparent)`,
       display: 'flex',
       flexDirection: 'column',
       overflow: 'hidden',
@@ -362,7 +362,7 @@ export const RelationshipEditPanel = ({
           title="Swap direction"
           style={{
             border: `1px solid ${UML.primaryBorder}`,
-            borderRadius: 8,
+            borderRadius: 'var(--v-radius-control)',
             background: UML.primarySoft,
             color: UML.primary,
             fontSize: 11,

@@ -11,7 +11,7 @@ export const overlayStyle: React.CSSProperties = {
 
 export const modalStyle: React.CSSProperties = {
   backgroundColor: '#1e1e1e',
-  borderRadius: '12px',
+  borderRadius: 'var(--v-radius-card)',
   width: '90%',
   maxWidth: '1200px',
   height: '85vh',

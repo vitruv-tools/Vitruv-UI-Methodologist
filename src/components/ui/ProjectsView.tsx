@@ -502,14 +502,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             onChange={e => setSearch(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') void loadFirstPage(); }}
             placeholder="Search projects..."
-            style={{ width: '100%', padding: '8px 12px 8px 34px', border: '1px solid var(--v-border)', borderRadius: 8, fontSize: 13, color: 'var(--v-text-secondary)', outline: 'none', boxSizing: 'border-box', background: 'var(--v-input-bg)', transition: 'border-color 0.15s' }}
-            onFocus={e => { (e.target as HTMLInputElement).style.borderColor = '#049484'; }}
+            style={{ width: '100%', padding: '8px 12px 8px 34px', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', fontSize: 13, color: 'var(--v-text-secondary)', outline: 'none', boxSizing: 'border-box', background: 'var(--v-input-bg)', transition: 'border-color 0.15s' }}
+            onFocus={e => { (e.target as HTMLInputElement).style.borderColor = 'var(--v-brand)'; }}
             onBlur={e => { (e.target as HTMLInputElement).style.borderColor = 'var(--v-border)'; }}
           />
         </div>
 
         {/* Active / Deleted tabs */}
-        <div style={{ display: 'flex', gap: 0, border: '1px solid var(--v-border)', borderRadius: 8, overflow: 'hidden', flexShrink: 0, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 0, border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', overflow: 'hidden', flexShrink: 0, flexWrap: 'wrap' }}>
           {([
             { key: 'mine' as const, label: 'My projects' },
             { key: 'shared' as const, label: 'Shared with me' },
@@ -521,7 +521,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               style={{
                 padding: '7px 14px', border: 'none', fontSize: 13, fontWeight: projectView === key ? 600 : 400,
                 background: projectView === key ? 'var(--v-uml-primary-soft)' : 'var(--v-surface)',
-                color: projectView === key ? '#049484' : 'var(--v-text-muted)',
+                color: projectView === key ? 'var(--v-brand)' : 'var(--v-text-muted)',
                 cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -559,15 +559,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* Deleted notice */}
       {showDeleted && (
-        <div style={{ margin: '12px 40px 0', display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 14px', borderRadius: 8, background: '#f0fdf9', border: '1px solid #99e6da', fontSize: 13, color: '#065f46', flexShrink: 0 }}>
-          <svg aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#049484" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-          <span>Deleted projects are permanently removed after <strong style={{ color: '#049484' }}>{DELETED_PROJECT_RETENTION_DAYS} days</strong>. The status column shows how many days remain. Projects already purged from the database are not listed.</span>
+        <div style={{ margin: '12px 40px 0', display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 14px', borderRadius: 'var(--v-radius-control)', background: '#f0fdf9', border: '1px solid #99e6da', fontSize: 13, color: '#065f46', flexShrink: 0 }}>
+          <svg aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--v-brand)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+          <span>Deleted projects are permanently removed after <strong style={{ color: 'var(--v-brand)' }}>{DELETED_PROJECT_RETENTION_DAYS} days</strong>. The status column shows how many days remain. Projects already purged from the database are not listed.</span>
         </div>
       )}
 
       {/* Error */}
       {error && (
-        <div style={{ margin: '10px 40px 0', padding: '9px 13px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, fontSize: 13, color: '#dc2626', flexShrink: 0 }}>{error}</div>
+        <div style={{ margin: '10px 40px 0', padding: '9px 13px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 'var(--v-radius-control)', fontSize: 13, color: '#dc2626', flexShrink: 0 }}>{error}</div>
       )}
 
       {/* Table */}
@@ -576,7 +576,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         className="projects-table-scroll"
         style={{ flex: 1, minHeight: 0, padding: '16px 40px 24px' }}
       >
-        <div style={{ background: 'var(--v-surface)', border: '1px solid var(--v-border)', borderRadius: 12, overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
+        <div style={{ background: 'var(--v-surface)', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-card)', overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--v-border-subtle)' }}>
@@ -624,7 +624,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <tr>
                   <td colSpan={4} style={{ padding: '24px 16px', textAlign: 'center' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: '#6b7280', fontSize: 13 }}>
-                      <div style={{ width: 18, height: 18, border: '2px solid #e5e7eb', borderTop: '2px solid #049484', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />{'Loading...'}
+                      <div style={{ width: 18, height: 18, border: '2px solid #e5e7eb', borderTop: '2px solid var(--v-brand)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />{'Loading...'}
                     </div>
                   </td>
                 </tr>

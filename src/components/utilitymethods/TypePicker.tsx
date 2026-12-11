@@ -11,7 +11,7 @@ import {
 export const pickerControlStyle: React.CSSProperties = {
   padding: '7px 9px',
   border: '1.5px solid var(--v-border)',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   fontSize: 13,
   background: 'var(--v-surface-muted)',
   color: 'var(--v-text)',
@@ -60,7 +60,7 @@ export const TypePicker: React.FC<TypePickerProps> = ({ value, onChange, types, 
         value={value}
         disabled={disabled}
         onChange={e => onChange(e.target.value)}
-        style={{ ...pickerControlStyle, flex: 1, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+        style={{ ...pickerControlStyle, flex: 1, fontFamily: 'var(--v-font-mono)' }}
       />
     );
   }

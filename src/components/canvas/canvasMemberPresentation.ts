@@ -16,7 +16,7 @@ export interface CanvasCollaborator {
 }
 
 export const CANVAS_MEMBER_AVATAR_COLORS = [
-  'linear-gradient(135deg, #049484, #06b89e)',
+  'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
   'linear-gradient(135deg, #3b82f6, #60a5fa)',
   'linear-gradient(135deg, #8b5cf6, #a78bfa)',
   'linear-gradient(135deg, #f59e0b, #fbbf24)',

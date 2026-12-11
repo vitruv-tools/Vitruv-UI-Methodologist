@@ -139,7 +139,7 @@ const AUTH_STYLES = `
     width: 100%;
     padding: 12px 14px;
     border: 1px solid #cbd5e1;
-    border-radius: 8px;
+    border-radius: var(--v-radius-control);
     font-size: 14px;
     color: #1e293b;
     background-color: #ffffff;
@@ -383,7 +383,7 @@ const AUTH_STYLES = `
   }
   .modal-message {
     padding: 10px 12px;
-    border-radius: 8px;
+    border-radius: var(--v-radius-control);
     margin-bottom: 12px;
     font-size: 13px;
     line-height: 1.45;
@@ -395,7 +395,7 @@ const AUTH_STYLES = `
     width: 100%;
     padding: 12px 14px;
     border: 1px solid #cbd5e1;
-    border-radius: 8px;
+    border-radius: var(--v-radius-control);
     box-sizing: border-box;
     font-size: 14px;
     text-align: left;
@@ -409,12 +409,12 @@ const AUTH_STYLES = `
   }
   .btn-secondary {
     background: #f1f5f9; border: none; padding: 10px 18px;
-    border-radius: 8px; cursor: pointer; font-weight: 600;
+    border-radius: var(--v-radius-control); cursor: pointer; font-weight: 600;
   }
   .btn-primary-gradient {
-    background: linear-gradient(90deg, #1f9f92 0%, #037368 100%);
+    background: linear-gradient(90deg, #1f9f92 0%, var(--v-brand-strong) 100%);
     color: white; border: none; padding: 10px 18px;
-    border-radius: 8px; cursor: pointer; font-weight: 600;
+    border-radius: var(--v-radius-control); cursor: pointer; font-weight: 600;
   }
 
   /* Password requirements (SignUp) */
@@ -422,7 +422,7 @@ const AUTH_STYLES = `
     margin-top: 12px;
     background-color: #f8fafc;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--v-radius-control);
     border: 1px solid #e2e8f0;
   }
   .password-requirements-title {
@@ -462,7 +462,7 @@ const AUTH_STYLES = `
 
   .otp-status {
     padding: 10px 12px;
-    border-radius: 8px;
+    border-radius: var(--v-radius-control);
     margin-bottom: 16px;
     font-size: 13px;
     line-height: 1.45;
@@ -586,7 +586,7 @@ export const AuthErrorBanner: React.FC<AuthErrorBannerProps> = ({ message }) => 
   return (
     <div style={{
       backgroundColor: '#fef2f2', color: '#991b1b',
-      padding: '12px', borderRadius: '8px', marginBottom: '16px',
+      padding: '12px', borderRadius: 'var(--v-radius-control)', marginBottom: '16px',
       fontSize: '14px', whiteSpace: 'pre-line', lineHeight: '1.5',
     }}>
       ⚠️ {message}

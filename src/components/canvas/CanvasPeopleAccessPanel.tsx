@@ -51,7 +51,7 @@ const PeoplePanelMemberRow: React.FC<PeoplePanelMemberRowProps> = ({
         alignItems: 'center',
         gap: 12,
         padding: '8px 8px',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         background: isSharer && isSharedAccess ? 'var(--v-surface-muted)' : 'transparent',
       }}
     >
@@ -178,7 +178,7 @@ export const CanvasPeopleAccessPanel: React.FC<CanvasPeopleAccessPanelProps> = (
     width: 340,
     maxWidth: '92vw',
     background: 'var(--v-chrome-bg)',
-    borderRadius: 12,
+    borderRadius: 'var(--v-radius-card)',
     boxShadow: '0 12px 40px rgba(0,0,0,0.14), 0 0 0 1px rgba(0,0,0,0.06)',
     border: '1px solid var(--v-border)',
     overflow: 'hidden',
@@ -250,7 +250,7 @@ export const CanvasPeopleAccessPanel: React.FC<CanvasPeopleAccessPanelProps> = (
             style={{
               justifySelf: 'start',
               padding: '6px 12px',
-              borderRadius: 8,
+              borderRadius: 'var(--v-radius-control)',
               border: '1px solid var(--v-border)',
               background: 'var(--v-surface)',
               color: 'var(--v-text-secondary)',
@@ -274,8 +274,8 @@ export const CanvasPeopleAccessPanel: React.FC<CanvasPeopleAccessPanelProps> = (
             width: '100%',
             padding: '9px 12px',
             border: 'none',
-            borderRadius: 8,
-            background: '#049484',
+            borderRadius: 'var(--v-radius-control)',
+            background: 'var(--v-brand)',
             color: '#fff',
             fontSize: 13,
             fontWeight: 700,

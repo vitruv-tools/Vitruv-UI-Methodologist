@@ -12,7 +12,7 @@ const containerStyle: React.CSSProperties = {
   width: '100%',
   minHeight: '48px',
   border: '2px solid var(--v-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--v-radius-control)',
   padding: '8px',
   background: 'var(--v-input-bg)',
   display: 'flex',
@@ -25,9 +25,9 @@ const containerStyle: React.CSSProperties = {
 };
 
 const containerFocusStyle: React.CSSProperties = {
-  borderColor: '#049484',
+  borderColor: 'var(--v-brand)',
   outline: 'none',
-  boxShadow: '0 0 0 3px rgba(4, 148, 132, 0.1)',
+  boxShadow: '0 0 0 3px color-mix(in srgb, var(--v-brand) 10%, transparent)',
   background: 'var(--v-surface)',
 };
 
@@ -36,7 +36,7 @@ const tagStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: '6px',
   padding: '4px 10px',
-  background: 'linear-gradient(135deg, #049484 0%, #037368 100%)',
+  background: 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)',
   color: '#ffffff',
   borderRadius: '6px',
   fontSize: '13px',

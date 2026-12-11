@@ -11,7 +11,7 @@ interface CreateVsumModalProps {
   onSuccess?: (vsum: any) => void;
 }
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 
 // ── small sub-components to keep hover state local ────────────────────────────
 
@@ -45,7 +45,7 @@ const CancelButton: React.FC<{ onClick: () => void; disabled: boolean }> = ({ on
 
 const SubmitButton: React.FC<{ onClick: () => void; disabled: boolean; loading: boolean }> = ({ onClick, disabled, loading }) => {
   const [hov, setHov] = React.useState(false);
-  let background = '#049484';
+  let background = 'var(--v-brand)';
   if (disabled) {
     background = '#9ca3af';
   } else if (hov) {
@@ -241,7 +241,7 @@ export const CreateVsumModal: React.FC<CreateVsumModalProps> = ({ isOpen, onClos
               value={name}
               onChange={e => setName(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !loading && name.trim()) void handleSubmit(); }}
-              onFocus={e => { e.currentTarget.style.borderColor = '#049484'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(4,148,132,0.12)'; }}
+              onFocus={e => { e.currentTarget.style.borderColor = 'var(--v-brand)'; e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--v-brand) 12%, transparent)'; }}
               onBlur={e => { e.currentTarget.style.borderColor = 'var(--v-border)'; e.currentTarget.style.boxShadow = 'none'; }}
               style={inputBase}
               disabled={loading}
@@ -257,7 +257,7 @@ export const CreateVsumModal: React.FC<CreateVsumModalProps> = ({ isOpen, onClos
               placeholder="Short description of this project…"
               value={description}
               onChange={e => setDescription(e.target.value)}
-              onFocus={e => { e.currentTarget.style.borderColor = '#049484'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(4,148,132,0.12)'; }}
+              onFocus={e => { e.currentTarget.style.borderColor = 'var(--v-brand)'; e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--v-brand) 12%, transparent)'; }}
               onBlur={e => { e.currentTarget.style.borderColor = 'var(--v-border)'; e.currentTarget.style.boxShadow = 'none'; }}
               style={{ ...inputBase, minHeight: 80, resize: 'vertical' }}
               disabled={loading}

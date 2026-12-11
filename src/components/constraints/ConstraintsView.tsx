@@ -541,7 +541,7 @@ const ColumnResizeHandle: React.FC<{
     onMouseEnter={e => {
       e.currentTarget.style.background = '#ccfbf1';
       const grip = e.currentTarget.querySelector('[data-grip]') as HTMLElement | null;
-      if (grip) grip.style.background = '#049484';
+      if (grip) grip.style.background = 'var(--v-brand)';
     }}
     onMouseLeave={e => {
       e.currentTarget.style.background = T.chromeHover;
@@ -620,7 +620,7 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
         // rows after this one are painted over the menu and take its hover and clicks.
         zIndex: menuOpen ? 1 : undefined,
         background: selected ? T.primarySoft : 'transparent',
-        borderLeft: selected ? '2px solid #049484' : '2px solid transparent',
+        borderLeft: selected ? '2px solid var(--v-brand)' : '2px solid transparent',
         transition: 'background 0.1s',
       }}
     >
@@ -635,10 +635,10 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
           textAlign: 'left', borderRadius: 0,
         }}
       >
-        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={selected ? '#049484' : 'var(--v-text-muted)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={selected ? 'var(--v-brand)' : 'var(--v-text-muted)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/>
         </svg>
-        <span style={{ fontSize: 12.5, color: selected ? '#049484' : T.secondary, fontWeight: selected ? 600 : 400, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: 12.5, color: selected ? 'var(--v-brand)' : T.secondary, fontWeight: selected ? 600 : 400, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {rule.name}
         </span>
       </button>
@@ -655,7 +655,7 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
             style={{
               position: 'absolute', right: 0, top: '100%', zIndex: 50,
               background: T.surface, border: `1px solid ${T.border}`,
-              borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+              borderRadius: 'var(--v-radius-control)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
               minWidth: 140, padding: '4px 0',
             }}
           >
@@ -739,7 +739,7 @@ const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId
           <button type="button"
             onClick={() => onAddRule(ruleSet.id)}
             style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px 6px 28px', cursor: 'pointer', color: T.muted, fontSize: 12, background: 'none', border: 'none', width: '100%', textAlign: 'left' }}
-            onMouseEnter={e => (e.currentTarget.style.color = '#049484')}
+            onMouseEnter={e => (e.currentTarget.style.color = 'var(--v-brand)')}
             onMouseLeave={e => (e.currentTarget.style.color = T.muted)}
           >
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -770,7 +770,7 @@ const MetamodelBar: React.FC<{ label: string; count: number; max: number; colorM
 
 const InsightCard: React.FC<{ label: string; value: string | number; sub?: React.ReactNode; wide?: boolean }> = ({ label, value, sub, wide }) => (
   <div style={{
-    background: T.mutedBg, borderRadius: 8, border: `1px solid ${T.borderSubtle}`,
+    background: T.mutedBg, borderRadius: 'var(--v-radius-control)', border: `1px solid ${T.borderSubtle}`,
     padding: '12px 14px',
     gridColumn: wide ? 'span 2' : undefined,
     minWidth: 0,
@@ -870,7 +870,7 @@ const ContextClassPicker: React.FC<{
       {open && (
         <div style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 999,
-          background: T.surface, border: `1.5px solid ${T.border}`, borderRadius: 8,
+          background: T.surface, border: `1.5px solid ${T.border}`, borderRadius: 'var(--v-radius-control)',
           boxShadow: '0 8px 24px rgba(0,0,0,0.12)', marginTop: 4, overflow: 'hidden',
         }}>
           {/* Search input */}
@@ -906,7 +906,7 @@ const ContextClassPicker: React.FC<{
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { onChange(c.label); setOpen(false); setQuery(''); } }}
                       style={{
                         padding: '7px 12px 7px 20px', fontSize: 12.5, cursor: 'pointer',
-                        color: c.label === value ? '#049484' : '#0f172a',
+                        color: c.label === value ? 'var(--v-brand)' : '#0f172a',
                         fontWeight: c.label === value ? 600 : 400,
                         background: c.label === value ? '#f0fdf9' : 'transparent',
                         fontFamily: 'monospace',
@@ -951,9 +951,9 @@ const SaveChangesButton: React.FC<{ onSave: () => void }> = ({ onSave }) => {
     }, 650);
   };
   let btnBackground: string;
-  if (saving) { btnBackground = '#7fc4bc'; }
+  if (saving) { btnBackground = 'var(--v-brand-muted)'; }
   else if (saved) { btnBackground = '#15803d'; }
-  else { btnBackground = '#049484'; }
+  else { btnBackground = 'var(--v-brand)'; }
 
   let btnLabel: string;
   if (saving) { btnLabel = 'Saving…'; }
@@ -1106,7 +1106,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
           }}
         >
           <div style={{ width: 36, height: 3, borderRadius: 2, background: '#cbd5e1', transition: 'background 0.15s' }}
-            onMouseEnter={e => (e.currentTarget.style.background = '#049484')}
+            onMouseEnter={e => (e.currentTarget.style.background = 'var(--v-brand)')}
             onMouseLeave={e => (e.currentTarget.style.background = '#cbd5e1')}
           />
         </div>
@@ -1158,7 +1158,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                 {SEVERITY_OPTIONS.map(opt => {
                   const active = draft.severity === opt.value;
                   return (
-                    <button type="button" key={opt.value} onClick={() => handleSeverityChange(opt.value)} style={{ padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${active ? opt.color : T.border}`, background: active ? opt.bg : T.surface, color: active ? opt.color : T.muted, transition: 'all 0.12s' }}>
+                    <button type="button" key={opt.value} onClick={() => handleSeverityChange(opt.value)} style={{ padding: '3px 10px', borderRadius: 'var(--v-radius-card)', fontSize: 11, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${active ? opt.color : T.border}`, background: active ? opt.bg : T.surface, color: active ? opt.color : T.muted, transition: 'all 0.12s' }}>
                       {opt.label}
                     </button>
                   );
@@ -1196,7 +1196,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                 {draft.scope.length > 0 ? draft.scope.map(s => {
                   const bg = scopeBg(s, colorMap);
                   const text = darkenHex(bg, 70);
-                  return <span key={s} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 12, background: bg, color: text, fontWeight: 600 }}>{s}</span>;
+                  return <span key={s} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 'var(--v-radius-card)', background: bg, color: text, fontWeight: 600 }}>{s}</span>;
                 }) : <span style={{ fontSize: 11, color: '#cbd5e1', fontStyle: 'italic' }}>No MM::Class patterns found</span>}
               </div>
             </div>
@@ -1270,7 +1270,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
               <span style={{ fontSize: 11, color: T.secondary, fontWeight: 500 }}>{draft.linkedReactions ?? 0}</span>
             </div>
             <SaveChangesButton onSave={() => onSave(draft)} />
-            <button type="button" onClick={() => setFullEditorOpen(true)} style={{ width: '100%', marginTop: 6, padding: '7px 0', background: 'transparent', color: '#049484', border: '1px solid #049484', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <button type="button" onClick={() => setFullEditorOpen(true)} style={{ width: '100%', marginTop: 6, padding: '7px 0', background: 'transparent', color: 'var(--v-brand)', border: '1px solid var(--v-brand)', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15,3 21,3 21,9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               Open in Full Editor
             </button>
@@ -1371,7 +1371,7 @@ const MetricsPanel: React.FC<MetricsPanelProps> = ({ ruleSets, colorMap }) => {
 
         <button type="button"
           onClick={() => setDetailOpen(true)}
-          style={{ width: '100%', marginTop: 14, padding: '9px 0', background: 'transparent', color: '#049484', border: '1px solid #049484', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          style={{ width: '100%', marginTop: 14, padding: '9px 0', background: 'transparent', color: 'var(--v-brand)', border: '1px solid var(--v-brand)', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
         >
           <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
@@ -1445,25 +1445,25 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
                 {/* Card body */}
                 <div style={{ padding: '16px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                   {/* Avg CC */}
-                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                  <div style={{ background: T.mutedBg, borderRadius: 'var(--v-radius-control)', padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
                     <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Avg. Complexity</div>
                     <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? avgCC.toFixed(1) : '—'}</div>
                     <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(avgCC) : ''}</div>
                   </div>
                   {/* Max CC */}
-                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                  <div style={{ background: T.mutedBg, borderRadius: 'var(--v-radius-control)', padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
                     <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Max Complexity</div>
                     <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? maxCC : '—'}</div>
                     <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(maxCC) : ''}</div>
                   </div>
                   {/* OCL Lines */}
-                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                  <div style={{ background: T.mutedBg, borderRadius: 'var(--v-radius-control)', padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
                     <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total OCL Lines</div>
                     <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{totalLines}</div>
                     <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `Ø ${(totalLines / total).toFixed(1)} per rule` : ''}</div>
                   </div>
                   {/* Cross-metamodel */}
-                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                  <div style={{ background: T.mutedBg, borderRadius: 'var(--v-radius-control)', padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
                     <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cross-Metamodel</div>
                     <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{cross}</div>
                     <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `${Math.round((cross / total) * 100)}% of rules` : ''}</div>
@@ -1495,7 +1495,7 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
                       return (
                         <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderBottom: i < rules.length - 1 ? `1px solid ${T.borderSubtle}` : 'none', background: i % 2 === 0 ? T.surface : T.hover }}>
                           <span style={{ fontSize: 12.5, color: T.secondary, flex: 1, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                          <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 8, background: bg, color, border: `1px solid ${color}`, flexShrink: 0 }}>{r.severity}</span>
+                          <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 'var(--v-radius-control)', background: bg, color, border: `1px solid ${color}`, flexShrink: 0 }}>{r.severity}</span>
                           <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 60, textAlign: 'right' }}>CC {cc} · {ccLabel(cc)}</span>
                           <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 50, textAlign: 'right' }}>{r.linesOfCode} lines</span>
                         </div>
@@ -1627,13 +1627,13 @@ const RuleSetPanel: React.FC<{
           onClick={handleSave}
           disabled={saving}
           style={{
-            padding: '7px 20px', background: saving ? '#7fc4bc' : '#049484', color: '#fff',
+            padding: '7px 20px', background: saving ? 'var(--v-brand-muted)' : 'var(--v-brand)', color: '#fff',
             border: 'none', borderRadius: 7, fontSize: 13, fontWeight: 600,
             cursor: saving ? 'default' : 'pointer', fontFamily: APP_FONT,
             display: 'flex', alignItems: 'center', gap: 7, transition: 'background 0.2s',
           }}
-          onMouseEnter={e => { if (!saving) e.currentTarget.style.background = '#037368'; }}
-          onMouseLeave={e => { if (!saving) e.currentTarget.style.background = '#049484'; }}
+          onMouseEnter={e => { if (!saving) e.currentTarget.style.background = 'var(--v-brand-strong)'; }}
+          onMouseLeave={e => { if (!saving) e.currentTarget.style.background = 'var(--v-brand)'; }}
         >
           {saving && <SpinnerIcon />}
           {saving ? 'Saving…' : 'Save'}
@@ -1698,7 +1698,7 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
           <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Constraint Sets</span>
           <button type="button"
             onClick={onAddSet}
-            style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: '#049484', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 500, padding: '3px 6px', borderRadius: 5 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--v-brand)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 500, padding: '3px 6px', borderRadius: 5 }}
             onMouseEnter={e => (e.currentTarget.style.background = T.primarySoft)}
             onMouseLeave={e => (e.currentTarget.style.background = 'none')}
           >
@@ -1722,10 +1722,10 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
       {/* Active metamodel filter badge */}
       {filterMetamodel && (
         <div style={{ padding: '6px 12px', background: '#f0fdf9', borderBottom: '1px solid #d1fae5', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#049484" strokeWidth="2.5" strokeLinecap="round">
+          <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--v-brand)" strokeWidth="2.5" strokeLinecap="round">
             <polygon points="22,3 2,3 10,12.46 10,19 14,21 14,12.46"/>
           </svg>
-          <span style={{ fontSize: 11, fontWeight: 600, color: '#049484', flex: 1 }}>Filter: {filterMetamodel}</span>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--v-brand)', flex: 1 }}>Filter: {filterMetamodel}</span>
           <span style={{ fontSize: 10, color: '#64748b' }}>Click node to clear</span>
         </div>
       )}

@@ -87,7 +87,7 @@ function getClassBoxBoxShadow(
   highlighted: boolean,
 ): string {
   if (isEditingBox) {
-    return `0 0 0 4px ${UML.primaryRing}, 0 12px 28px rgba(4,148,132,0.18)`;
+    return `0 0 0 4px ${UML.primaryRing}, 0 12px 28px color-mix(in srgb, var(--v-brand) 18%, transparent)`;
   }
   if (highlighted) {
     return `0 0 0 3px ${UML.primaryRing}, 0 4px 14px rgba(15,23,42,0.08)`;
@@ -116,7 +116,7 @@ function getClassBoxOuterStyle(params: {
   return {
     width: '100%',
     border: params.boxBorder,
-    borderRadius: 8,
+    borderRadius: 'var(--v-radius-control)',
     background: UML.boxBg,
     boxShadow: params.boxShadow,
     userSelect: 'none',
@@ -505,7 +505,7 @@ const ClassBoxNameSection = ({
         fontSize: 10,
         color: UML.boxTextMuted,
         fontStyle: 'italic',
-        fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+        fontFamily: 'var(--v-font-sans)',
       }}
     >
       «{stereotypeLabel}»
@@ -581,7 +581,7 @@ const ClassBoxNameSection = ({
           fontWeight: 700,
           fontSize: 13,
           color: UML.boxText,
-          fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+          fontFamily: 'var(--v-font-sans)',
           fontStyle: nameFontStyle,
           textAlign: 'center',
           wordBreak: 'break-all',

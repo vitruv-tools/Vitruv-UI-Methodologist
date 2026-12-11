@@ -41,7 +41,7 @@ export const CanvasProjectLoadStateOverlay: React.FC<CanvasProjectLoadStateOverl
     display: 'grid',
     placeItems: 'center',
     background: 'var(--v-page-bg)',
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    fontFamily: 'var(--v-font-sans)',
   };
 
   const content = (
@@ -62,7 +62,7 @@ export const CanvasProjectLoadStateOverlay: React.FC<CanvasProjectLoadStateOverl
           display: 'grid',
           placeItems: 'center',
           background: isLoading ? '#e6f7f5' : '#fef2f2',
-          color: isLoading ? '#049484' : '#b91c1c',
+          color: isLoading ? 'var(--v-brand)' : '#b91c1c',
           fontSize: 22,
           fontWeight: 700,
         }}>
@@ -70,8 +70,8 @@ export const CanvasProjectLoadStateOverlay: React.FC<CanvasProjectLoadStateOverl
             <span style={{
               width: 20,
               height: 20,
-              border: '3px solid rgba(4, 148, 132, 0.22)',
-              borderTopColor: '#049484',
+              border: '3px solid color-mix(in srgb, var(--v-brand) 22%, transparent)',
+              borderTopColor: 'var(--v-brand)',
               borderRadius: '50%',
               animation: 'spin 0.8s linear infinite',
             }} />
@@ -108,7 +108,7 @@ export const CanvasProjectLoadStateOverlay: React.FC<CanvasProjectLoadStateOverl
                 border: '1px solid var(--v-border)',
                 background: 'var(--v-surface)',
                 color: 'var(--v-text-secondary)',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 padding: '10px 16px',
                 fontSize: 14,
                 fontWeight: 600,
@@ -122,10 +122,10 @@ export const CanvasProjectLoadStateOverlay: React.FC<CanvasProjectLoadStateOverl
                 type="button"
                 onClick={onRetry}
                 style={{
-                  border: '1px solid #037368',
-                  background: '#049484',
+                  border: '1px solid var(--v-brand-strong)',
+                  background: 'var(--v-brand)',
                   color: '#ffffff',
-                  borderRadius: 8,
+                  borderRadius: 'var(--v-radius-control)',
                   padding: '10px 16px',
                   fontSize: 14,
                   fontWeight: 700,

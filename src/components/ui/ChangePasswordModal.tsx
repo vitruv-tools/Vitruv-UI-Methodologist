@@ -36,7 +36,7 @@ const PasswordRequirements: React.FC<{ validation: PasswordValidation; showRequi
 }) => {
   if (!showRequirements) return null;
   return (
-    <div style={{ marginTop: 12, padding: 12, background: 'var(--v-surface-muted)', border: '1px solid var(--v-border)', borderRadius: 8 }}>
+    <div style={{ marginTop: 12, padding: 12, background: 'var(--v-surface-muted)', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)' }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--v-text)', marginBottom: 8 }}>Password must:</div>
       <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
         <ValidationItem isValid={validation.hasMinLength} text="Be at least 8 characters long" />
@@ -80,10 +80,10 @@ const PasswordInput: React.FC<{
           style={{
             width: '100%', padding: '12px 48px 12px 14px',
             border: showError ? '2px solid #dc2626' : '2px solid var(--v-border)',
-            borderRadius: 8, fontSize: 14, boxSizing: 'border-box', outline: 'none',
+            borderRadius: 'var(--v-radius-control)', fontSize: 14, boxSizing: 'border-box', outline: 'none',
             color: 'var(--v-text)',
             background: isFocused ? 'var(--v-input-bg)' : 'var(--v-surface-muted)',
-            boxShadow: isFocused ? '0 0 0 3px rgba(4, 148, 132, 0.1)' : 'none',
+            boxShadow: isFocused ? '0 0 0 3px color-mix(in srgb, var(--v-brand) 10%, transparent)' : 'none',
           }}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
@@ -107,7 +107,7 @@ const PasswordInput: React.FC<{
             border: 'none',
             borderRadius: 6,
             background: isToggleHovered && !disabled ? 'var(--v-chrome-hover)' : 'transparent',
-            color: isToggleHovered && !disabled ? '#049484' : 'var(--v-chrome-icon)',
+            color: isToggleHovered && !disabled ? 'var(--v-brand)' : 'var(--v-chrome-icon)',
             cursor: disabled ? 'not-allowed' : 'pointer',
             display: 'flex',
             alignItems: 'center',
@@ -155,7 +155,7 @@ const MessageBox: React.FC<{ message: string; type: 'error' | 'success' }> = ({ 
       padding: '14px 16px',
       background,
       border: `2px solid ${border}`,
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       color,
       fontSize: 13,
       marginBottom: 20,
@@ -183,7 +183,7 @@ const ModalButton: React.FC<{
   } else if (isDisabled) {
     background = '#95a5a6';
   } else {
-    background = 'linear-gradient(135deg, #049484 0%, #037368 100%)';
+    background = 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)';
   }
   let opacity: number;
   if (!isDisabled) {
@@ -201,8 +201,8 @@ const ModalButton: React.FC<{
       onMouseLeave={() => setHov(false)}
       style={{
         padding: isCancel ? '12px 24px' : '12px 28px',
-        borderRadius: 8,
-        border: isCancel ? '2px solid var(--v-border)' : '2px solid #037368',
+        borderRadius: 'var(--v-radius-control)',
+        border: isCancel ? '2px solid var(--v-border)' : '2px solid var(--v-brand-strong)',
         background,
         color: isCancel ? 'var(--v-text)' : '#fff',
         cursor: isDisabled ? 'not-allowed' : 'pointer',
@@ -298,7 +298,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
         }}
       >
         <div style={{
-          background: 'linear-gradient(135deg, #049484 0%, #037368 100%)',
+          background: 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)',
           padding: '28px 32px',
           color: '#fff',
           position: 'relative',
