@@ -12,7 +12,7 @@ interface MetaModelFileDownloadsProps {
 const btnBase: React.CSSProperties = {
   width: '100%',
   padding: '8px 12px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   fontSize: 12,
   fontWeight: 600,
   cursor: 'pointer',

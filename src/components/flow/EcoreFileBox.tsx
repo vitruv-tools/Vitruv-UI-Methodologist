@@ -70,8 +70,8 @@ export function handleTipFromRect(
 
 function resolveCardBorder(bg: string, isReactionSource: boolean, isConstraintContext: boolean, isConstraintFilter: boolean, selected: boolean, isHovered: boolean, borderColor: string): string {
   if (isReactionSource)    return '#1e293b';
-  if (isConstraintFilter)  return '#049484';
-  if (isConstraintContext) return '#049484';
+  if (isConstraintFilter)  return 'var(--v-brand)';
+  if (isConstraintContext) return 'var(--v-brand)';
   if (selected)            return darken(bg, 45);
   if (isHovered)           return darken(bg, 35);
   return borderColor;
@@ -79,8 +79,8 @@ function resolveCardBorder(bg: string, isReactionSource: boolean, isConstraintCo
 
 function resolveCardShadow(bg: string, isReactionSource: boolean, isConstraintContext: boolean, isConstraintFilter: boolean, selected: boolean, isHovered: boolean): string {
   if (isReactionSource)    return '0 0 0 4px #1e293b33, 0 8px 24px rgba(0,0,0,0.15)';
-  if (isConstraintFilter)  return '0 0 0 3px #04948488, 0 8px 28px rgba(4,148,132,0.28)';
-  if (isConstraintContext) return '0 0 0 3px #04948455, 0 8px 24px rgba(4,148,132,0.18)';
+  if (isConstraintFilter)  return '0 0 0 3px color-mix(in srgb, var(--v-brand) 53.3%, transparent), 0 8px 28px color-mix(in srgb, var(--v-brand) 28%, transparent)';
+  if (isConstraintContext) return '0 0 0 3px color-mix(in srgb, var(--v-brand) 33.3%, transparent), 0 8px 24px color-mix(in srgb, var(--v-brand) 18%, transparent)';
   if (selected)            return `0 0 0 3px ${darken(bg, 45)}55, 0 8px 24px rgba(0,0,0,0.15)`;
   if (isHovered)           return '0 8px 24px rgba(0,0,0,0.12)';
   return '0 3px 10px rgba(0,0,0,0.08)';
@@ -411,7 +411,7 @@ export const EcoreFileBox: React.FC<NodeProps<EcoreFileBoxData>> = ({
               left: '50%',
               transform: 'translateX(-50%)',
               padding: '3px 8px',
-              borderRadius: 8,
+              borderRadius: 'var(--v-radius-control)',
               border: '1px solid rgba(0,0,0,0.15)',
               background: 'rgba(255,255,255,0.85)',
               color: 'rgba(0,0,0,0.75)',

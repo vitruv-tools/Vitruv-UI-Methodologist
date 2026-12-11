@@ -9,7 +9,7 @@ import {
 } from '../../utils/metaModelPreview';
 import { displayMetaModelVersion } from '../../utils/metaModelVersion';
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 const DARK = '#1e293b';
 const T = {
   text: 'var(--v-text)',
@@ -321,7 +321,7 @@ const LibraryView: React.FC<LibraryViewProps> = ({
         <div style={{ borderTop: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div style={{ padding: '10px 14px 0', flexShrink: 0 }}>
             {/* Tab strip */}
-            <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden', border: `1px solid ${T.border}`, marginBottom: 10 }}>
+            <div style={{ display: 'flex', borderRadius: 'var(--v-radius-control)', overflow: 'hidden', border: `1px solid ${T.border}`, marginBottom: 10 }}>
               {(['my', 'public'] as const).map(tab => (
                 <button type="button" key={tab} onClick={() => switchTab(tab)} style={{
                   flex: 1, padding: '7px 0', border: 'none', fontSize: 11, fontWeight: 600,
@@ -349,7 +349,7 @@ const LibraryView: React.FC<LibraryViewProps> = ({
                 style={{
                   width: '100%', boxSizing: 'border-box',
                   padding: '8px 28px 8px 30px',
-                  border: `1.5px solid ${T.border}`, borderRadius: 8,
+                  border: `1.5px solid ${T.border}`, borderRadius: 'var(--v-radius-control)',
                   fontSize: 12, color: T.text, background: T.inputBg,
                   outline: 'none', fontFamily: FONT, transition: 'border-color 0.15s',
                 }}
@@ -558,10 +558,10 @@ const DetailView: React.FC<DetailViewProps> = ({
       {/* ── Banner ── */}
       <div style={{ padding: '14px 16px', background: T.surface, borderBottom: `1px solid ${T.border}`, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32" fill="none" style={{ flexShrink: 0 }}>
-          <path d="M16 5L27 11V21L16 27L5 21V11L16 5Z" stroke="#049484" strokeWidth="1.6" fill="#04948422" strokeLinejoin="round" />
-          <path d="M16 5V27" stroke="#049484" strokeWidth="1.3" strokeLinecap="round" />
-          <path d="M5 11L27 11" stroke="#049484" strokeWidth="1.3" strokeLinecap="round" />
-          <path d="M16 5L5 11L16 17L27 11L16 5Z" stroke="#049484" strokeWidth="1.3" fill="#04948418" strokeLinejoin="round" />
+          <path d="M16 5L27 11V21L16 27L5 21V11L16 5Z" stroke="var(--v-brand)" strokeWidth="1.6" fill="color-mix(in srgb, var(--v-brand) 13.3%, transparent)" strokeLinejoin="round" />
+          <path d="M16 5V27" stroke="var(--v-brand)" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M5 11L27 11" stroke="var(--v-brand)" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M16 5L5 11L16 17L27 11L16 5Z" stroke="var(--v-brand)" strokeWidth="1.3" fill="color-mix(in srgb, var(--v-brand) 9.4%, transparent)" strokeLinejoin="round" />
         </svg>
         <div style={{ fontSize: 15, fontWeight: 700, color: T.text, letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
           Model Preview: <span style={{ color: T.secondary, fontWeight: 600 }}>{model.name}</span>
@@ -622,7 +622,7 @@ const DetailView: React.FC<DetailViewProps> = ({
                   {model.name}
                 </div>
                 {canRenameProjectModel && (
-                  <button type="button" onClick={() => setEditingProjectName(true)} style={{ border: 'none', background: 'none', padding: '5px 0 0', color: '#049484', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                  <button type="button" onClick={() => setEditingProjectName(true)} style={{ border: 'none', background: 'none', padding: '5px 0 0', color: 'var(--v-brand)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
                     Rename in this project
                   </button>
                 )}
@@ -688,7 +688,7 @@ const DetailView: React.FC<DetailViewProps> = ({
           <div style={{ paddingTop: model.createdAt ? 0 : 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
             {isOnCanvas ? (
               <div style={{
-                padding: '9px 0', borderRadius: 8,
+                padding: '9px 0', borderRadius: 'var(--v-radius-control)',
                 background: 'var(--v-success-bg)', border: '1px solid var(--v-success-border)',
                 color: 'var(--v-success-text)', fontSize: 12, fontWeight: 600,
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
@@ -703,7 +703,7 @@ const DetailView: React.FC<DetailViewProps> = ({
               <button type="button"
                 onClick={() => onAddModel(model)}
                 style={{
-                  width: '100%', padding: '9px 0', border: 'none', borderRadius: 8,
+                  width: '100%', padding: '9px 0', border: 'none', borderRadius: 'var(--v-radius-control)',
                   background: DARK, color: '#fff', fontSize: 12, fontWeight: 600,
                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   transition: 'background 0.15s', fontFamily: FONT,
@@ -722,7 +722,7 @@ const DetailView: React.FC<DetailViewProps> = ({
                 onClick={onDelete}
                 title="Delete meta-model"
                 style={{
-                  width: '100%', padding: '9px 0', border: '1px solid #fecaca', borderRadius: 8,
+                  width: '100%', padding: '9px 0', border: '1px solid #fecaca', borderRadius: 'var(--v-radius-control)',
                   background: T.surface, color: '#dc2626', fontSize: 12, fontWeight: 600,
                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                   transition: 'background 0.15s', fontFamily: FONT,
@@ -982,7 +982,7 @@ const ModelCard: React.FC<ModelCardProps> = ({ model, onCanvas, onAdd, onOpenDet
         onKeyDown={openDetailsFromKeyboard}
         style={{
           display: 'flex', flexDirection: 'row', alignItems: 'center',
-          gap: 10, padding: '7px 10px', borderRadius: 8,
+          gap: 10, padding: '7px 10px', borderRadius: 'var(--v-radius-control)',
           background: T.mutedBg, border: `1.5px solid ${T.border}`,
           width: '100%', boxSizing: 'border-box', cursor: 'context-menu',
           fontFamily: 'inherit', textAlign: 'left',
@@ -1013,7 +1013,7 @@ const ModelCard: React.FC<ModelCardProps> = ({ model, onCanvas, onAdd, onOpenDet
       title="Click to add · Right-click for details"
       style={{
         display: 'flex', flexDirection: 'row', alignItems: 'center',
-        gap: 10, padding: '7px 10px', border: 'none', borderRadius: 8,
+        gap: 10, padding: '7px 10px', border: 'none', borderRadius: 'var(--v-radius-control)',
         background: hovered ? shadeDown(theme.bg) : theme.bg,
         cursor: 'pointer', transition: 'all 0.14s',
         boxShadow: hovered ? '0 3px 10px rgba(0,0,0,0.10)' : '0 1px 3px rgba(0,0,0,0.05)',

@@ -20,7 +20,7 @@ const pillShellBase: React.CSSProperties = {
   height: 38,
   padding: '0 5px',
   gap: 4,
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontFamily: 'var(--v-font-sans)',
   overflow: 'visible',
   minWidth: 0,
 };
@@ -131,7 +131,7 @@ export const CanvasProjectTabs: React.FC<CanvasProjectTabsProps> = ({
                   boxSizing: 'border-box',
                   height: useCompactTabs ? 26 : 28,
                   borderRadius: 5,
-                  border: isActive ? '1px solid #049484' : '1px solid var(--v-border)',
+                  border: isActive ? '1px solid var(--v-brand)' : '1px solid var(--v-border)',
                   background: isActive ? 'var(--v-uml-primary-soft)' : 'var(--v-surface-hover)',
                   cursor: 'pointer',
                   flexShrink: 0,
@@ -160,7 +160,7 @@ export const CanvasProjectTabs: React.FC<CanvasProjectTabsProps> = ({
                   style={{
                     fontSize: useCompactTabs ? 11 : 12,
                     fontWeight: isActive ? 700 : 500,
-                    color: isActive ? '#049484' : 'var(--v-text-muted)',
+                    color: isActive ? 'var(--v-brand)' : 'var(--v-text-muted)',
                     whiteSpace: 'nowrap',
                     flex: '1 1 auto',
                     minWidth: 0,

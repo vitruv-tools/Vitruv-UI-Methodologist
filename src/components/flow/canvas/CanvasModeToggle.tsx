@@ -72,7 +72,7 @@ export const CanvasModeToggle: React.FC<CanvasModeToggleProps> = ({
         flexDirection: 'column',
         alignItems: 'center',
         gap: 4,
-        fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+        fontFamily: 'var(--v-font-sans)',
       }}
     >
       <div
@@ -80,7 +80,7 @@ export const CanvasModeToggle: React.FC<CanvasModeToggleProps> = ({
           display: 'flex',
           alignItems: 'center',
           background: 'var(--v-chrome-bg)',
-          borderRadius: 8,
+          borderRadius: 'var(--v-radius-control)',
           boxShadow: '0 4px 16px rgba(0,0,0,0.13), 0 0 0 1px var(--v-card-border)',
           height: 44,
           padding: '0 4px',
@@ -100,9 +100,9 @@ export const CanvasModeToggle: React.FC<CanvasModeToggleProps> = ({
                 gap: 6,
                 height: 34,
                 padding: '0 12px',
-                border: isActive ? '1px solid #049484' : '1px solid transparent',
+                border: isActive ? '1px solid var(--v-brand)' : '1px solid transparent',
                 borderRadius: 6,
-                background: isActive ? '#049484' : 'transparent',
+                background: isActive ? 'var(--v-brand)' : 'transparent',
                 color: isActive ? '#ffffff' : 'var(--v-text-muted)',
                 fontSize: 12,
                 fontWeight: 600,

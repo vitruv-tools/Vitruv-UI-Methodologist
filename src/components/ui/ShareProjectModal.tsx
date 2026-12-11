@@ -199,7 +199,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                           alignItems: 'center',
                           gap: 10,
                           padding: '8px 10px',
-                          borderRadius: 8,
+                          borderRadius: 'var(--v-radius-control)',
                           border: '1px solid var(--v-border-subtle)',
                           background: 'var(--v-surface-hover)',
                         }}

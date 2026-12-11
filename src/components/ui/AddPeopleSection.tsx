@@ -247,7 +247,7 @@ export const AddPeopleSection: React.FC<AddPeopleSectionProps> = ({
       </div>
 
       {role === 'MEMBER' && query.trim() && (
-        <div style={{ border: '1px solid var(--v-border)', borderRadius: 8, overflow: 'hidden' }}>
+        <div style={{ border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', overflow: 'hidden' }}>
           {searching && <p style={mutedText}>Searching…</p>}
           {!searching && searchResults.length === 0 && <p style={mutedText}>No matching users</p>}
           {!searching && searchResults.length > 0 && (

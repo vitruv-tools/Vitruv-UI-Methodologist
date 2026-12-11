@@ -149,7 +149,7 @@ export const CanvasAccountMenu: React.FC<CanvasAccountMenuProps> = ({
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--v-text)', whiteSpace: 'nowrap' }}>
                   {account.displayName}
                 </div>
-                <div style={{ fontSize: 11, color: '#049484', fontWeight: 600, marginTop: 1 }}>Methodologist</div>
+                <div style={{ fontSize: 11, color: 'var(--v-brand)', fontWeight: 600, marginTop: 1 }}>Methodologist</div>
               </div>
             </div>
 

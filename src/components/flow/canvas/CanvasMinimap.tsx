@@ -38,7 +38,7 @@ function renderCircleOverlay(
   if (cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) return null;
   return (
     <circle cx={cx} cy={cy} r={r}
-      fill="rgba(4,148,132,0.05)" stroke="rgba(4,148,132,0.45)"
+      fill="color-mix(in srgb, var(--v-brand) 5%, transparent)" stroke="color-mix(in srgb, var(--v-brand) 45%, transparent)"
       strokeWidth={1.5} strokeDasharray="4 3"
     />
   );
@@ -171,7 +171,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
   });
   if (circle && circle.r > 0) {
     const ind = edgeIndicatorPos(toX(circle.cx), toY(circle.cy), width, height);
-    if (ind) indicators.push({ id: 'circle-overlay', ...ind, color: 'rgba(4,148,132,0.85)' });
+    if (ind) indicators.push({ id: 'circle-overlay', ...ind, color: 'color-mix(in srgb, var(--v-brand) 85%, transparent)' });
   }
 
   const boxes = items.filter(i => i.kind !== 'eobject');
@@ -181,7 +181,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
     <div style={{
       position: 'absolute', right: 60, bottom: 16,
       width, height, zIndex: 30,
-      background: 'var(--v-surface)', borderRadius: 8,
+      background: 'var(--v-surface)', borderRadius: 'var(--v-radius-control)',
       border: '1px solid var(--v-border)',
       boxShadow: 'var(--v-card-shadow)',
       overflow: 'hidden',

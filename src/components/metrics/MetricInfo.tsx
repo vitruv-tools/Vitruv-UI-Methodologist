@@ -129,7 +129,7 @@ export const MetricInfo: React.FC<{ id: MetricId }> = ({ id }) => {
             boxSizing: 'border-box',
             pointerEvents: 'none',
             padding: '10px 12px',
-            borderRadius: 8,
+            borderRadius: 'var(--v-radius-control)',
             background: '#0f172a',
             color: '#ffffff',
             fontFamily: APP_FONT,

@@ -1,3 +1,19 @@
+/*
+ * Theme-independent tokens: brand colour, font stacks and radii. Components use these instead of
+ * literals, so a deployment can re-brand by overriding them in one place. Alpha variants of the
+ * brand colour are written as color-mix(in srgb, var(--v-brand) N%, transparent).
+ */
+:root {
+  --v-brand: #049484;
+  --v-brand-strong: #037368;
+  --v-brand-bright: #06b89e;
+  --v-brand-muted: #7fc4bc;
+  --v-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --v-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --v-radius-control: 8px;
+  --v-radius-card: 12px;
+}
+
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -83,7 +99,7 @@
   --v-scrollbar-track: #0f172a;
   --v-scrollbar-thumb: #64748b;
   --v-scrollbar-thumb-hover: #94a3b8;
-  --v-uml-primary-soft: rgba(4, 148, 132, 0.18);
+  --v-uml-primary-soft: color-mix(in srgb, var(--v-brand) 18%, transparent);
   --v-uml-primary-border: #0f766e;
   --v-uml-edge: #5eead4;
   --v-uml-edge-halo: #0f172a;
@@ -110,7 +126,7 @@
   --v-info-text: #93c5fd;
   --v-disabled-bg: #334155;
   --v-disabled-text: #64748b;
-  --v-brand-soft: rgba(4, 148, 132, 0.16);
+  --v-brand-soft: color-mix(in srgb, var(--v-brand) 16%, transparent);
 }
 
 html,
@@ -136,12 +152,12 @@ body,
 
 .themed-scroll::-webkit-scrollbar-track {
   background: var(--v-scrollbar-track);
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
 }
 
 .themed-scroll::-webkit-scrollbar-thumb {
   background: var(--v-scrollbar-thumb);
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
   border: 2px solid var(--v-scrollbar-track);
 }
 

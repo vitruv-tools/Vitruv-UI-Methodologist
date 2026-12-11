@@ -50,7 +50,7 @@ const CollaboratorStackButton: React.FC<CollaboratorStackButtonProps> = ({
       cursor: 'pointer',
       padding: '4px 10px 4px 6px',
       border: 'none',
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       background: open ? 'var(--v-chrome-hover)' : 'transparent',
       transition: 'background 0.15s',
     }}
@@ -129,8 +129,8 @@ export const CanvasProjectAccessControls: React.FC<CanvasProjectAccessControlsPr
     id: 'me',
     initials,
     name: displayName,
-    color: 'linear-gradient(135deg, #049484, #06b89e)',
-    ringColor: '#049484',
+    color: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
+    ringColor: 'var(--v-brand)',
   };
   const accountDisplay: CanvasAccountDisplay = {
     initials: myAccount.initials,
@@ -255,7 +255,7 @@ const ShareBtn: React.FC<{ onClick: () => void }> = ({ onClick }) => {
       onMouseLeave={() => setHov(false)}
       style={{
         height: 30, padding: '0 12px', border: 'none', borderRadius: 6,
-        background: hov ? '#038472' : '#049484',
+        background: hov ? '#038472' : 'var(--v-brand)',
         color: '#ffffff', fontSize: 12, fontWeight: 700,
         cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
         whiteSpace: 'nowrap', transition: 'background 0.15s', flexShrink: 0,
@@ -271,7 +271,7 @@ const rightPillStyle: React.CSSProperties = {
   position: 'absolute',
   top: 14,
   right: 14,
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   zIndex: 400,
   background: 'var(--v-chrome-bg)',
   boxShadow: '0 4px 16px rgba(0,0,0,0.13), 0 0 0 1px rgba(0,0,0,0.07)',

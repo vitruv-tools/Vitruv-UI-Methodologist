@@ -37,7 +37,7 @@ const T = {
   border: 'var(--v-border)',
   borderSubtle: 'var(--v-border-subtle)',
   cardBorder: 'var(--v-card-border)',
-  brand: '#049484',
+  brand: 'var(--v-brand)',
 };
 
 export interface MethodologistMetricsViewProps {
@@ -704,7 +704,7 @@ export const MethodologistMetricsView: React.FC<MethodologistMetricsViewProps> =
         flexDirection: 'column',
         background: T.mutedBg,
         border: `1px solid ${T.border}`,
-        borderRadius: 12,
+        borderRadius: 'var(--v-radius-card)',
         fontFamily: APP_FONT,
         overflow: 'hidden',
         boxSizing: 'border-box',

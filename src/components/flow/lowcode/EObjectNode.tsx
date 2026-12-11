@@ -58,7 +58,7 @@ const EObjectNode: React.FC<NodeProps<EObjectNodeData>> = ({ data, selected }) =
         background: 'var(--v-uml-box-bg)',
         color: 'var(--v-uml-box-text)',
         boxShadow: selected
-          ? '0 0 0 2px rgba(4,148,132,0.27), 0 4px 12px rgba(0,0,0,0.18)'
+          ? '0 0 0 2px color-mix(in srgb, var(--v-brand) 27%, transparent), 0 4px 12px rgba(0,0,0,0.18)'
           : '0 1px 4px rgba(0,0,0,0.08)',
         overflow: 'visible',
         fontSize: 12,

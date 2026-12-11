@@ -41,7 +41,7 @@ const FeaturePill: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon,
     borderRadius: 20,
     fontSize: 13, fontWeight: 500, color: 'var(--v-text)',
   }}>
-    <span style={{ color: '#049484', display: 'flex' }}>{icon}</span>
+    <span style={{ color: 'var(--v-brand)', display: 'flex' }}>{icon}</span>
     {label}
   </div>
 );
@@ -109,7 +109,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ title, subtitle, items, cta, 
               {[60, 90, 50, 70].map((w) => (
                 <div key={w} style={{
                   height: 5, borderRadius: 3,
-                  background: w === 60 ? `${accent}55` : 'var(--v-border)',
+                  background: w === 60 ? `color-mix(in srgb, ${accent} 33.3%, transparent)` : 'var(--v-border)',
                   width: `${w}%`,
                 }} />
               ))}
@@ -174,16 +174,16 @@ export const LandingView: React.FC<LandingViewProps> = ({ userName, onNavigate }
           {/* Badge */}
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: 8,
-            background: 'rgba(4,148,132,0.10)',
-            border: '1px solid rgba(4,148,132,0.25)',
+            background: 'color-mix(in srgb, var(--v-brand) 10%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--v-brand) 25%, transparent)',
             borderRadius: 20, padding: '5px 14px',
-            fontSize: 11, fontWeight: 700, color: '#049484',
+            fontSize: 11, fontWeight: 700, color: 'var(--v-brand)',
             letterSpacing: '0.06em', width: 'fit-content',
           }}>
             <span style={{
               width: 6, height: 6, borderRadius: '50%',
-              background: '#049484',
-              boxShadow: '0 0 0 3px rgba(4,148,132,0.25)',
+              background: 'var(--v-brand)',
+              boxShadow: '0 0 0 3px color-mix(in srgb, var(--v-brand) 25%, transparent)',
               display: 'inline-block',
             }} aria-hidden="true" />
             <span>VITRUVIUS MODELER · KIT DSiS</span>
@@ -264,7 +264,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ userName, onNavigate }
             cta="Open"
             footerLink="Create new project..."
             onNavigate={() => onNavigate('projects')}
-            accent="#049484"
+            accent="var(--v-brand)"
           />
         </div>
 

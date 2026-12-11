@@ -80,7 +80,7 @@ function getDiagramToolButtonStyle(params: {
     minWidth: hasLabel ? 76 : 34,
     padding: hasLabel ? '0 10px' : 0,
     border: `1px solid ${params.active ? UML.primary : UML.border}`,
-    borderRadius: 8,
+    borderRadius: 'var(--v-radius-control)',
     background,
     color,
     boxShadow,
@@ -211,7 +211,7 @@ export const UMLDiagramToolbar = ({
       borderRadius: 10,
       background: 'var(--v-chrome-bg)',
       border: `1px solid ${UML.primaryBorder}`,
-      boxShadow: `0 4px 14px ${UML.primaryRing}, 0 0 0 1px rgba(4,148,132,0.05)`,
+      boxShadow: `0 4px 14px ${UML.primaryRing}, 0 0 0 1px color-mix(in srgb, var(--v-brand) 5%, transparent)`,
     }}
   >
     <DiagramToolButton title="Add class" active={false} onClick={onAddClass} label="Class">

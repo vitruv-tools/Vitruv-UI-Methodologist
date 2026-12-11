@@ -85,7 +85,7 @@ const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick, badgeCo
 
   let background = 'transparent';
   if (active) {
-    background = 'rgba(4,148,132,0.15)';
+    background = 'color-mix(in srgb, var(--v-brand) 15%, transparent)';
   } else if (hovered) {
     background = 'rgba(255,255,255,0.05)';
   }
@@ -104,7 +104,7 @@ const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick, badgeCo
       onMouseLeave={() => setHovered(false)}
       style={{
         display: 'flex', alignItems: 'center', gap: 10,
-        width: '100%', padding: '9px 12px', borderRadius: 8, border: 'none',
+        width: '100%', padding: '9px 12px', borderRadius: 'var(--v-radius-control)', border: 'none',
         background,
         color,
         fontSize: 14, fontWeight: active ? 600 : 400,
@@ -222,7 +222,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
   let userCardBackground = 'transparent';
   if (menuOpen) {
-    userCardBackground = 'rgba(4,148,132,0.12)';
+    userCardBackground = 'color-mix(in srgb, var(--v-brand) 12%, transparent)';
   } else if (userHovered) {
     userCardBackground = 'rgba(255,255,255,0.06)';
   }
@@ -259,11 +259,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           }}
           title="Back to home"
         >
-          <img src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`} alt="Vitruvius" style={{ width: 32, height: 32, borderRadius: 8, flexShrink: 0 }} />
+          <img src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`} alt="Vitruvius" style={{ width: 32, height: 32, borderRadius: 'var(--v-radius-control)', flexShrink: 0 }} />
           <span style={{
             color: '#ffffff', fontWeight: 700, fontSize: 18,
             letterSpacing: '-0.01em', marginTop: 3,
-            fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+            fontFamily: 'var(--v-font-sans)',
           }}>
             Vitruvius
           </span>
@@ -307,7 +307,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             }}>
               <div style={{
                 width: 38, height: 38, borderRadius: '50%',
-                background: 'linear-gradient(135deg, #049484, #06b89e)',
+                background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: 13, fontWeight: 700, color: '#fff', flexShrink: 0,
               }}>
@@ -350,14 +350,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             onMouseLeave={() => setUserHovered(false)}
             style={{
               display: 'flex', alignItems: 'center', gap: 10,
-              width: '100%', padding: '8px 6px', borderRadius: 8, border: 'none',
+              width: '100%', padding: '8px 6px', borderRadius: 'var(--v-radius-control)', border: 'none',
               background: userCardBackground,
               cursor: 'pointer', transition: 'background 0.15s ease', textAlign: 'left',
             }}
           >
             <div style={{
               width: 36, height: 36, borderRadius: '50%',
-              background: 'linear-gradient(135deg, #049484, #06b89e)',
+              background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: 13, fontWeight: 700, color: '#fff', flexShrink: 0,
             }}>

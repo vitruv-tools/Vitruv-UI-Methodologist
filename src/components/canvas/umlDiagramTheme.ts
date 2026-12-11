@@ -13,10 +13,10 @@ export const WORKSPACE_DOT_BACKGROUND: CSSProperties = {
 
 /** Vitruv design tokens — aligned with Model Library / canvas UI */
 export const UML = {
-  primary: '#049484',
+  primary: 'var(--v-brand)',
   primarySoft: 'var(--v-uml-primary-soft, #ecfdf5)',
   primaryBorder: 'var(--v-uml-primary-border, #a7f3d0)',
-  primaryRing: 'rgba(4,148,132,0.2)',
+  primaryRing: 'color-mix(in srgb, var(--v-brand) 20%, transparent)',
   ink: 'var(--v-text)',
   text: 'var(--v-text-secondary)',
   textMuted: 'var(--v-text-muted)',
@@ -34,6 +34,6 @@ export const UML = {
   boxText: 'var(--v-uml-box-text, #0f172a)',
   boxTextMuted: 'var(--v-uml-box-text-muted, #64748b)',
   boxBorder: 'var(--v-uml-box-border, #cbd5e1)',
-  fontSans: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
-  fontMono: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+  fontSans: 'var(--v-font-sans)',
+  fontMono: 'var(--v-font-mono)',
 } as const;

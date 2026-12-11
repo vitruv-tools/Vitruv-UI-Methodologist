@@ -47,7 +47,7 @@ export const UMLDiagramEmptyState: FC<UMLDiagramEmptyStateProps> = ({
         type="button"
         onClick={onAddClass}
         style={{
-          padding: '8px 14px', border: '1px solid #e2e8f0', borderRadius: 8,
+          padding: '8px 14px', border: '1px solid #e2e8f0', borderRadius: 'var(--v-radius-control)',
           background: '#fff', color: '#374151', fontSize: 12, fontWeight: 600, cursor: 'pointer',
         }}
       >
@@ -171,7 +171,7 @@ export const UMLDiagramSaveMessageBanner: FC<UMLDiagramSaveMessageBannerProps> =
       transform: 'translateX(-50%)',
       zIndex: 50,
       padding: '8px 16px',
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       background: success ? '#ecfdf5' : '#fef2f2',
       border: `1px solid ${success ? '#86efac' : '#fecaca'}`,
       color: success ? '#15803d' : '#dc2626',
@@ -209,7 +209,7 @@ export const UMLDiagramValidationBanner: FC<UMLDiagramValidationBannerProps> = (
         right: inset.right,
         zIndex: 31,
         padding: '8px 12px',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         background: '#fffbeb',
         border: '1px solid #fcd34d',
         color: '#92400e',

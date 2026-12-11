@@ -25,7 +25,7 @@ function getSegmentedButtonStyle(
 ): React.CSSProperties {
   if (tone === 'onDark') {
     return {
-      background: active ? 'rgba(4,148,132,0.28)' : 'transparent',
+      background: active ? 'color-mix(in srgb, var(--v-brand) 28%, transparent)' : 'transparent',
       color: active ? '#ffffff' : 'rgba(255,255,255,0.62)',
     };
   }
@@ -56,7 +56,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           margin: 0,
           minWidth: 0,
           padding: 3,
-          borderRadius: 8,
+          borderRadius: 'var(--v-radius-control)',
           background: tone === 'onDark' ? 'rgba(255,255,255,0.06)' : 'var(--v-surface-muted)',
           border: tone === 'onDark' ? '1px solid rgba(255,255,255,0.10)' : '1px solid var(--v-border)',
           boxSizing: 'border-box',

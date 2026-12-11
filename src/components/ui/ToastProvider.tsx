@@ -37,7 +37,7 @@ const baseToastStyle: React.CSSProperties = {
   minWidth: 280,
   maxWidth: 420,
   padding: '10px 12px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   border: '1px solid transparent',
   boxShadow: '0 10px 20px rgba(0,0,0,0.15)',
   color: '#1f2937',

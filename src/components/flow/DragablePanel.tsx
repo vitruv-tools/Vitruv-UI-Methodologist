@@ -134,7 +134,7 @@ const DragablePanel: React.FC<DragablePanelProps> = ({
           top: position.y,
           width: minimized ? 260 : 360,
           background: 'var(--v-surface)',
-          borderRadius: 8,
+          borderRadius: 'var(--v-radius-control)',
           boxShadow: 'var(--v-card-shadow)',
           border: '1px solid var(--v-border)',
           color: 'var(--v-text)',

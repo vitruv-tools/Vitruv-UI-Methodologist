@@ -38,7 +38,7 @@ const getPasswordBarColor = (score: number): string => {
     case 2: return '#f59e0b';
     case 3: return '#eab308';
     case 4: return '#1f9f92';
-    case 5: return '#037368';
+    case 5: return 'var(--v-brand-strong)';
     default: return '#dc2626';
   }
 };
@@ -187,7 +187,7 @@ export function SignUp({ onSignUpSuccess, onSwitchToSignIn }: Readonly<SignUpPro
         <AuthErrorBanner message={error} />
 
         {isSuccess && (
-          <div style={{ padding: '16px', background: 'linear-gradient(135deg, #d5f4e6 0%, #c8f0df 100%)', border: '2px solid #10b981', borderRadius: 12, marginBottom: 20 }}>
+          <div style={{ padding: '16px', background: 'linear-gradient(135deg, #d5f4e6 0%, #c8f0df 100%)', border: '2px solid #10b981', borderRadius: 'var(--v-radius-card)', marginBottom: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ fontSize: 24 }}>✅</span>
               <div>
