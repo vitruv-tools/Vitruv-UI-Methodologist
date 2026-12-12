@@ -68,6 +68,8 @@ interface SidebarButtonProps {
   disabled?: boolean;
   loading?: boolean;
   color?: string;
+  /** Marks the button for the project tour (`data-tour`). */
+  tourId?: string;
 }
 
 function getSidebarButtonBackground(
@@ -102,6 +104,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
   disabled,
   loading,
   color,
+  tourId,
 }) => {
   const [hovered, setHovered] = useState(false);
   const activeColor = color || '#049484';
@@ -115,6 +118,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
       <button
         type="button"
         aria-label={ariaLabel}
+        data-tour={tourId}
         onClick={disabled ? undefined : onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -330,6 +334,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         <div ref={downloadMenuRef} style={{ position: 'relative' }}>
           <SidebarButton
             label="Download"
+            tourId="download"
             description="Export this project"
             onClick={() => setShowDownloadMenu(current => !current)}
             loading={downloading}
@@ -395,6 +400,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {!readOnly && (
           <SidebarButton
             label="Check build"
+            tourId="check-build"
             description="Verify the project compiles successfully"
             onClick={onCheckBuild}
             loading={checkingBuild}
@@ -410,6 +416,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {readOnly && (
           <SidebarButton
             label="View reaction"
+            tourId="view-reaction"
             description="Select a connection line, then click to open the code"
             onClick={() => onOpenReactionEditor?.()}
           >
@@ -434,6 +441,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {!readOnly && (
           <SidebarButton
             label="Add meta-models"
+            tourId="add-meta-models"
             description="Open the meta-model drawer to add models to the canvas"
             onClick={onToggleModelDrawer}
           >
