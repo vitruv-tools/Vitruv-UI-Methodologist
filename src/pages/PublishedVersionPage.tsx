@@ -70,7 +70,7 @@ export const PublishedVersionPage: React.FC = () => {
     const metaModels = project.metaModels ?? [];
     let cancelled = false;
     void (async () => {
-      await dispatchWorkspaceMetaModels(metaModels);
+      await dispatchWorkspaceMetaModels(metaModels, () => cancelled);
       if (cancelled) return;
       await waitForMetaModelsOnCanvas(() => canvasRef.current?.getNodes?.() ?? [], metaModels);
       if (cancelled) return;

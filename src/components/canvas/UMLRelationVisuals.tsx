@@ -1,11 +1,11 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { UMLRelationship } from '../../utils/ecoreToUml';
+import type { MultiplicityBadge, Point } from '../../utils/umlDiagramGeometry';
 import {
-  bridgedLinePathD,
-  type LineBridge,
-  type MultiplicityBadge,
-  type Point,
-} from '../../utils/umlDiagramGeometry';
+  bridgedPolylinePathD,
+  polylineMidpoint,
+  type PolylineBridge,
+} from '../../utils/umlPolylineGeometry';
 import { UML } from './umlDiagramTheme';
 
 export type UmlRelationEdgeState = 'default' | 'hovered' | 'selected';
@@ -72,37 +72,71 @@ function getDirectionMarkerSize(type: UMLRelationship['type']): number {
   return type === 'composition' ? 20 : 18;
 }
 
-function getDirectionMarkerAnchor(anchor: Point): Point {
-  return anchor;
+/** Distance from the marker's center to its tip: the diamond spans 12 of its 14 viewBox units. */
+function getDirectionMarkerTipOffset(type: UMLRelationship['type']): number {
+  const size = getDirectionMarkerSize(type);
+  return type === 'composition' ? (size * 6) / 14 : size / 2;
+}
+
+/** Length of the arrowhead or diamond along its line; the line ends under the marker. */
+export function getUmlRelationMarkerLength(type: UMLRelationship['type']): number {
+  return 2 * getDirectionMarkerTipOffset(type);
+}
+
+/**
+ * Center of the marker: half a marker away from the box border, so its tip touches the border
+ * instead of reaching into the box.
+ */
+function getDirectionMarkerAnchor(
+  side: UmlRelationDirectionMarkerSide,
+  lineStart: Point,
+  lineEnd: Point,
+  tipOffset: number,
+): Point {
+  const length = Math.hypot(lineEnd.x - lineStart.x, lineEnd.y - lineStart.y);
+  const anchor = side === 'start' ? lineStart : lineEnd;
+  if (length < 0.0001) return anchor;
+  const toward = side === 'start' ? 1 : -1;
+  const shift = Math.min(tipOffset, length / 2) * toward;
+  return {
+    x: anchor.x + ((lineEnd.x - lineStart.x) / length) * shift,
+    y: anchor.y + ((lineEnd.y - lineStart.y) / length) * shift,
+  };
 }
 
 export interface UMLRelationLineProps {
   rel: UMLRelationship;
-  p1: Point;
-  p2: Point;
-  drawP1: Point;
-  drawP2: Point;
-  bridges: LineBridge[];
+  /** Drawn line, including bend points of routed edges. */
+  points: Point[];
+  bridges: PolylineBridge[];
   state: UmlRelationEdgeState;
+  /** Draw the relationship name next to the line. Defaults to true. */
+  showLabel?: boolean;
+  /** Fade the line out, e.g. when it is outside the highlighted neighborhood. */
+  dimmed?: boolean;
 }
 
 export const UMLRelationLine = ({
   rel,
-  p1,
-  p2,
-  drawP1,
-  drawP2,
+  points,
   bridges,
   state,
+  showLabel = true,
+  dimmed = false,
 }: UMLRelationLineProps) => {
   const strokeColor = UML_RELATION_EDGE_COLORS[state];
   const strokeWidth = UML_RELATION_EDGE_WIDTHS[state];
-  const haloPath = bridgedLinePathD(drawP1, drawP2, bridges);
-  const midpointX = (p1.x + p2.x) / 2;
-  const midpointY = (p1.y + p2.y) / 2;
+  const haloPath = bridgedPolylinePathD(points, bridges);
+  const { x: midpointX, y: midpointY } = polylineMidpoint(points);
 
   return (
-    <g data-rel-line data-testid="uml-relation-line" style={{ pointerEvents: 'none' }}>
+    <g
+      data-rel-line
+      data-testid="uml-relation-line"
+      data-rel-dimmed={dimmed || undefined}
+      opacity={dimmed ? 0.15 : 1}
+      style={{ pointerEvents: 'none' }}
+    >
       <path
         d={haloPath}
         fill="none"
@@ -119,7 +153,7 @@ export const UMLRelationLine = ({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {rel.label && (
+      {showLabel && rel.label && (
         <text
           x={midpointX}
           y={midpointY - 5}
@@ -141,9 +175,8 @@ export const UMLRelationLine = ({
 
 export interface UMLRelationHitTargetProps {
   relId: string;
-  drawP1: Point;
-  drawP2: Point;
-  bridges: LineBridge[];
+  points: Point[];
+  bridges: PolylineBridge[];
   onRelClick: (event: ReactMouseEvent) => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
@@ -152,14 +185,13 @@ export interface UMLRelationHitTargetProps {
 /** Wide invisible stroke above class boxes — fixes clicks blocked by class z-order. */
 export const UMLRelationHitTarget = ({
   relId,
-  drawP1,
-  drawP2,
+  points,
   bridges,
   onRelClick,
   onMouseEnter,
   onMouseLeave,
 }: UMLRelationHitTargetProps) => {
-  const path = bridgedLinePathD(drawP1, drawP2, bridges);
+  const path = bridgedPolylinePathD(points, bridges);
 
   return (
     <path
@@ -183,13 +215,15 @@ export const UMLRelationHitTarget = ({
 export interface UMLMultiplicityBadgeProps {
   badge: MultiplicityBadge;
   strokeColor: string;
+  opacity?: number;
 }
 
 export const UMLMultiplicityBadge = ({
   badge,
   strokeColor,
+  opacity = 1,
 }: UMLMultiplicityBadgeProps) => (
-  <g data-mult-badge data-testid="uml-multiplicity-badge" pointerEvents="none">
+  <g data-mult-badge data-testid="uml-multiplicity-badge" pointerEvents="none" opacity={opacity}>
     <rect
       x={badge.x - 18}
       y={badge.y - 12}
@@ -222,6 +256,7 @@ export interface UMLRelationDirectionMarkerProps {
   onRelClick: (event: ReactMouseEvent) => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
+  opacity?: number;
 }
 
 export const UMLRelationDirectionMarker = ({
@@ -229,6 +264,7 @@ export const UMLRelationDirectionMarker = ({
   lineStart,
   lineEnd,
   color,
+  opacity = 1,
   onRelClick,
   onMouseEnter,
   onMouseLeave,
@@ -243,9 +279,8 @@ export const UMLRelationDirectionMarker = ({
     rotation: number,
     markerKey: string,
   ) => {
-    const lineAnchor = side === 'start' ? lineStart : lineEnd;
-    const { x, y } = getDirectionMarkerAnchor(lineAnchor);
     const markerSize = getDirectionMarkerSize(rel.type);
+    const { x, y } = getDirectionMarkerAnchor(side, lineStart, lineEnd, getDirectionMarkerTipOffset(rel.type));
     const viewBox = getDirectionMarkerViewBox(rel.type);
 
     return (
@@ -265,6 +300,7 @@ export const UMLRelationDirectionMarker = ({
           pointerEvents: 'auto',
           cursor: 'pointer',
           zIndex: 5,
+          opacity,
           lineHeight: 0,
           border: 'none',
           background: 'transparent',

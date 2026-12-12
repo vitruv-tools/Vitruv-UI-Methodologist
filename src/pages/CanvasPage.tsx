@@ -234,8 +234,8 @@ async function syncVsumApiRole(
 
 interface HydrateCanvasWorkspaceParams {
   details: VsumDetails;
-  forInstanceId?: string;
-  activeInstanceId: string | null;
+  /** True once this load no longer matters, e.g. because the page was left. */
+  isStale: () => boolean;
   flowCanvasRef: React.RefObject<{
     getNodes?: () => Node[];
     getEdges?: () => Edge[];
@@ -251,11 +251,22 @@ interface HydrateCanvasWorkspaceParams {
   setPublicLibraryModels: React.Dispatch<React.SetStateAction<DrawerModel[]>>;
 }
 
+/**
+ * Whether a hydration should stop: its tab is no longer the active one, or the page was left.
+ * Reads the refs on every check, since both can change while the files load.
+ */
+function hydrationStaleCheck(
+  forInstanceId: string | undefined,
+  activeInstanceIdRef: React.RefObject<string | null>,
+  pageMountedRef: React.RefObject<boolean>,
+): () => boolean {
+  return () => !pageMountedRef.current || isStaleTabLoad(forInstanceId, activeInstanceIdRef.current);
+}
+
 async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Promise<boolean> {
   const {
     details,
-    forInstanceId,
-    activeInstanceId,
+    isStale,
     flowCanvasRef,
     canvasMode,
     setConstraintsNodes,
@@ -265,14 +276,12 @@ async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Pro
     setMyLibraryModels,
     setPublicLibraryModels,
   } = params;
-  const isStale = () => isStaleTabLoad(forInstanceId, activeInstanceId);
-
   const { myModels, publicModels } = await fetchLibraryDrawerModels();
   setMyLibraryModels(myModels);
   setPublicLibraryModels(publicModels);
   if (isStale()) return false;
 
-  await dispatchWorkspaceMetaModels(details.metaModels || []);
+  await dispatchWorkspaceMetaModels(details.metaModels || [], isStale);
   if (isStale()) return false;
 
   await waitForMetaModelsOnCanvas(
@@ -449,6 +458,14 @@ export const CanvasPage: React.FC = () => {
   openTabsRef.current = openTabs;
   const activeInstanceIdRef = useRef(activeInstanceId);
   activeInstanceIdRef.current = activeInstanceId;
+  /** False once the page was left, so a project still loading stops adding boxes. */
+  const pageMountedRef = useRef(true);
+  useEffect(() => {
+    pageMountedRef.current = true;
+    return () => {
+      pageMountedRef.current = false;
+    };
+  }, []);
   const loadingTabRef = useRef<string | null>(null);
   /** Tab the tab-switch effect last restored or loaded. */
   const shownInstanceIdRef = useRef<string | null>(null);
@@ -1181,8 +1198,7 @@ export const CanvasPage: React.FC = () => {
 
       const hydrated = await hydrateCanvasWorkspace({
         details,
-        forInstanceId,
-        activeInstanceId: activeInstanceIdRef.current,
+        isStale: hydrationStaleCheck(forInstanceId, activeInstanceIdRef, pageMountedRef),
         flowCanvasRef,
         canvasMode: canvasModeRef.current,
         setConstraintsNodes,

@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  isClassNameTaken,
   nextUniqueClassName,
   removeAttributeFromClass,
   removeOperationFromClass,
@@ -30,6 +31,7 @@ import {
   nextUniqueOperationName,
   normalizeAttributeTypeDisplay,
   normalizeOperationReturnType,
+  UML_NEW_CLASS_ORIGIN,
 } from '../utils/ecoreToUml';
 import {
   sanitizeUmlClassId,
@@ -50,6 +52,10 @@ export interface UseUmlDiagramPrimaryEditingOptions {
   getCurrentLayoutOffset: () => { offsetX: number; offsetY: number };
   /** Currently selected classes; dragging one of them moves all of them. */
   getSelectedClassIds?: () => string[];
+  /** Names of the file's enums and data types, which a class must not take. */
+  reservedClassNames?: readonly string[];
+  /** Called instead of renaming when the new class name is already taken. */
+  onClassNameRejected?: (name: string) => void;
 }
 
 export interface UseUmlDiagramPrimaryEditingResult {
@@ -105,6 +111,8 @@ export interface UseUmlDiagramPrimaryEditingResult {
   ) => void;
 }
 
+const NO_RESERVED_NAMES: readonly string[] = [];
+
 export function useUmlDiagramPrimaryEditing(
   {
     classes,
@@ -119,6 +127,8 @@ export function useUmlDiagramPrimaryEditing(
     getCurrentViewport,
     getCurrentLayoutOffset,
     getSelectedClassIds,
+    reservedClassNames = NO_RESERVED_NAMES,
+    onClassNameRejected,
   }: UseUmlDiagramPrimaryEditingOptions,
 ): UseUmlDiagramPrimaryEditingResult {
   const [edit, setEdit] = useState<UmlDiagramEditState | null>(null);
@@ -136,6 +146,11 @@ export function useUmlDiagramPrimaryEditing(
     const trimmed = name.trim();
     if (!trimmed) {
       setEdit(null);
+      return;
+    }
+    if (isClassNameTaken(classesRef.current, trimmed, classId, reservedClassNames)) {
+      setEdit(null);
+      onClassNameRejected?.(trimmed);
       return;
     }
     recordChange();
@@ -164,6 +179,8 @@ export function useUmlDiagramPrimaryEditing(
     setConnectSourceId,
     setRelationships,
     setSelectedClassId,
+    reservedClassNames,
+    onClassNameRejected,
   ]);
 
   const saveAttribute = useCallback((
@@ -452,13 +469,15 @@ export function useUmlDiagramPrimaryEditing(
         - 72;
     }
 
-    const name = nextUniqueClassName(
-      classesRef.current.map(classItem => classItem.name),
-    );
+    const name = nextUniqueClassName([
+      ...classesRef.current.map(classItem => classItem.name),
+      ...reservedClassNames,
+    ]);
     const id = sanitizeUmlClassId(name);
     const newClass: UmlDiagramClass = {
       id,
       name,
+      originId: UML_NEW_CLASS_ORIGIN,
       isAbstract: false,
       isInterface: false,
       attributes: [],
@@ -475,6 +494,7 @@ export function useUmlDiagramPrimaryEditing(
     recordChange,
     setClasses,
     setSelectedClassId,
+    reservedClassNames,
   ]);
 
   const updateClass = useCallback((
@@ -484,6 +504,12 @@ export function useUmlDiagramPrimaryEditing(
       'name' | 'isAbstract' | 'isInterface' | 'documentation'
     >>,
   ) => {
+    const requestedName = patch.name?.trim();
+    if (requestedName
+      && isClassNameTaken(classesRef.current, requestedName, classId, reservedClassNames)) {
+      onClassNameRejected?.(requestedName);
+      return;
+    }
     recordChange();
     if (patch.name !== undefined) {
       const trimmed = patch.name.trim();
@@ -519,6 +545,8 @@ export function useUmlDiagramPrimaryEditing(
     setConnectSourceId,
     setRelationships,
     setSelectedClassId,
+    reservedClassNames,
+    onClassNameRejected,
   ]);
 
   const getInheritanceParentId = useCallback((classId: string) => (

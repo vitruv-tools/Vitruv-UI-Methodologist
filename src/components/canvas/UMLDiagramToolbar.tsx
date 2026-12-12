@@ -96,7 +96,7 @@ function getDiagramToolButtonStyle(params: {
   };
 }
 
-interface DiagramToolButtonProps {
+export interface DiagramToolButtonProps {
   title: string;
   label?: string;
   active?: boolean;
@@ -106,7 +106,8 @@ interface DiagramToolButtonProps {
   children: ReactNode;
 }
 
-const DiagramToolButton = ({
+/** Toolbar button shared by the edit and view toolbars of the UML diagram. */
+export const DiagramToolButton = ({
   title,
   label,
   active = false,
