@@ -376,6 +376,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
         <button
           type="button"
           onClick={onPublish}
+          data-tour="publish"
           disabled={publishing}
           aria-busy={publishing}
           title="Build the current state and publish it as the next version"

@@ -59,6 +59,7 @@ import {
   type CanvasUmlPanelLoadErrorMessage,
 } from '../hooks/useCanvasUmlPanels';
 import { UnsavedTabCloseDialog } from '../components/canvas/UnsavedTabCloseDialog';
+import { ProductTour } from '../components/tour/ProductTour';
 import { CanvasTabSession, OpenCanvasTab } from '../types/canvasTab';
 import { createCanvasTabInstanceId } from '../utils/canvasTabId';
 import {
@@ -2002,6 +2003,16 @@ export const CanvasPage: React.FC = () => {
         onClose={() => setShowValidationProblems(false)}
         onOpenProblem={handleOpenBuildProblem}
       />
+
+      {/* First-visit tour of the project page; hidden while Constraints or Metrics cover the canvas. */}
+      {shownState.status === 'ready' && (
+        <ProductTour
+          key={isViewOnly ? 'viewer' : 'editor'}
+          readOnly={isViewOnly}
+          autoStart={canvasMode === 'modeling'}
+          suspended={canvasMode === 'constraints' || canvasMode === 'metrics'}
+        />
+      )}
 
       {/* Popup notification */}
       {popup && (

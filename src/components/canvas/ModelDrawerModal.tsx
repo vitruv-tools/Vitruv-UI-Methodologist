@@ -38,7 +38,8 @@ export const ModelDrawerModal: React.FC<ModelDrawerModalProps> = ({
       onClick={onClose}
       style={{ ...modalBackdropStyle, zIndex: MODAL_Z_INDEX }}
     />
-    <div style={{
+    {/* The project tour waits while the drawer is open. */}
+    <div data-tour-blocker="model-drawer" style={{
       position: 'fixed',
       top: '50%', left: '50%',
       transform: 'translate(-50%, -50%)',
