@@ -64,7 +64,20 @@ describe('AuthService', () => {
     });
 
     await expect(AuthService.signUp(credentials)).rejects.toThrow(
-      'Username is already used. Please choose another username.'
+      'Username is already taken. Please choose another username.'
+    );
+  });
+
+  it('says the username is taken for the backend message of a taken username', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: false,
+      status: 409,
+      statusText: 'Conflict',
+      text: async () => JSON.stringify({ message: 'Username john is already taken.' }),
+    });
+
+    await expect(AuthService.signUp(credentials)).rejects.toThrow(
+      'Username is already taken. Please choose another username.'
     );
   });
 
@@ -192,16 +205,44 @@ describe('AuthService – additional coverage', () => {
     );
   });
 
-  it('throws 409 generic message when body does not contain username/email keywords', async () => {
+  it('shows the backend message of a 409 that names neither username nor email', async () => {
     (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 409,
       statusText: 'Conflict',
-      text: async () => JSON.stringify({ message: 'conflict detected' }),
+      text: async () => JSON.stringify({ message: 'john@example.com already exists.' }),
+    });
+
+    await expect(AuthService.signUp(credentials)).rejects.toThrow(
+      'john@example.com already exists.',
+    );
+  });
+
+  it('throws 409 generic message when the body has no message', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: false,
+      status: 409,
+      statusText: 'Conflict',
+      text: async () => '',
     });
 
     await expect(AuthService.signUp(credentials)).rejects.toThrow(
       'This username or email is already registered',
+    );
+  });
+
+  it('shows the backend message of a 400 for an invalid username', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: false,
+      status: 400,
+      statusText: 'Bad Request',
+      text: async () => JSON.stringify({
+        message: 'Username can only contain letters, numbers and . _ - @ (no spaces).',
+      }),
+    });
+
+    await expect(AuthService.signUp(credentials)).rejects.toThrow(
+      'Username can only contain letters, numbers and . _ - @ (no spaces).',
     );
   });
 
