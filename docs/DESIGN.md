@@ -478,4 +478,5 @@ Icon size conventions:
 | Toast system | `src/components/ui/ToastProvider.tsx` |
 | Table pattern | `src/components/ui/ModelLibraryTable.tsx` → `ModelLibraryTable` + `TableRow` |
 | Domain badge colors | `src/components/ui/ModelLibraryTable.tsx` → `D_THEMES` constant |
+| Metamodel card colors | `src/utils/metaModelColors.ts` → `CARD_COLORS`; override or add a domain with `--v-domain-<key>: #rrggbb` on `:root` |
 | Flow canvas + dot grid | `src/styles/global.css` → React Flow section |
