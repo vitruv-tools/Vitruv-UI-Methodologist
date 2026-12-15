@@ -381,7 +381,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
       )}
 
       {readOnly && publishing && publishingBy && (
-        <span role="status" style={latestVersionStyle}>{publishingLabel(publishingBy)}</span>
+        <output style={latestVersionStyle}>{publishingLabel(publishingBy)}</output>
       )}
 
       {!readOnly && onPublish && (

@@ -98,7 +98,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
-import { canvasCollaborationProps, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -577,8 +577,7 @@ export const CanvasPage: React.FC = () => {
     enabled: effectiveVsumRole != null,
     onNotify: showPopup,
     onFailure: showBuildFailure,
-    // Only while connected: a status kept from a lost connection may be over meanwhile.
-    sharedStatus: collaboration.connection?.synced ? collaboration.connection.publish : null,
+    sharedStatus: sharedPublishStatus(collaboration),
   });
   // The version label is only a button while there is a published version.
   const openLatestVersion = useCallback(() => openPublishedVersion(activeProjectId), [activeProjectId]);
