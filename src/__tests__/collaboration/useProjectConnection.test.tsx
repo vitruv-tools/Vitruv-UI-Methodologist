@@ -13,6 +13,7 @@ function fakeConnection() {
     status: 'connecting',
     synced: false,
     writebackError: null,
+    publish: null,
     project: new ProjectDocument(new Y.Doc()),
     generation: 0,
     lostChanges: false,

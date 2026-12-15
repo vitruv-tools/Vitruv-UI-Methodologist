@@ -99,7 +99,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
-import { canvasCollaborationProps, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -573,11 +573,12 @@ export const CanvasPage: React.FC = () => {
     });
   }, [validationProblems, canvasBuildProblems]);
 
-  const { latestVersion, publishing, publish } = useVsumPublish({
+  const { latestVersion, publishing, publishingBy, publish } = useVsumPublish({
     projectId: activeProjectId,
     enabled: effectiveVsumRole != null,
     onNotify: showPopup,
     onFailure: showBuildFailure,
+    sharedStatus: sharedPublishStatus(collaboration),
   });
   // The version label is only a button while there is a published version.
   const openLatestVersion = useCallback(() => openPublishedVersion(activeProjectId), [activeProjectId]);
@@ -1940,6 +1941,7 @@ export const CanvasPage: React.FC = () => {
         onShowValidationProblems={() => setShowValidationProblems(true)}
         onPublish={() => { void publish(); }}
         publishing={publishing}
+        publishingBy={publishingBy}
         latestVersionLabel={formatVersionLabel(latestVersion)}
         onOpenLatestVersion={openLatestVersion}
       />

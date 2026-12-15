@@ -89,6 +89,19 @@ describe('CanvasProjectControls publish', () => {
     expect(screen.getByTestId('latest-version')).toHaveTextContent('Not published yet');
   });
 
+  it('says who is publishing and disables Publish while someone else publishes', () => {
+    render(<CanvasProjectControls {...createProps()} onPublish={vi.fn()} publishing publishingBy="Ada Lovelace" latestVersionLabel={null} />);
+
+    expect(screen.getByRole('button', { name: 'Ada Lovelace is publishing…' })).toBeDisabled();
+  });
+
+  it('tells viewers who is publishing, although they cannot publish', () => {
+    render(<CanvasProjectControls {...createProps()} readOnly onPublish={vi.fn()} publishing publishingBy="Ada Lovelace" latestVersionLabel={null} />);
+
+    expect(screen.queryByRole('button', { name: /publish/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Ada Lovelace is publishing…')).toBeInTheDocument();
+  });
+
   it('opens the published version from its label, also for viewers', () => {
     const onOpenLatestVersion = vi.fn();
     render(
