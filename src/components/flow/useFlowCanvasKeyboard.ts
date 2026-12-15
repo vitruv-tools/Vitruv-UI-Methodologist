@@ -101,8 +101,9 @@ export function useFlowCanvasKeyboardShortcuts(options: KeyboardShortcutOptions)
         return;
       }
 
+      // While the UML editor is open, the key deletes a class there, not the metamodel box.
       const isDeleteKey = event.key === 'Delete' || event.key === 'Backspace';
-      if (isDeleteKey && handleDeleteKey(event)) return;
+      if (isDeleteKey && !umlModalOpen && handleDeleteKey(event)) return;
 
       const hasModifier = event.ctrlKey || event.metaKey;
       if (hasModifier && !umlModalOpen) handleUndoRedo(event);
