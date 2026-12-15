@@ -572,11 +572,13 @@ export const CanvasPage: React.FC = () => {
     });
   }, [validationProblems, canvasBuildProblems]);
 
-  const { latestVersion, publishing, publish } = useVsumPublish({
+  const { latestVersion, publishing, publishingBy, publish } = useVsumPublish({
     projectId: activeProjectId,
     enabled: effectiveVsumRole != null,
     onNotify: showPopup,
     onFailure: showBuildFailure,
+    // Only while connected: a status kept from a lost connection may be over meanwhile.
+    sharedStatus: collaboration.connection?.synced ? collaboration.connection.publish : null,
   });
   // The version label is only a button while there is a published version.
   const openLatestVersion = useCallback(() => openPublishedVersion(activeProjectId), [activeProjectId]);
@@ -1939,6 +1941,7 @@ export const CanvasPage: React.FC = () => {
         onShowValidationProblems={() => setShowValidationProblems(true)}
         onPublish={() => { void publish(); }}
         publishing={publishing}
+        publishingBy={publishingBy}
         latestVersionLabel={formatVersionLabel(latestVersion)}
         onOpenLatestVersion={openLatestVersion}
       />

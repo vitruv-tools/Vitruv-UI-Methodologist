@@ -10,6 +10,8 @@ import {
   STATUS,
   UNAUTHORIZED_CLOSE_CODE,
   WRITEBACK_ERROR,
+  PUBLISH,
+  type PublishStatus,
 } from './document';
 import { ProjectDocument } from './projectDocument';
 
@@ -80,6 +82,11 @@ export interface ConnectionSnapshot {
   synced: boolean;
   /** Why the server couldn't write the last changes back, `null` if it could. */
   writebackError: string | null;
+  /**
+   * Whether someone is publishing the project and its latest published version, as the server
+   * reports it; `null` until it did. The same object while the status doesn't change.
+   */
+  publish: PublishStatus | null;
   /**
    * The shared document. It is replaced when the connection starts again with a new document, which
    * is when {@link generation} changes. Everything built from the old one has to be built again.
@@ -172,6 +179,26 @@ interface Session {
  * token. It stops for good if the project was moved to the trash or deleted, if the user has no
  * access to it, and if the server doesn't accept the renewed token either.
  */
+/** The publish status in `value`, or `null` if it isn't one (e.g. not loaded yet). */
+function toPublishStatus(value: unknown): PublishStatus | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { running, startedBy, latestVersion } = value as Record<string, unknown>;
+  if (
+    typeof running !== 'boolean' ||
+    (startedBy !== null && typeof startedBy !== 'string') ||
+    (latestVersion !== null && typeof latestVersion !== 'number')
+  ) {
+    return null;
+  }
+  return { running, startedBy, latestVersion };
+}
+
+function samePublishStatus(a: PublishStatus, b: PublishStatus): boolean {
+  return a.running === b.running && a.startedBy === b.startedBy && a.latestVersion === b.latestVersion;
+}
+
 export function createProjectConnection(options: ProjectConnectionOptions): ProjectConnection {
   const { serverUrl, projectId, getToken, refreshToken, WebSocketPolyfill, maxBackoffMs = DEFAULT_MAX_BACKOFF_MS } = options;
   const replaceToken = options.replaceToken ?? refreshToken;
@@ -215,7 +242,12 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       const error = status.get(WRITEBACK_ERROR);
       return typeof error === 'string' ? error : null;
     };
-    const onStatus = () => update({ writebackError: readWritebackError() });
+    const readPublish = (): PublishStatus | null => {
+      const read = toPublishStatus(status.get(PUBLISH));
+      const shown = snapshot?.publish ?? null;
+      return read && shown && samePublishStatus(read, shown) ? shown : read;
+    };
+    const onStatus = () => update({ writebackError: readWritebackError(), publish: readPublish() });
     status.observe(onStatus);
 
     // The provider applies what comes from the server; every other change is the user's. It is sent
@@ -322,6 +354,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       status: 'connecting',
       synced: false,
       writebackError: null,
+      publish: null,
       failure: null,
     });
   }
@@ -337,6 +370,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     status: 'connecting',
     synced: false,
     writebackError: null,
+    publish: null,
     project: first.project,
     awareness: first.provider.awareness,
     generation: 0,
