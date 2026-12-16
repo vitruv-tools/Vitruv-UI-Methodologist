@@ -10,7 +10,5 @@ export { KeywordTagsInput } from './ui/KeywordTagsInput';
 export { ToastProvider, useToast } from './ui/ToastProvider';
 
 // Auth components
-export { SignIn } from './auth/SignIn';
-export { SignUp } from './auth/SignUp';
-export { AuthPage } from './auth/AuthPage';
-export { KeycloakRedirect } from './auth/KeycloakRedirect';
+export { LoginPage } from './auth/LoginPage';
+export { LoginCallback } from './auth/LoginCallback';

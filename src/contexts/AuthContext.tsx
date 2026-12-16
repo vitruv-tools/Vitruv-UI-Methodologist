@@ -1,16 +1,27 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from 'react';
-import { AuthService, User, SignUpCredentials } from '../services/auth';
+import { AuthService, ExpiredLoginError, LoginOptions, UnknownLoginResponseError, User } from '../services/auth';
 import { apiService } from '../services/api';
 import { useTokenRefresh } from '../hooks/useTokenRefresh';
 import { parseJwtToken, extractUserFromToken } from '../utils/jwtParser';
+
+export interface CompletedLoginResult {
+    user: User;
+    /** Path in this app to continue at. */
+    returnTo: string;
+}
 
 interface AuthContextType {
     user: User | null;
     isAuthenticated: boolean;
     isLoading: boolean;
-    signIn: (username: string, password: string) => Promise<User>;
-    fastLoginWithCode: (authorizationCode: string) => Promise<User>;
-    signUp: (userData: SignUpCredentials) => Promise<void>;
+    /** Sends the browser to Keycloak's login page (or sign-up page). */
+    login: (options?: LoginOptions) => Promise<void>;
+    /**
+     * Finishes signing in on the callback page with its query string. Resolves to null when the
+     * browser is on its way back to Keycloak to sign in again.
+     */
+    completeLogin: (search: string) => Promise<CompletedLoginResult | null>;
+    /** Signs out of this app and of Keycloak. */
     signOut: () => void;
     refreshToken: () => Promise<any>;
     refreshCurrentUser: () => Promise<User | null>;
@@ -20,26 +31,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 interface AuthProviderProps {
     children: ReactNode;
-}
-
-export function calculatePasswordStrength(password: string): number {
-    let score = 0;
-
-    if (password.length >= 8) score++;
-    if (/[A-Z]/.test(password)) score++;
-    if (/[a-z]/.test(password)) score++;
-    if (/\d/.test(password)) score++;
-    if (/[@$!%*?&]/.test(password)) score++;
-
-    return score;
-}
-
-export function getPasswordStrengthLabel(score: number): string {
-    if (score <= 1) return 'Very weak';
-    if (score === 2) return 'Weak';
-    if (score === 3) return 'Medium';
-    if (score === 4) return 'Strong';
-    return 'Very strong';
 }
 
 function getUserFromAccessToken(): User | null {
@@ -75,11 +66,14 @@ function getUsernameFromToken(fallbackEmail?: string): string {
     return fallbackEmail?.split('@')[0] || 'user';
 }
 
-function resolveVerifiedFlag(data: any): boolean {
-    if (data?.emailVerified === true || data?.verified === true) {
-        return true;
-    }
-    return false;
+/**
+ * Whether Keycloak has confirmed the user's e-mail address, from the access token. The backend's
+ * own flag only tracked the one-time codes of its removed sign-up.
+ */
+function isEmailVerifiedInToken(): boolean | undefined {
+    const token = AuthService.getAccessToken();
+    const verified = token ? parseJwtToken(token)?.email_verified : undefined;
+    return typeof verified === 'boolean' ? verified : undefined;
 }
 
 export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
@@ -87,6 +81,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     const [isLoading, setIsLoading] = useState(true);
     const { refreshToken } = useTokenRefresh();
 
+    /** The user from the backend, or from the access token's claims if the backend fails. */
     const fetchUserFromApi = useCallback(async (): Promise<User | null> => {
         try {
             const { data } = await apiService.getUserInfo();
@@ -97,7 +92,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
                 name: `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || data.email,
                 givenName: data.firstName,
                 familyName: data.lastName,
-                emailVerified: resolveVerifiedFlag(data),
+                emailVerified: isEmailVerifiedInToken(),
             };
         } catch {
             return getUserFromAccessToken();
@@ -136,177 +131,49 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
         };
     }, [fetchUserFromApi]);
 
-    const signIn = useCallback(async (username: string, password: string): Promise<User> => {
-        try {
-            const authResponse = await AuthService.signIn({ username, password });
+    const login = useCallback((options?: LoginOptions) => AuthService.login(options), []);
 
-            try {
-                const { data } = await apiService.getUserInfo();
-                const mapped: User = {
-                    id: String(data.id),
-                    username: getUsernameFromToken(data.email) || username,
-                    email: data.email,
-                    name: `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || data.email || username,
-                    givenName: data.firstName,
-                    familyName: data.lastName,
-                    emailVerified: resolveVerifiedFlag(data),
-                };
-                AuthService.setCurrentUser(mapped);
-                setUser(mapped);
-                return mapped;
-            } catch {
-                const tokenData = parseJwtToken(authResponse.access_token);
-                let newUser: User;
-                if (tokenData) {
-                    const extractedUser = extractUserFromToken(tokenData);
-                    newUser = {
-                        id: Date.now().toString(),
-                        username: extractedUser.username || username,
-                        email: extractedUser.email,
-                        name: extractedUser.name,
-                        givenName: extractedUser.givenName,
-                        familyName: extractedUser.familyName,
-                        emailVerified: extractedUser.emailVerified === true,
-                        scope: extractedUser.scope,
-                    };
-                } else {
-                    newUser = {
-                        id: Date.now().toString(),
-                        username,
-                        email: username.includes('@') ? username : undefined,
-                        name: username.split('@')[0],
-                        emailVerified: false, // Default to false if we can't determine
-                    };
-                }
-                AuthService.setCurrentUser(newUser);
-                setUser(newUser);
-                return newUser;
-            }
+    /** For a callback that can't sign in itself: the session this browser already has, if any. */
+    const continueSession = useCallback(async (returnTo: string): Promise<CompletedLoginResult | null> => {
+        if (!AuthService.isAuthenticated()) return null;
+        const currentUser = AuthService.getCurrentUser() ?? await fetchUserFromApi();
+        if (!currentUser) return null;
+        AuthService.setCurrentUser(currentUser);
+        setUser(currentUser);
+        return { user: currentUser, returnTo };
+    }, [fetchUserFromApi]);
+
+    const completeLogin = useCallback(async (search: string): Promise<CompletedLoginResult | null> => {
+        let returnTo: string;
+        try {
+            ({ returnTo } = await AuthService.completeLogin(search));
         } catch (error) {
-            console.error('Sign in error:', error);
+            // A response that was used already (e.g. the Back button after signing in) or a
+            // sign-in another tab finished: the browser may be signed in by now.
+            if (error instanceof UnknownLoginResponseError || error instanceof ExpiredLoginError) {
+                const continued = await continueSession(error instanceof ExpiredLoginError ? error.returnTo : '/');
+                if (continued) return continued;
+            }
+            // Keycloak asks clients to sign in again right away; its session makes that instant.
+            if (error instanceof ExpiredLoginError && !error.retried) {
+                await AuthService.login({ returnTo: error.returnTo, retry: true });
+                return null;
+            }
             throw error;
         }
-    }, []);
-
-    const fastLoginWithCode = useCallback(async (authorizationCode: string): Promise<User> => {
-        try {
-            const authResponse = await AuthService.exchangeFastLoginCode(authorizationCode);
-
-            try {
-                const { data } = await apiService.getUserInfo();
-                const mapped: User = {
-                    id: String(data.id),
-                    username: getUsernameFromToken(data.email),
-                    email: data.email,
-                    name: `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || data.email || 'user',
-                    givenName: data.firstName,
-                    familyName: data.lastName,
-                    emailVerified: resolveVerifiedFlag(data),
-                };
-                AuthService.setCurrentUser(mapped);
-                setUser(mapped);
-                return mapped;
-            } catch {
-                const tokenData = parseJwtToken(authResponse.access_token);
-                let newUser: User;
-                if (tokenData) {
-                    const extractedUser = extractUserFromToken(tokenData);
-                    newUser = {
-                        id: Date.now().toString(),
-                        username: extractedUser.username || 'user',
-                        email: extractedUser.email,
-                        name: extractedUser.name,
-                        givenName: extractedUser.givenName,
-                        familyName: extractedUser.familyName,
-                        // Trust external IDP authentication — consider verified.
-                        emailVerified: true,
-                        scope: extractedUser.scope,
-                    };
-                } else {
-                    newUser = {
-                        id: Date.now().toString(),
-                        username: 'user',
-                        // Authenticated via external IDP — treat as verified.
-                        emailVerified: true,
-                    };
-                }
-                AuthService.setCurrentUser(newUser);
-                setUser(newUser);
-                return newUser;
-            }
-        } catch (error) {
-            console.error('Fast login error:', error);
-            throw error;
+        const signedInUser = await fetchUserFromApi();
+        if (!signedInUser) {
+            AuthService.signOut();
+            throw new Error('Signing in failed: the response holds no usable access token.');
         }
-    }, []);
-
-    // 🔐 SIGN UP with:
-    // - Username required and length ≥ 4
-    // - Password detailed validation (with explicit allowed symbols)
-    const signUp = useCallback(async (userData: SignUpCredentials): Promise<void> => {
-        try {
-            // Username validation
-            if (!userData.username || userData.username.trim().length < 4) {
-                throw new Error('Username must be at least 4 characters long.');
-            }
-
-            const password = userData.password;
-            const errors: string[] = [];
-
-            if (password.length < 8) {
-                errors.push('• At least 8 characters');
-            }
-            if (!/[A-Z]/.test(password)) {
-                errors.push('• One uppercase letter (A–Z)');
-            }
-            if (!/[a-z]/.test(password)) {
-                errors.push('• One lowercase letter (a–z)');
-            }
-            if (!/\d/.test(password)) {
-                errors.push('• One number (0–9)');
-            }
-            if (!/[@$!%?&]/.test(password)) {
-                errors.push('• One special symbol (choose from: @  $  !  %  ?  &)');
-            }
-
-            if (errors.length > 0) {
-                const strengthScore = calculatePasswordStrength(password);
-                const strengthLabel = getPasswordStrengthLabel(strengthScore);
-
-                throw new Error(
-                    `Password is not strong enough (current: ${strengthLabel}).\n` +
-                    'Please make sure it includes:\n' +
-                    errors.join('\n')
-                );
-            }
-
-            await AuthService.signUp(userData);
-
-            const newUser: User = {
-                id: Date.now().toString(),
-                username: userData.username,
-                email: userData.email,
-                name: `${userData.firstName} ${userData.lastName}`.trim() || userData.username,
-                emailVerified: false,
-            };
-
-            AuthService.setCurrentUser(newUser);
-            setUser(newUser);
-        } catch (error: unknown) {
-            console.error('Sign up error:', error);
-            if (error instanceof Error) throw error;
-            throw new Error('Sign up failed');
-        }
-    }, []);
+        AuthService.setCurrentUser(signedInUser);
+        setUser(signedInUser);
+        return { user: signedInUser, returnTo };
+    }, [fetchUserFromApi]);
 
     const signOut = useCallback(() => {
-        try {
-            AuthService.signOut();
-            setUser(null);
-        } catch (error) {
-            console.error('Sign out error:', error);
-            setUser(null);
-        }
+        setUser(null);
+        AuthService.logout();
     }, []);
 
     const handleRefreshToken = useCallback(async () => {
@@ -336,13 +203,12 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
         user,
         isAuthenticated: !!user && AuthService.isAuthenticated(),
         isLoading,
-        signIn,
-        fastLoginWithCode,
-        signUp,
+        login,
+        completeLogin,
         signOut,
         refreshToken: handleRefreshToken,
         refreshCurrentUser,
-    }), [user, isLoading, signIn, fastLoginWithCode, signUp, signOut, handleRefreshToken, refreshCurrentUser]);
+    }), [user, isLoading, login, completeLogin, signOut, handleRefreshToken, refreshCurrentUser]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
