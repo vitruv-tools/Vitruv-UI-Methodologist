@@ -1,353 +1,123 @@
-# Authentication System Documentation
+# Authentication
 
-This document describes the authentication system implemented in the Vitruv UI Methodologist application.
+Users sign in on Keycloak's own pages. The frontend never sees a password: it sends the browser to
+Keycloak with the OpenID Connect authorization code flow and PKCE, and gets tokens back for the
+code. Signing up, resetting a forgotten password and changing a password happen on Keycloak's pages
+too.
 
-## Overview
+## Flow
 
-The authentication system provides:
-- User sign-up and sign-in functionality
-- Automatic token refresh
-- Secure API requests with authentication
-- Token management and storage
-- Separate routes for user login and admin authentication
+1. **`/login`** (`LoginPage`) offers *Sign In*, *Log in with KIT account* and *Sign Up*. Each sends
+   the browser to Keycloak (`AuthService.login`):
+   - *Sign In*: Keycloak's login page, which also links to its forgot-password page;
+   - *Log in with KIT account*: the same with `kc_idp_hint=kit`, which skips straight to the KIT
+     login;
+   - *Sign Up*: Keycloak's registration page (`/protocol/openid-connect/registrations`).
 
-## Authentication Routes
+   Before leaving, the frontend creates a random `state` and a PKCE code verifier and keeps them in
+   `localStorage` under `auth.pending_login.<state>` for up to an hour, together with the page to
+   return to. `localStorage` is shared by the browser's tabs, so a sign-in that Keycloak finishes
+   in another tab (the one the e-mail verification link opened) can still be completed. A
+   protected page that sends a signed-out user to `/login` passes itself along, so the user lands
+   there again.
+2. Keycloak sends the browser back to **`/login/callback?code=...&state=...`** (`LoginCallback`).
+   The frontend looks up the pending login for `state`, exchanges the code and the code verifier
+   at Keycloak's token endpoint (`AuthService.completeLogin`), loads the user from the backend
+   (`GET /api/v1/users`, or from the token's claims if that fails) and continues at the page the
+   user started from. The pending login is single-use. A response whose `state` matches nothing
+   (forged, or used already, e.g. after pressing Back) shows an error, unless the browser is
+   signed in already; then the app just continues. Keycloak's `authentication_expired` answer
+   (the sign-in was finished in another tab) starts the sign-in once more, which Keycloak's
+   session completes at once.
+3. While the app is open, `useTokenRefresh` refreshes the access token at Keycloak's token endpoint
+   shortly before it expires. API calls do the same on demand (`AuthService.ensureValidToken`) and
+   retry once after a `401`. If Keycloak refuses the refresh token (the session ended), the user is
+   signed out; if Keycloak can't be reached, the tokens are kept for the next try.
+4. **Log out** (`AuthService.logout`) removes the tokens and POSTs the ID token to Keycloak's
+   end-session endpoint (a form, so the token stays out of the browser history and access logs),
+   which ends the Keycloak session and returns to `/login`.
+5. **Change password** (profile page and user menu) sends the browser to Keycloak with
+   `kc_action=UPDATE_PASSWORD` and back to the same page afterwards.
 
-The application uses distinct routes for different authentication flows:
-- **`/login`** - Internal application login page for standard users (sign-in/sign-up)
-- **`/auth`** - Keycloak redirect endpoint for administrator authentication
-
-## API Endpoints
-
-**Note:** All API endpoints use environment-specific base URLs. The base URL is automatically determined by the current environment. See [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md) for details.
-
-- **Local:** `http://localhost:9811`
-- **Staging:** `https://fe3ab829-d558-4834-afcf-6ed7ca440ca4.ka.bw-cloud-instance.org`
-- **Production:** `https://mwa.sdq.kastel.kit.edu`
-
-### Sign Up
-- **URL**: `POST {baseUrl}/api/v1/users/sign-up`
-- **Request Body**:
-  ```json
-  {
-    "email": "string",
-    "roleType": "user",
-    "username": "string",
-    "firstName": "string",
-    "lastName": "string",
-    "password": "string"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "data": {},
-    "message": "string"
-  }
-  ```
-
-### Sign In
-- **URL**: `POST {baseUrl}/api/v1/users/login`
-- **Request Body**:
-  ```json
-  {
-    "username": "string",
-    "password": "string"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "access_token": "string",
-    "refresh_token": "string",
-    "expires_in": 0,
-    "refresh_expires_in": 0,
-    "token_type": "string",
-    "session_state": "string",
-    "scope": "string",
-    "not-before-policy": 0
-  }
-  ```
-
-### Token Refresh
-- **URL**: `POST {baseUrl}/api/v1/users/access-token/by-refresh-token`
-- **Request Body**:
-  ```json
-  {
-    "refreshToken": "string"
-  }
-  ```
-- **Response**: Same as sign-in response
-
-## Usage
-
-### Basic Authentication
-
-```typescript
-import { useAuth } from '../contexts/AuthContext';
-
-function MyComponent() {
-  const { signIn, signUp, signOut, user, isAuthenticated } = useAuth();
-
-  const handleSignIn = async () => {
-    try {
-      await signIn('username', 'password');
-      console.log('Signed in successfully');
-    } catch (error) {
-      console.error('Sign in failed:', error);
-    }
-  };
-
-  const handleSignUp = async () => {
-    try {
-      await signUp({
-        username: 'newuser',
-        email: 'user@example.com',
-        password: 'password123',
-        firstName: 'John',
-        lastName: 'Doe',
-        roleType: 'user'
-      });
-      console.log('Signed up successfully');
-    } catch (error) {
-      console.error('Sign up failed:', error);
-    }
-  };
-
-  return (
-    <div>
-      {isAuthenticated ? (
-        <div>
-          <p>Welcome, {user?.username}!</p>
-          <button onClick={signOut}>Sign Out</button>
-        </div>
-      ) : (
-        <div>
-          <button onClick={handleSignIn}>Sign In</button>
-          <button onClick={handleSignUp}>Sign Up</button>
-        </div>
-      )}
-    </div>
-  );
-}
-```
-
-### Making Authenticated API Requests
-
-```typescript
-import { apiService, userApi, projectApi } from '../services/api';
-
-// Using the authenticated service directly
-const getData = async () => {
-  try {
-    const response = await apiService.authenticatedRequest('/api/v1/some-endpoint');
-    console.log(response);
-  } catch (error) {
-    console.error('API request failed:', error);
-  }
-};
-
-// Using predefined API methods
-const getUserProfile = async () => {
-  try {
-    const profile = await userApi.getProfile();
-    console.log(profile);
-  } catch (error) {
-    console.error('Failed to get profile:', error);
-  }
-};
-
-const createNewProject = async () => {
-  try {
-    const project = await projectApi.createProject({
-      name: 'My Project',
-      description: 'A new project'
-    });
-    console.log('Project created:', project);
-  } catch (error) {
-    console.error('Failed to create project:', error);
-  }
-};
-```
-
-### Token Refresh
-
-The system automatically handles token refresh, but you can also manually refresh tokens:
-
-```typescript
-import { useAuth } from '../contexts/AuthContext';
-
-function TokenRefreshExample() {
-  const { refreshToken } = useAuth();
-
-  const handleManualRefresh = async () => {
-    try {
-      const result = await refreshToken();
-      console.log('Token refreshed:', result);
-    } catch (error) {
-      console.error('Token refresh failed:', error);
-    }
-  };
-
-  return (
-    <button onClick={handleManualRefresh}>
-      Refresh Token
-    </button>
-  );
-}
-```
-
-### Using the Token Refresh Hook
-
-```typescript
-import { useTokenRefresh } from '../hooks/useTokenRefresh';
-
-function TokenManagement() {
-  const { refreshToken, getValidToken } = useTokenRefresh();
-
-  const handleGetValidToken = async () => {
-    try {
-      const token = await getValidToken();
-      if (token) {
-        console.log('Valid token:', token);
-      } else {
-        console.log('No valid token available');
-      }
-    } catch (error) {
-      console.error('Failed to get valid token:', error);
-    }
-  };
-
-  return (
-    <div>
-      <button onClick={handleGetValidToken}>Get Valid Token</button>
-    </div>
-  );
-}
-```
-
-## Automatic Features
-
-### Token Expiration Handling
-- The system automatically detects when access tokens expire
-- Automatically attempts to refresh tokens before they expire
-- If refresh fails, the user is automatically signed out
-
-### Automatic Token Refresh
-- Tokens are checked every minute
-- Refresh is attempted 5 minutes before expiration
-- Failed refreshes trigger automatic sign-out
-
-### Secure API Requests
-- All authenticated requests automatically include the current token
-- Failed requests due to invalid tokens automatically retry after refresh
-- Seamless token refresh without user intervention
+E-mail verification is Keycloak's job as well (the realm's *Verify email* setting); there is no
+code page in the app any more, and the profile's "Email Verified" shows the token's
+`email_verified` claim. `/auth` and `/verify-otp` only redirect, for old links.
 
 ## Configuration
 
-### Backend URL
-The backend URL is automatically configured based on the environment. It's managed centrally in `src/config/environment.ts` and loaded from environment variables:
+| Variable | Default | Meaning |
+|---|---|---|
+| `REACT_APP_KEYCLOAK_URL` | `REACT_APP_KEYCLOAK_BASE_URL` (or `REACT_APP_API_BASE_URL`) + `/auth` | Keycloak's public URL including its path, e.g. `http://localhost:7668` or `https://mwa.sdq.kastel.kit.edu/auth` |
+| `REACT_APP_KEYCLOAK_REALM` | `methodologist` | Realm |
+| `REACT_APP_KEYCLOAK_CLIENT_ID` | `methodologist-frontend` | Public client with PKCE (`S256`) |
 
-```typescript
-// src/config/environment.ts
-export const config = {
-  apiBaseUrl: process.env.REACT_APP_API_BASE_URL,
-  environment: process.env.REACT_APP_ENV,
-  // ...
-};
+The redirect addresses come from the page's own origin: `<origin>/login/callback` after signing in
+and `<origin>/login` after logging out. The client must allow both as redirect URIs and the origin
+as web origin. The realm in
+[VitruvAuthService](https://github.com/vitruv-tools/VitruvAuthService) sets up
+`methodologist-frontend` that way, for `METHODOLOGIST_FRONTEND_URL` and
+`METHODOLOGIST_FRONTEND_ALT_URL`.
+
+`REACT_APP_KEYCLOAK_URL` must be exactly the shared Keycloak's `KEYCLOAK_HOSTNAME`, path
+included: Keycloak builds its pages' links and limits its cookies to that path.
+`.env.production` and `.env.staging` set it to `<host>/auth`, where the KIT login reached
+Keycloak so far.
+
+Signing in needs Web Crypto, so the app must run over HTTPS or on `localhost`.
+
+## Rollout
+
+This frontend needs the shared Keycloak from VitruvAuthService; the old Keycloak has no
+`methodologist-frontend` client. When switching:
+
+- `KEYCLOAK_HOSTNAME` equals `REACT_APP_KEYCLOAK_URL` (see above), and the proxy in front passes
+  that URL's `/realms/` and `/resources/` (the login pages' CSS and JavaScript) on to Keycloak
+  (Vitruv-UI-Methodologist#785 covers this repository's nginx).
+- Sign-up and password reset now happen only on Keycloak's pages, so the realm needs
+  `REGISTRATION_ALLOWED=true`, `VERIFY_EMAIL=true` (after marking existing users' addresses as
+  verified) and `RESET_PASSWORD_ALLOWED=true`, with working SMTP. With registration off, the
+  *Sign Up* button leads to Keycloak's "Registration not allowed" page.
+
+## Local development
+
+Run the shared Keycloak from VitruvAuthService (`compose.local.yaml`, at `http://localhost:7668`,
+with Mailpit for its e-mails), and in `.env.local`:
+
+```bash
+REACT_APP_KEYCLOAK_URL=http://localhost:7668
 ```
 
-Both `AuthService` and `ApiService` use this configuration:
+The Keycloak in the backend's `docker-compose.yaml` has no `methodologist-frontend` client.
+
+## Token storage
+
+`localStorage` holds the session; `AuthService.signOut()` removes all of it:
+
+| Key | Content |
+|---|---|
+| `auth.access_token`, `auth.access_expires_at` | Access token and its expiry (epoch ms) |
+| `auth.refresh_token`, `auth.refresh_expires_at` | Refresh token and its expiry (epoch ms) |
+| `auth.id_token` | ID token, sent as `id_token_hint` when logging out |
+| `auth.expires_in`, `auth.refresh_expires_in`, `auth.token_type`, `auth.session_state`, `auth.scope`, `auth.not_before_policy` | The rest of Keycloak's token response |
+| `auth.user` | The signed-in user, cached |
+
+`auth.pending_login.<state>` holds a sign-in between leaving for Keycloak and the callback;
+`signOut()` leaves these alone, they expire after an hour.
+
+## Using it in code
 
 ```typescript
-import { config } from '../config/environment';
+import { useAuth } from './contexts/AuthContext';
+import { AuthService } from './services/auth';
+import { apiService } from './services/api';
 
-export class AuthService {
-  private static readonly API_BASE_URL = config.apiBaseUrl;
-  // ...
-}
+const { user, isAuthenticated, login, signOut } = useAuth();
+
+await login();                        // Keycloak's login page
+await login({ idpHint: 'kit' });      // straight to the KIT login
+await login({ register: true });      // Keycloak's sign-up page
+signOut();                            // logs out here and at Keycloak
+
+const token = await AuthService.ensureValidToken();   // refreshed if needed
+const projects = await apiService.authenticatedRequest('/api/v1/vsums/find-all');
 ```
-
-For detailed information about environment configuration, see [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md).
-
-### Token Storage
-Tokens are stored in localStorage with the following keys:
-- `auth.access_token` - Current access token
-- `auth.refresh_token` - Current refresh token
-- `auth.expires_in` - Access token expiration time
-- `auth.refresh_expires_in` - Refresh token expiration time
-- `auth.token_type` - Token type (usually "Bearer")
-- `auth.session_state` - Session state
-- `auth.scope` - Token scope
-- `auth.not_before_policy` - Not before policy timestamp
-
-## Error Handling
-
-The system provides comprehensive error handling:
-- Network errors are caught and displayed to users
-- Authentication failures trigger appropriate error messages
-- Token refresh failures result in automatic sign-out
-- API errors include detailed error messages from the backend
-
-## Security Features
-
-- Tokens are automatically refreshed before expiration
-- Failed authentication attempts are handled gracefully
-- Secure token storage in localStorage
-- Automatic cleanup of expired tokens
-- Protection against token reuse attacks
-
-## Testing
-
-To test the authentication system:
-
-1. Ensure your backend server is running:
-   - **Local:** `http://localhost:9811`
-   - **Staging:** Check staging server status
-   - **Production:** `https://mwa.sdq.kastel.kit.edu`
-2. Verify your `.env.local` file has the correct `REACT_APP_API_BASE_URL`
-3. Use the sign-up form to create a new account
-4. Use the sign-in form to authenticate
-5. Check the browser's developer tools to see stored tokens
-6. Test API calls that require authentication
-7. Wait for token expiration to test automatic refresh
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Backend Connection Failed**
-   - Ensure your backend server is running
-   - Check your environment configuration in `.env.local`
-   - Verify `REACT_APP_API_BASE_URL` is set correctly
-   - Check that the API endpoints are accessible
-   - See [ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md) for environment configuration
-
-2. **Token Refresh Fails**
-   - Check that refresh tokens are valid
-   - Verify the refresh endpoint is working
-   - Check browser console for detailed error messages
-
-3. **Authentication State Lost**
-   - Check localStorage for stored tokens
-   - Verify token expiration times
-   - Check for JavaScript errors in the console
-
-### Debug Mode
-
-Enable debug logging by checking the browser console. The system logs:
-- Authentication attempts
-- Token refresh operations
-- API request details
-- Error information
-
-## Migration from Legacy System
-
-If you're migrating from the old authentication system:
-
-1. Update your components to use the new `useAuth` hook
-2. Replace direct API calls with the new `apiService`
-3. Update any hardcoded authentication logic
-4. Test the new token refresh functionality
-
-The legacy authentication methods are still available in `AuthService.signInLegacy()` for backward compatibility.

@@ -14,7 +14,6 @@ vi.mock('../../services/auth', () => ({
   AuthService: {
     ensureValidToken: vi.fn().mockResolvedValue('mock-token'),
     refreshToken: vi.fn().mockResolvedValue(null),
-    getFastLoginAuthorizationUrl: vi.fn().mockReturnValue('https://auth.example.com/login'),
   },
 }));
 
@@ -35,28 +34,6 @@ const mockFetch = (body: unknown, status = 200) => {
 const mockFetchError = (message: string) => {
   vi.spyOn(global, 'fetch').mockRejectedValueOnce(new Error(message));
 };
-
-// ── publicRequest ─────────────────────────────────────────────────────────────
-
-describe('ApiService – publicRequest', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it('returns parsed JSON on 200', async () => {
-    mockFetch({ data: 'hello' });
-    const result = await (apiService as any).publicRequest('/test');
-    expect(result).toEqual({ data: 'hello' });
-  });
-
-  it('throws on non-ok status', async () => {
-    mockFetch({ message: 'Not found' }, 404);
-    await expect((apiService as any).publicRequest('/missing')).rejects.toThrow();
-  });
-
-  it('includes message from JSON error body in thrown error', async () => {
-    mockFetch({ message: 'Custom backend error' }, 400);
-    await expect((apiService as any).publicRequest('/bad')).rejects.toThrow('Custom backend error');
-  });
-});
 
 // ── authenticatedRequest ──────────────────────────────────────────────────────
 
@@ -125,26 +102,6 @@ describe('ApiService – authenticatedRequest', () => {
 
     const result = await (apiService as any).authenticatedRequest('/retry');
     expect(result).toEqual({ data: 'retried' });
-  });
-});
-
-describe('ApiService – changePassword', () => {
-  const { AuthService } = (authModule as unknown) as { AuthService: { ensureValidToken: Mock } };
-
-  beforeEach(() => { AuthService.ensureValidToken.mockResolvedValue('mock-token'); });
-  afterEach(() => vi.restoreAllMocks());
-
-  it('sends the current and new passwords to the change-password endpoint', async () => {
-    const payload = { data: null, message: 'Password updated' };
-    mockFetch(payload);
-
-    const result = await apiService.changePassword('Current1!', 'Secure1!');
-
-    expect(result).toEqual(payload);
-    const [url, options] = (global.fetch as Mock).mock.calls[0];
-    expect(url).toContain('/api/v1/users/change-password');
-    expect(options.method).toBe('PUT');
-    expect(JSON.parse(options.body)).toEqual({ currentPassword: 'Current1!', password: 'Secure1!' });
   });
 });
 

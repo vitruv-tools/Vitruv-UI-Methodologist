@@ -59,8 +59,8 @@ The application already had proper configuration infrastructure:
   - All API calls go through centralized `ApiService`
   - No hardcoded URLs in API service
 
-- **`src/services/auth.ts`** - Already uses `config.apiBaseUrl`
-  - Authentication endpoints use configuration
+- **`src/services/auth.ts`** - Signs in at Keycloak
+  - Keycloak's address comes from `src/config/keycloak.ts` (`REACT_APP_KEYCLOAK_URL`)
   - No hardcoded authentication URLs
 
 ### 3. Build Scripts Already Configured ✅

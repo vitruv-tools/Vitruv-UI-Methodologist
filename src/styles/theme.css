@@ -173,12 +173,6 @@ body,
   background: var(--v-surface) !important;
 }
 
-.change-password-dialog {
-  background-color: var(--v-surface);
-  color: var(--v-text);
-  border: 1px solid var(--v-card-border);
-}
-
 .projects-table-scroll {
   scrollbar-color: var(--v-scrollbar-thumb) var(--v-scrollbar-track);
 }

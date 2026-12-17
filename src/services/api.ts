@@ -232,11 +232,7 @@ class ApiService {
       return text ? JSON.parse(text) as T : null as T;
     }
 
-    const isOtpEndpoint = endpoint.includes('/verify-otp') || endpoint.includes('/resend-otp');
-
-    // Some backends return 401 for OTP business errors (e.g., wrong code).
-    // For OTP endpoints, do not trigger refresh/signout flow on 401.
-    if (response.status === 401 && !isOtpEndpoint) {
+    if (response.status === 401) {
       const retryResult = await this.retryWithRefreshedToken<T>(url, options, headers);
       if (retryResult !== null) {
         return retryResult;
@@ -244,36 +240,6 @@ class ApiService {
     }
 
     return this.handleFailedResponse(response, url, options.method || 'GET', 'Request failed');
-  }
-
-  /**
-   * Make a public API request (no authentication required)
-   */
-  async publicRequest<T>(
-    endpoint: string,
-    options: RequestInit = {}
-  ): Promise<T> {
-    const url = `${this.baseURL}${endpoint}`;
-    const headers = {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    };
-
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    });
-
-    if (!response.ok) {
-      let errorText = '';
-      try {
-        errorText = await response.text();
-      } catch { }
-      console.error('Public request failed', { status: response.status });
-      throw this.createApiError(errorText, `Public request failed (${response.status})`);
-    }
-
-    return await response.json();
   }
 
   /**
@@ -290,45 +256,6 @@ class ApiService {
     return this.authenticatedRequest(`/api/v1/users/${userId}`, {
       method: 'PUT',
       body: JSON.stringify({ firstName, lastName }),
-    });
-  }
-
-  /**
-   * Change user password
-   */
-  async changePassword(currentPassword: string, password: string): Promise<{ data: any; message: string }> {
-    return this.authenticatedRequest('/api/v1/users/change-password', {
-      method: 'PUT',
-      body: JSON.stringify({ currentPassword, password }),
-    });
-  }
-
-  /**
-   * Forgot password - sends new password to user's email
-   */
-  async forgotPassword(email: string): Promise<{ data: any; message: string }> {
-    return this.publicRequest('/api/v1/users/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    });
-  }
-
-  /**
-   * Verify OTP code after registration
-   */
-  async verifyOtp(inputCode: string): Promise<{ data: any; message: string }> {
-    return this.authenticatedRequest('/api/v1/users/verify-otp', {
-      method: 'PUT',
-      body: JSON.stringify({ inputCode }),
-    });
-  }
-
-  /**
-   * Resend OTP code
-   */
-  async resendOtp(): Promise<{ data: any; message: string }> {
-    return this.authenticatedRequest('/api/v1/users/resend-otp', {
-      method: 'GET',
     });
   }
 

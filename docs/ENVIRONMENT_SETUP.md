@@ -36,6 +36,18 @@ All environment variables use the `REACT_APP_` prefix (kept from Create React Ap
 **Description:** Environment identifier  
 **Values:** `local` | `staging` | `production`
 
+### `REACT_APP_KEYCLOAK_URL`
+**Required:** No (default: `REACT_APP_API_BASE_URL` + `/auth`)  
+**Description:** Keycloak's public URL including its path, without a trailing slash. It must be
+the shared Keycloak's `KEYCLOAK_HOSTNAME` exactly. See [AUTHENTICATION.md](./AUTHENTICATION.md).  
+**Examples:**
+- Local: `http://localhost:7668`
+- Production: `https://mwa.sdq.kastel.kit.edu/auth`
+
+### `REACT_APP_KEYCLOAK_REALM`, `REACT_APP_KEYCLOAK_CLIENT_ID`
+**Required:** No  
+**Description:** Realm and public client, default `methodologist` and `methodologist-frontend`
+
 ## Setup Instructions
 
 ### First Time Setup
@@ -49,7 +61,11 @@ All environment variables use the `REACT_APP_` prefix (kept from Create React Ap
    ```bash
    REACT_APP_API_BASE_URL=http://localhost:9811
    REACT_APP_ENV=local
+   REACT_APP_KEYCLOAK_URL=http://localhost:7668
    ```
+
+3. Start the shared Keycloak of the VitruvAuthService repository for signing in:
+   `docker compose -f compose.yaml -f compose.local.yaml up -d` there.
 
 ### Development (Local)
 
@@ -128,13 +144,14 @@ const users = await apiService.getUserInfo();
 
 ### Authentication Service
 
-The `AuthService` class also uses the environment configuration:
+The `AuthService` class sends the browser to Keycloak, whose address comes from
+`REACT_APP_KEYCLOAK_URL` (see [AUTHENTICATION.md](./AUTHENTICATION.md)):
 
 ```typescript
 import { AuthService } from './services/auth';
 
-// This automatically uses the correct environment URL
-await AuthService.signIn({ username, password });
+// Opens Keycloak's login page
+await AuthService.login();
 ```
 
 ## Adding New Environment Variables

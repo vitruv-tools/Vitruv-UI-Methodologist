@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { User } from '../../services/auth';
+import { startPasswordChange, User } from '../../services/auth';
 import { apiService } from '../../services/api';
 import { USER_PROFILE_LABEL, USER_PROFILE_PAGE_SUBTITLE } from '../../constants/accountLabels';
 import { getUserInitials } from '../../utils/userInitials';
-import { BoundChangePasswordModal } from './BoundChangePasswordModal';
 import { ThemeToggle } from './ThemeToggle';
-import { useChangePassword } from '../../hooks/useChangePassword';
 
 interface ProfileViewProps {
   user: User | null;
@@ -103,14 +101,11 @@ function getVerificationStatus(verified: boolean | undefined): string | undefine
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Methodologist', onNameSaved }) => {
-  const changePassword = useChangePassword();
-
   // profile data fetched from backend
   const [profileId,      setProfileId]      = useState<string>(user?.id ?? '');
   const [committedFirst, setCommittedFirst] = useState(user?.givenName  ?? '');
   const [committedLast,  setCommittedLast]  = useState(user?.familyName ?? '');
   const [email,          setEmail]          = useState(user?.email ?? '');
-  const [verified,       setVerified]       = useState(user?.emailVerified);
   const [loadError,      setLoadError]      = useState<string | null>(null);
 
   const [editing,   setEditing]   = useState(false);
@@ -119,7 +114,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
   const [saving,    setSaving]    = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved,     setSaved]     = useState(false);
-  const verificationStatus = getVerificationStatus(verified);
+  // Keycloak confirms e-mail addresses; the signed-in user carries what its token says.
+  const verificationStatus = getVerificationStatus(user?.emailVerified);
   // Load fresh data from backend on mount
   useEffect(() => {
     apiService.getUserInfo()
@@ -128,7 +124,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
         setCommittedFirst(data.firstName ?? '');
         setCommittedLast(data.lastName  ?? '');
         setEmail(data.email ?? '');
-        setVerified(data.emailVerified ?? data.verified ?? undefined);
       })
       .catch(() => setLoadError('Could not load profile data.'));
   }, []);
@@ -355,11 +350,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
           <div>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--v-text)' }}>Password</div>
             <div style={{ fontSize: 13, color: 'var(--v-text-muted)', marginTop: 2 }}>
-              Min. 8 characters · uppercase · lowercase · digit · special character
+              You set a new password on the Vitruv sign-in page.
             </div>
           </div>
           <button type="button"
-            onClick={changePassword.open}
+            onClick={startPasswordChange}
             style={{
               display: 'flex', alignItems: 'center', gap: 7,
               background: 'none', border: '1.5px solid var(--v-card-border)',
@@ -406,7 +401,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, userRole = 'Meth
 
       </div>
 
-      <BoundChangePasswordModal controller={changePassword} />
     </div>
   );
 };
