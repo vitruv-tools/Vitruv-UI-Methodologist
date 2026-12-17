@@ -1,7 +1,7 @@
 import type React from 'react';
 import type { UMLRelationship } from '../../utils/ecoreToUml';
 import type { MetaModelSaveMetadata } from '../../utils/saveMetaModelEcore';
-import type { UmlPositionMap } from '../../utils/umlLayoutStorage';
+import { umlClassLayoutKey, type UmlPositionMap } from '../../utils/umlLayoutStorage';
 import type { UmlDiagramClass } from './umlDiagramTypes';
 
 /** Helpers of the UML diagram canvas that do not depend on component state. */
@@ -80,7 +80,8 @@ export const SAVE_MESSAGE_DURATION_MS = 4000;
 /** True when a class was moved (or added) since the positions were last saved. */
 export function hasMovedClasses(classes: UmlDiagramClass[], savedPositions: UmlPositionMap): boolean {
   return classes.some(classItem => {
-    const saved = savedPositions[classItem.id];
+    // Positions are stored by class name, because a class id is new every time the file is read.
+    const saved = savedPositions[umlClassLayoutKey(classItem)] ?? savedPositions[classItem.id];
     return saved?.x !== classItem.x || saved?.y !== classItem.y;
   });
 }
