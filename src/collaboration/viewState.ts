@@ -29,11 +29,17 @@ export interface ViewInput {
  */
 export function readViews(doc: Y.Doc): ViewState[] {
   const views: ViewState[] = [];
-  for (const [key, element] of [...doc.getMap(VIEWS).entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+  for (const [key, element] of [...doc.getMap(VIEWS).entries()].sort(([a], [b]) => compareKeys(a, b))) {
     const view = readView(key, element);
     if (view !== null) views.push(view);
   }
   return views;
+}
+
+function compareKeys(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }
 
 /** Whether two lists from {@link readViews} show the same views. */
@@ -62,8 +68,8 @@ function readView(key: string, element: unknown): ViewState | null {
 }
 
 function sameView(a: ViewState, b: ViewState | undefined): boolean {
-  return b !== undefined
-    && a.key === b.key
+  if (b === undefined) return false;
+  return a.key === b.key
     && a.backendId === b.backendId
     && a.name === b.name
     && a.description === b.description
@@ -90,6 +96,6 @@ function readIds(value: unknown): number[] | null {
 
 function readText(value: unknown): string {
   if (typeof value === 'string') return value;
-  if (value instanceof Y.Text) return value.toString();
-  return '';
+  if (!(value instanceof Y.Text)) return '';
+  return value.toJSON();
 }

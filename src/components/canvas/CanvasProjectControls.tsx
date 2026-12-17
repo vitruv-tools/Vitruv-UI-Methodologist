@@ -77,6 +77,10 @@ const latestVersionStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
+function projectControlsLeft(avoidSidebar: boolean): number {
+  return avoidSidebar ? CANVAS_PROJECT_CONTROLS_LEFT : CANVAS_CHROME_EDGE;
+}
+
 const projectControlsStyle: React.CSSProperties = {
   position: 'absolute',
   top: PROJECT_CONTROLS_TOP,
@@ -223,7 +227,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
 }) => (
   <div
     data-testid="project-controls"
-    style={{ ...projectControlsStyle, left: avoidSidebar ? CANVAS_PROJECT_CONTROLS_LEFT : CANVAS_CHROME_EDGE }}
+    style={{ ...projectControlsStyle, left: projectControlsLeft(avoidSidebar) }}
   >
     <div data-testid="project-controls-row-name" style={projectControlsRowStyle}>
       <button
