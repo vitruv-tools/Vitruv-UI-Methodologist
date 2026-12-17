@@ -11,7 +11,7 @@ import {
   hasSavedUmlLayout,
   loadUmlLayout,
   positionsFromUmlClasses,
-  sanitizeUmlClassId,
+  umlClassLayoutKey,
   type UmlPositionMap,
 } from '../../utils/umlLayoutStorage';
 import { assignParallelRelMeta } from '../../utils/umlClassLayout';
@@ -249,7 +249,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       : next.classes;
     if (livePositions) {
       baseClasses = baseClasses.map(c => {
-        const live = livePositions[c.id] ?? livePositions[sanitizeUmlClassId(c.name)];
+        const live = livePositions[umlClassLayoutKey(c)];
         return live ? { ...c, x: live.x, y: live.y } : c;
       });
     }
@@ -374,8 +374,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     deleteClass,
     deleteClasses,
     updateClass,
-    getInheritanceParentId,
-    setInheritanceParent,
+    getInheritanceParentIds,
+    addInheritanceParent,
+    removeInheritanceParent,
     addRelationship,
     deleteRelationship,
     updateRelationship,
@@ -765,9 +766,10 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         <ClassEditPanel
           cls={selectedClass}
           classes={classes}
-          parentId={getInheritanceParentId(selectedClass.id)}
+          parentIds={getInheritanceParentIds(selectedClass.id)}
           onUpdate={patch => updateClass(selectedClass.id, patch)}
-          onSetParent={parentId => setInheritanceParent(selectedClass.id, parentId)}
+          onAddParent={parentId => addInheritanceParent(selectedClass.id, parentId)}
+          onRemoveParent={parentId => removeInheritanceParent(selectedClass.id, parentId)}
           onDelete={() => deleteClass(selectedClass.id)}
           onClose={() => setSelectedClassIds([])}
         />

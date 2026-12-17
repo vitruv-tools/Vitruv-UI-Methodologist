@@ -1,9 +1,5 @@
 import { ecoreToUml, UMLClass, UMLModel } from '../../utils/ecoreToUml';
-import { umlSemanticSnapshot, umlToEcore } from '../../utils/umlToEcore';
-import {
-  renameClassInList,
-  renameClassInRelationships,
-} from '../../components/canvas/umlDiagramClassTransforms';
+import { umlToEcore } from '../../utils/umlToEcore';
 
 const GENMODEL = 'http://www.eclipse.org/emf/2002/GenModel';
 
@@ -67,10 +63,34 @@ function edit(model: UMLModel, className: string, change: (cls: UMLClass) => UML
   };
 }
 
+function classId(model: UMLModel, name: string): string {
+  const cls = model.classes.find(item => item.name === name);
+  if (!cls) throw new Error(`No class ${name}`);
+  return cls.id;
+}
+
+/** Renames a class and leaves its id, so a later save still finds the original element. */
 function rename(model: UMLModel, oldName: string, newName: string): UMLModel {
   return {
-    classes: renameClassInList(model.classes, oldName, newName, newName),
-    relationships: renameClassInRelationships(model.relationships, oldName, newName),
+    ...model,
+    classes: model.classes.map(cls => (cls.name === oldName ? { ...cls, name: newName } : cls)),
+  };
+}
+
+/** Compare two reads without the ids that are new every time a file is parsed. */
+function comparableModel(model: UMLModel): unknown {
+  const nameOf = new Map(model.classes.map(cls => [cls.id, cls.name]));
+  return {
+    classes: model.classes.map(({ id: _id, originId: _origin, x: _x, y: _y, ...cls }) => ({
+      ...cls,
+      attributes: cls.attributes.map(({ id: _attrId, originId: _attrOrigin, ...attribute }) => attribute),
+      operations: cls.operations.map(({ id: _opId, originId: _opOrigin, ...operation }) => operation),
+    })),
+    relationships: model.relationships.map(({ id: _id, originId: _origin, sourceId, targetId, ...rel }) => ({
+      ...rel,
+      source: nameOf.get(sourceId),
+      target: nameOf.get(targetId),
+    })),
   };
 }
 
@@ -90,7 +110,7 @@ describe('umlToEcore with the loaded file', () => {
     expect(xml).toContain('value="First line&#xA;second line"');
     expect(packageOf(xml, 'Block')).toBe('blocks');
     expect(packageOf(xml, 'Port')).toBe('ports');
-    expect(umlSemanticSnapshot(ecoreToUml(xml))).toBe(umlSemanticSnapshot(ecoreToUml(SYSML)));
+    expect(comparableModel(ecoreToUml(xml))).toEqual(comparableModel(ecoreToUml(SYSML)));
   });
 
   it('changes an attribute in its sub-package and leaves the rest of the class alone', () => {
@@ -150,8 +170,8 @@ describe('umlToEcore with the loaded file', () => {
       classes: [...model.classes, newClass],
       relationships: [
         ...model.relationships,
-        { id: 'rel-new-1', sourceId: 'Sensor', targetId: 'Block', type: 'inheritance' },
-        { id: 'rel-new-2', sourceId: 'Sensor', targetId: 'Port', type: 'association', label: 'port' },
+        { id: 'rel-new-1', sourceId: newClass.id, targetId: classId(model, 'Block'), type: 'inheritance' },
+        { id: 'rel-new-2', sourceId: newClass.id, targetId: classId(model, 'Port'), type: 'association', label: 'port' },
       ],
     }, SYSML);
 
@@ -160,7 +180,10 @@ describe('umlToEcore with the loaded file', () => {
     expect(xml).toContain('name="port" eType="#//blocks/ports/Port"');
     const reloaded = ecoreToUml(xml);
     expect(reloaded.relationships).toContainEqual(expect.objectContaining({
-      sourceId: 'Sensor', targetId: 'Port', type: 'association', label: 'port',
+      sourceId: classId(reloaded, 'Sensor'),
+      targetId: classId(reloaded, 'Port'),
+      type: 'association',
+      label: 'port',
     }));
   });
 
@@ -173,7 +196,7 @@ describe('umlToEcore with the loaded file', () => {
     );
     const xml = umlToEcore({
       ...withoutPort,
-      relationships: withoutPort.relationships.filter(rel => rel.targetId !== 'Port'),
+      relationships: withoutPort.relationships.filter(rel => rel.targetId !== classId(model, 'Port')),
     }, SYSML);
 
     expect(xml).not.toContain('name="Port"');
@@ -227,11 +250,12 @@ describe('umlToEcore with the loaded file', () => {
   });
 
   it('keeps a class element that was renamed and renamed back as it was', () => {
-    const model = rename(rename(ecoreToUml(SYSML), 'System', 'Plant'), 'Plant', 'System');
+    const loaded = ecoreToUml(SYSML);
+    const model = rename(rename(loaded, 'System', 'Plant'), 'Plant', 'System');
 
     expect(model.classes.find(cls => cls.name === 'System')?.originId).toBe('System');
-    expect(umlSemanticSnapshot(model)).toBe(umlSemanticSnapshot(ecoreToUml(SYSML)));
-    expect(umlToEcore(model, SYSML)).toBe(umlToEcore(ecoreToUml(SYSML), SYSML));
+    expect(comparableModel(model)).toEqual(comparableModel(loaded));
+    expect(umlToEcore(model, SYSML)).toBe(umlToEcore(loaded, SYSML));
   });
 
   it('writes a new file with one package when there is no readable original', () => {
@@ -337,7 +361,9 @@ describe('umlToEcore with the loaded file', () => {
       const model = ecoreToUml(SHOP);
       const xml = umlToEcore({
         classes: model.classes.filter(cls => cls.name !== 'Customer'),
-        relationships: model.relationships.filter(rel => rel.sourceId !== 'Customer' && rel.targetId !== 'Customer'),
+        relationships: model.relationships.filter(rel => (
+          rel.sourceId !== classId(model, 'Customer') && rel.targetId !== classId(model, 'Customer')
+        )),
       }, SHOP, { fileName: 'shop.ecore' });
 
       expect(xml).not.toContain('Customer');
@@ -360,7 +386,9 @@ describe('umlToEcore with the loaded file', () => {
       const model = ecoreToUml(SHOP);
       const xml = umlToEcore({
         ...model,
-        relationships: model.relationships.filter(rel => !(rel.type === 'inheritance' && rel.targetId === 'Base')),
+        relationships: model.relationships.filter(rel => !(
+          rel.type === 'inheritance' && rel.targetId === classId(model, 'Base')
+        )),
       }, SHOP, { fileName: 'shop.ecore' });
 
       expect(classElement(xml, 'Order').getAttribute('eSuperTypes')).toBe('http://example.org/shop#//Tracked');
@@ -374,7 +402,9 @@ describe('umlToEcore with the loaded file', () => {
       };
       const xml = umlToEcore({
         classes: [...model.classes.filter(cls => cls.name !== 'Customer'), fresh],
-        relationships: model.relationships.filter(rel => rel.sourceId !== 'Customer' && rel.targetId !== 'Customer'),
+        relationships: model.relationships.filter(rel => (
+          rel.sourceId !== classId(model, 'Customer') && rel.targetId !== classId(model, 'Customer')
+        )),
       }, SHOP);
 
       expect(classElement(xml, 'Customer').children).toHaveLength(0);

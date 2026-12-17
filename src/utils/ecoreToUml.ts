@@ -6,6 +6,7 @@ import {
 import { applyUmlDiagramLayout } from './umlClassLayout';
 import { GENMODEL_ANNOTATION_SOURCE } from './ecoreXmlNamespaces';
 import { collectClassElements, getElementType, parseEcoreDocument } from './ecoreDocument';
+import { createUmlElementId } from './umlIds';
 
 export interface UMLAttribute {
   id: string;
@@ -14,8 +15,8 @@ export interface UMLAttribute {
   visibility: '+' | '-' | '#';
   documentation?: string;
   /**
-   * Id the attribute had when its file was loaded, set once the id changes (a class rename
-   * renumbers the ids). Saving uses it to update the attribute's original Ecore element.
+   * Id this attribute had in the loaded file. The editor id stays fixed when the class is
+   * renamed; saving uses this to update the attribute's original Ecore element.
    */
   originId?: string;
 }
@@ -96,7 +97,7 @@ export interface UMLOperation {
 }
 
 export interface UMLClass {
-  id: string;       // stable id = sanitized original name
+  id: string;       // fixed id; renaming the class does not change it
   name: string;     // display name (editable)
   isAbstract: boolean;
   isInterface: boolean;
@@ -111,8 +112,8 @@ export interface UMLClass {
    */
   packagePath?: string[];
   /**
-   * Id the class had when its file was loaded, set once a rename changes the id. Saving uses it
-   * to update the class's original Ecore element instead of writing a new one.
+   * Id the class had in the loaded file (its sanitized name). Saving uses it to update that
+   * class's original Ecore element. A rename does not change `id` or `originId`.
    */
   originId?: string;
 }
@@ -127,6 +128,11 @@ export type UMLRelType = 'inheritance' | 'composition' | 'association';
 
 export interface UMLRelationship {
   id: string;
+  /**
+   * Id this relationship had in the loaded file (`rel-0`, …). The editor id is a new fixed id.
+   * Saving uses this to update the original Ecore reference or super type.
+   */
+  originId?: string;
   sourceId: string;
   targetId: string;
   type: UMLRelType;
@@ -252,8 +258,9 @@ function isClassTypeReference(eType: string, classIds: Set<string>): boolean {
 }
 
 /**
- * The Ecore elements the parts of a loaded UML model come from, by the ids `ecoreToUml` gave
- * them. Saving patches these elements, so everything the UML editor does not show survives.
+ * The Ecore elements the parts of a loaded UML model come from, by each part's `originId`.
+ * Saving patches these elements, so everything the UML editor does not show survives.
+ * Editor ids are new on every read and are not these keys.
  */
 export interface UmlEcoreOrigins {
   classes: Map<string, Element>;
@@ -325,10 +332,11 @@ function parseClassAttributes(
 
     if (!isPrimitiveAttributeType(typeName)) continue;
 
-    const attributeId = `${id}-${attrIdx++}`;
-    origins.attributes.set(attributeId, feat);
+    const originId = `${id}-${attrIdx++}`;
+    origins.attributes.set(originId, feat);
     attributes.push({
-      id: attributeId,
+      id: createUmlElementId(),
+      originId,
       name: nextUniqueAttributeName(attributes.map(a => a.name), attrName),
       type: normalizeAttributeTypeDisplay(typeName),
       visibility: parseUmlVisibility(feat),
@@ -346,10 +354,11 @@ function parseClassOperations(cls: Element, id: string, origins: UmlEcoreOrigins
   for (const op of cls.querySelectorAll('eOperations')) {
     const opName = op.getAttribute('name') || 'operation';
     const typeName = parseTypeName(op.getAttribute('eType') || '//EVoid');
-    const operationId = `${id}-op-${opIdx++}`;
-    origins.operations.set(operationId, op);
+    const originId = `${id}-op-${opIdx++}`;
+    origins.operations.set(originId, op);
     operations.push({
-      id: operationId,
+      id: createUmlElementId(),
+      originId,
       name: nextUniqueOperationName(operations.map(o => o.name), opName),
       returnType: normalizeOperationReturnType(typeName),
       visibility: parseUmlVisibility(op),
@@ -383,17 +392,20 @@ function buildUmlClass(
   origins: UmlEcoreOrigins,
 ): UMLClass {
   const rawName = cls.getAttribute('name') || 'Unknown';
-  const id = sanitize(rawName);
+  // File identity stays the sanitized name. The editor id is new on every read and does not
+  // change when the class is renamed.
+  const originId = sanitize(rawName);
   const packagePath = parseEcorePackagePath(cls);
 
   return {
-    id,
+    id: createUmlElementId(),
     name: rawName,
+    originId,
     isAbstract: cls.getAttribute('abstract') === 'true',
     isInterface: cls.getAttribute('interface') === 'true',
     documentation: parseEcoreDocumentation(cls),
-    attributes: parseClassAttributes(cls, id, classIds, deferredClassRefs, origins),
-    operations: parseClassOperations(cls, id, origins),
+    attributes: parseClassAttributes(cls, originId, classIds, deferredClassRefs, origins),
+    operations: parseClassOperations(cls, originId, origins),
     x: 0,
     y: 0,
     ...(packagePath.length > 0 ? { packagePath } : {}),
@@ -410,8 +422,9 @@ function buildClassMap(
 
   classElems.forEach(cls => {
     const umlClass = buildUmlClass(cls, classIds, deferredClassRefs, origins);
-    classMap.set(umlClass.id, umlClass);
-    origins.classes.set(umlClass.id, cls);
+    const key = umlClass.originId ?? umlClass.id;
+    classMap.set(key, umlClass);
+    origins.classes.set(key, cls);
   });
 
   return { classMap, deferredClassRefs };
@@ -442,12 +455,22 @@ function buildReferenceMultiplicities(
   return { sourceMultiplicity, targetMultiplicity };
 }
 
-function isValidRelationshipTarget(
-  sourceId: string,
-  targetId: string,
+function classByNameKey(
   classMap: Map<string, UMLClass>,
-): boolean {
-  return Boolean(targetId && targetId !== sourceId && classMap.has(targetId));
+  nameKey: string,
+): UMLClass | undefined {
+  return nameKey ? classMap.get(nameKey) : undefined;
+}
+
+function nextRelationship(
+  relIdx: { value: number },
+  fields: Omit<UMLRelationship, 'id' | 'originId'>,
+): UMLRelationship {
+  return {
+    ...fields,
+    id: createUmlElementId(),
+    originId: `rel-${relIdx.value++}`,
+  };
 }
 
 function appendInheritanceRelationships(
@@ -462,17 +485,16 @@ function appendInheritanceRelationships(
   if (!superTypes) return;
 
   for (const superType of superTypes.trim().split(/\s+/)) {
-    const parentId = sanitize(parseTypeName(superType));
-    if (!isValidRelationshipTarget(sourceId, parentId, classMap)) continue;
+    const parent = classByNameKey(classMap, sanitize(parseTypeName(superType)));
+    if (!parent || parent.id === sourceId) continue;
 
-    const relationshipId = `rel-${relIdx.value++}`;
-    origins.superTypes.set(relationshipId, { owner: cls, token: superType });
-    relationships.push({
-      id: relationshipId,
+    const relationship = nextRelationship(relIdx, {
       sourceId,
-      targetId: parentId,
+      targetId: parent.id,
       type: 'inheritance',
     });
+    origins.superTypes.set(relationship.originId!, { owner: cls, token: superType });
+    relationships.push(relationship);
   }
 }
 
@@ -487,8 +509,11 @@ function appendReferenceRelationships(
   for (const feat of cls.querySelectorAll('eStructuralFeatures')) {
     if (!getElementType(feat).includes('EReference')) continue;
 
-    const targetId = sanitize(parseTypeName(feat.getAttribute('eType') || ''));
-    if (!isValidRelationshipTarget(sourceId, targetId, classMap)) continue;
+    const target = classByNameKey(
+      classMap,
+      sanitize(parseTypeName(feat.getAttribute('eType') || '')),
+    );
+    if (!target || target.id === sourceId) continue;
 
     const multiplicities = buildReferenceMultiplicities(
       feat.getAttribute('lowerBound'),
@@ -496,17 +521,16 @@ function appendReferenceRelationships(
       parseStoredMultiplicity(feat),
     );
 
-    const relationshipId = `rel-${relIdx.value++}`;
-    origins.references.set(relationshipId, feat);
-    relationships.push({
-      id: relationshipId,
+    const relationship = nextRelationship(relIdx, {
       sourceId,
-      targetId,
+      targetId: target.id,
       type: feat.getAttribute('containment') === 'true' ? 'composition' : 'association',
       label: feat.getAttribute('name') || undefined,
       documentation: parseEcoreDocumentation(feat),
       ...multiplicities,
     });
+    origins.references.set(relationship.originId!, feat);
+    relationships.push(relationship);
   }
 }
 
@@ -518,25 +542,25 @@ function appendDeferredRelationships(
   origins: UmlEcoreOrigins,
 ): void {
   for (const ref of deferredClassRefs) {
-    if (!classMap.has(ref.sourceId) || !classMap.has(ref.targetId)) continue;
-    if (ref.sourceId === ref.targetId) continue;
+    const source = classByNameKey(classMap, ref.sourceId);
+    const target = classByNameKey(classMap, ref.targetId);
+    if (!source || !target || source.id === target.id) continue;
 
     const multiplicities = buildReferenceMultiplicities(
       ref.lower,
       ref.upper,
       ref.storedMultiplicity,
     );
-    const relationshipId = `rel-${relIdx.value++}`;
-    origins.references.set(relationshipId, ref.element);
-    relationships.push({
-      id: relationshipId,
-      sourceId: ref.sourceId,
-      targetId: ref.targetId,
+    const relationship = nextRelationship(relIdx, {
+      sourceId: source.id,
+      targetId: target.id,
       type: 'association',
       label: ref.name || undefined,
       documentation: ref.documentation,
       ...multiplicities,
     });
+    origins.references.set(relationship.originId!, ref.element);
+    relationships.push(relationship);
   }
 }
 
@@ -550,9 +574,10 @@ function buildRelationships(
   const relIdx = { value: 0 };
 
   classElems.forEach(cls => {
-    const sourceId = sanitize(cls.getAttribute('name') || 'Unknown');
-    appendInheritanceRelationships(relationships, relIdx, cls, sourceId, classMap, origins);
-    appendReferenceRelationships(relationships, relIdx, cls, sourceId, classMap, origins);
+    const source = classByNameKey(classMap, sanitize(cls.getAttribute('name') || 'Unknown'));
+    if (!source) return;
+    appendInheritanceRelationships(relationships, relIdx, cls, source.id, classMap, origins);
+    appendReferenceRelationships(relationships, relIdx, cls, source.id, classMap, origins);
   });
 
   appendDeferredRelationships(relationships, relIdx, deferredClassRefs, classMap, origins);

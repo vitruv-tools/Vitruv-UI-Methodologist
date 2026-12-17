@@ -103,6 +103,6 @@ export function umlSemanticSnapshot(model: UMLModel): string {
       attributes: rest.attributes.map(({ originId: _origin, ...attribute }) => attribute),
       operations: (rest.operations ?? []).map(({ originId: _origin, ...operation }) => operation),
     })),
-    relationships: model.relationships,
+    relationships: model.relationships.map(({ originId: _origin, ...relationship }) => relationship),
   });
 }

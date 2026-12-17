@@ -53,34 +53,35 @@ describe('UMLDiagram primary editing', () => {
   });
 
   it('creates, edits, deletes, and restores an association with keyboard history', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(5001);
     const { container, diagramRef } = renderEditingDiagram();
-    const selectAssociation = () => fireEvent.click(container.querySelector(
-      '[data-rel-hit-line][data-rel-id="rel-5001"]',
-    ) as Element);
+    const before = new Set(currentModel(diagramRef).relationships.map(relationship => relationship.id));
 
     connectClasses('Person', 'Employee');
-    expect(currentModel(diagramRef).relationships).toContainEqual(expect.objectContaining({
-      id: 'rel-5001', sourceId: 'Person', targetId: 'Employee', type: 'association',
+    const created = currentModel(diagramRef).relationships.find(relationship => !before.has(relationship.id));
+    expect(created).toEqual(expect.objectContaining({
+      sourceId: 'Person', targetId: 'Employee', type: 'association',
     }));
+    const selectAssociation = () => fireEvent.click(container.querySelector(
+      `[data-rel-hit-line][data-rel-id="${created!.id}"]`,
+    ) as Element);
 
     selectAssociation();
     fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'manages' } });
     fireEvent.keyDown(globalThis, { key: 'z', ctrlKey: true });
-    expect(currentModel(diagramRef).relationships.find(({ id }) => id === 'rel-5001'))
+    expect(currentModel(diagramRef).relationships.find(({ id }) => id === created!.id))
       .not.toHaveProperty('label');
     fireEvent.keyDown(globalThis, { key: 'z', ctrlKey: true, shiftKey: true });
     expect(currentModel(diagramRef).relationships).toContainEqual(
-      expect.objectContaining({ id: 'rel-5001', label: 'manages' }),
+      expect.objectContaining({ id: created!.id, label: 'manages' }),
     );
 
     selectAssociation();
     fireEvent.keyDown(globalThis, { key: 'Delete' });
-    expect(currentModel(diagramRef).relationships.some(({ id }) => id === 'rel-5001')).toBe(false);
+    expect(currentModel(diagramRef).relationships.some(({ id }) => id === created!.id)).toBe(false);
 
     undo(diagramRef);
     expect(currentModel(diagramRef).relationships).toContainEqual(
-      expect.objectContaining({ id: 'rel-5001', label: 'manages' }),
+      expect.objectContaining({ id: created!.id, label: 'manages' }),
     );
   });
 

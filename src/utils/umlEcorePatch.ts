@@ -84,15 +84,22 @@ function firstElement(document: Document, xml: string): Element {
   return parseElements(document, xml)[0];
 }
 
+/** File identity of a part. Editor ids are new on every read, so saving matches on this. */
+function originKey(item: { id: string; originId?: string }): string {
+  return item.originId ?? item.id;
+}
+
 function matchClasses(model: UMLModel, loaded: UMLModel, origins: UmlEcoreOrigins): Map<string, MatchedClass> {
-  const loadedById = new Map(loaded.classes.map(cls => [cls.id, cls]));
+  const loadedByOrigin = new Map(loaded.classes.map(cls => [originKey(cls), cls]));
   const matches = new Map<string, MatchedClass>();
   const claimed = new Set<string>();
   for (const cls of model.classes) {
-    const origin = cls.originId ?? cls.id;
+    const origin = originKey(cls);
+    // A class added in the editor has an empty origin and must not take over a file element.
+    if (!origin) continue;
     const element = origins.classes.get(origin);
-    const loadedClass = loadedById.get(origin);
-    // Two classes with one id (a rename onto an existing name): only the first keeps the element.
+    const loadedClass = loadedByOrigin.get(origin);
+    // Two classes with one file id: only the first keeps the element.
     if (!element || !loadedClass || claimed.has(origin) || matches.has(cls.id)) continue;
     claimed.add(origin);
     matches.set(cls.id, { element, loaded: loadedClass });
@@ -231,12 +238,12 @@ function patchMembers<T extends { id: string; originId?: string }>(
   classElement: Element,
   { members, loaded, elements, patch, render, localName }: MemberPatch<T>,
 ): void {
-  const loadedById = new Map(loaded.map(member => [member.id, member]));
+  const loadedByOrigin = new Map(loaded.map(member => [originKey(member), member]));
   const kept = new Set<string>();
   for (const member of members) {
-    const origin = member.originId ?? member.id;
+    const origin = originKey(member);
     const element = elements.get(origin);
-    const loadedMember = loadedById.get(origin);
+    const loadedMember = loadedByOrigin.get(origin);
     if (element && loadedMember && element.parentElement === classElement && !kept.has(origin)) {
       kept.add(origin);
       patch(element, member, loadedMember);
@@ -246,8 +253,9 @@ function patchMembers<T extends { id: string; originId?: string }>(
     if (xml) insertChildElement(classElement, firstElement(classElement.ownerDocument, xml), localName);
   }
   for (const member of loaded) {
-    const element = elements.get(member.id);
-    if (!kept.has(member.id) && element?.isConnected) removeElement(element);
+    const key = originKey(member);
+    const element = elements.get(key);
+    if (!kept.has(key) && element?.isConnected) removeElement(element);
   }
 }
 
@@ -304,8 +312,9 @@ function patchReference(context: PatchContext, element: Element, rel: UMLRelatio
 
 /** The loaded relationship `rel` still stands for, if it keeps its source class. */
 function loadedCounterpart(context: PatchContext, rel: UMLRelationship): UMLRelationship | undefined {
-  const loaded = context.loadedRelationships.get(rel.id);
-  if (!loaded || context.keptRelationships.has(rel.id)) return undefined;
+  const key = originKey(rel);
+  const loaded = context.loadedRelationships.get(key);
+  if (!loaded || context.keptRelationships.has(key)) return undefined;
   if ((loaded.type === 'inheritance') !== (rel.type === 'inheritance')) return undefined;
   return loadedIdOf(context, rel.sourceId) === loaded.sourceId ? loaded : undefined;
 }
@@ -327,16 +336,17 @@ function featurePath(feature: Element): string {
 function patchReferences(context: PatchContext, classElement: Element, outgoing: UMLRelationship[]): void {
   for (const rel of outgoing) {
     const loaded = loadedCounterpart(context, rel);
-    const element = loaded && context.origins.references.get(rel.id);
+    const key = originKey(rel);
+    const element = loaded && context.origins.references.get(key);
     if (loaded && element?.parentElement === classElement) {
-      context.keptRelationships.add(rel.id);
+      context.keptRelationships.add(key);
       patchReference(context, element, rel, loaded);
       continue;
     }
     if (loaded && element) {
       // Read from another class of the same name (in another package), which the diagram shows
       // as one class: leave it where it is.
-      context.keptRelationships.add(rel.id);
+      context.keptRelationships.add(key);
       continue;
     }
     const xml = renderReference(referenceTarget(context, rel));
@@ -367,8 +377,9 @@ function patchSuperTypes(
   for (const rel of inheritance) {
     const loaded = loadedCounterpart(context, rel);
     if (loaded && loadedIdOf(context, rel.targetId) === loaded.targetId) {
-      kept.add(rel.id);
-      context.keptRelationships.add(rel.id);
+      const key = originKey(rel);
+      kept.add(key);
+      context.keptRelationships.add(key);
     } else {
       added.push(typeRefOf(context, rel.targetId));
     }
@@ -436,7 +447,7 @@ function removeDeletedClasses(context: PatchContext, loaded: UMLModel): void {
   const keptClasses = new Set(Array.from(context.matches.values(), match => match.loaded.id));
   const deleted: Element[] = loaded.classes
     .filter(cls => !keptClasses.has(cls.id))
-    .map(cls => context.origins.classes.get(cls.id))
+    .map(cls => context.origins.classes.get(originKey(cls)))
     .filter((element): element is Element => Boolean(element?.isConnected));
   const fragments = deleted.map(element => classFragment(element));
   deleted.forEach(removeElement);
@@ -446,8 +457,8 @@ function removeDeletedClasses(context: PatchContext, loaded: UMLModel): void {
 /** Remove the references the model no longer has, with the opposites pointing back at them. */
 function removeDeletedReferences(context: PatchContext, loaded: UMLModel): void {
   for (const rel of loaded.relationships) {
-    if (rel.type === 'inheritance' || context.keptRelationships.has(rel.id)) continue;
-    const element = context.origins.references.get(rel.id);
+    if (rel.type === 'inheritance' || context.keptRelationships.has(originKey(rel))) continue;
+    const element = context.origins.references.get(originKey(rel));
     if (!element?.isConnected) continue;
     removeOppositesTo(context.document, featurePath(element), context.isOwnResource);
     removeElement(element);
@@ -489,7 +500,7 @@ export function patchUmlEcore(model: UMLModel, originalEcore: string, fileName?:
     document: parsed.document,
     rootPackage,
     origins: parsed.origins,
-    loadedRelationships: new Map(parsed.model.relationships.map(rel => [rel.id, rel])),
+    loadedRelationships: new Map(parsed.model.relationships.map(rel => [originKey(rel), rel])),
     modelClasses: new Map(model.classes.map(cls => [cls.id, cls])),
     matches: matchClasses(model, parsed.model, parsed.origins),
     keptRelationships: new Set(),
