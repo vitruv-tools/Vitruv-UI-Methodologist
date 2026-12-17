@@ -357,6 +357,26 @@ describe('ConstraintsView', () => {
         }
       }
     });
+
+    it('raises the row with the open menu above the rows below it, so its menu is not covered', async () => {
+      await act(async () => {
+        render(<ConstraintsView canvasNodes={[pfandNode as any]} />);
+      });
+      const rowOf = (name: string) => screen.getByText(name).closest('button')!.parentElement as HTMLElement;
+      const row = rowOf('CrateContainsExactly16Bottles');
+      const nextRow = row.nextElementSibling as HTMLElement;
+      expect(nextRow).not.toBeNull();
+
+      fireEvent.click(row.querySelector('button[title="Options"]')!);
+
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+      expect(Number(row.style.zIndex)).toBeGreaterThan(0);
+      expect(nextRow.style.zIndex).toBe('');
+
+      fireEvent.mouseDown(document.body);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument());
+      expect(row.style.zIndex).toBe('');
+    });
   });
 
   // I. vsumId=undefined — getRuleSets not called
@@ -552,6 +572,23 @@ describe('ConstraintsView', () => {
         expect(screen.getByText('Detailed Metrics')).toBeInTheDocument();
       });
       expect(document.querySelector('dialog[open]')).toBeTruthy();
+    });
+
+    it('colors DetailedMetricsModal with the theme instead of fixed light colors', async () => {
+      await act(async () => {
+        render(<ConstraintsView canvasNodes={[pfandNode as any]} />);
+      });
+      fireEvent.click(screen.getByText('View Detailed Metrics'));
+      const dialog = await waitFor(() => document.querySelector('dialog[open]') as HTMLElement);
+      expect(dialog).toHaveTextContent('Crate Rules');
+
+      // white, slate-50, neutral-50 backgrounds and slate-900 / slate-700 text, as jsdom reports them
+      const fixedLightColors = ['rgb(255, 255, 255)', 'rgb(248, 250, 252)', 'rgb(250, 250, 250)', 'rgb(15, 23, 42)', 'rgb(51, 65, 85)'];
+      const offenders = Array.from(dialog.querySelectorAll<HTMLElement>('*')).filter(el => {
+        const { background, backgroundColor, color } = el.style;
+        return fixedLightColors.some(c => background.includes(c) || backgroundColor === c || color === c);
+      });
+      expect(offenders.map(el => el.outerHTML.slice(0, 80))).toEqual([]);
     });
   });
 

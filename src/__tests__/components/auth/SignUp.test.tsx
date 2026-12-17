@@ -199,6 +199,42 @@ describe('SignUp – additional validation and password UI', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the username rule under the field while the username has a space', async () => {
+    renderSignUp();
+    const usernameInput = screen.getByLabelText(/Username \*/i);
+
+    await userEvent.type(usernameInput, 'john doe');
+    expect(
+      screen.getByText('Username can only contain letters, numbers and . _ - @ (no spaces).'),
+    ).toBeInTheDocument();
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'true');
+
+    await userEvent.clear(usernameInput);
+    await userEvent.type(usernameInput, 'john.doe@kit_1-a');
+    expect(screen.queryByText(/Username can only contain/i)).not.toBeInTheDocument();
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('does not submit a username with disallowed characters', async () => {
+    renderSignUp();
+    await userEvent.type(screen.getByLabelText(/First Name \*/i), 'John');
+    await userEvent.type(screen.getByLabelText(/Last Name \*/i), 'Doe');
+    await userEvent.type(screen.getByLabelText(/Username \*/i), 'john#doe');
+    await userEvent.type(screen.getByLabelText(/Email \*/i), 'john@example.com');
+    await userEvent.type(
+      screen.getByPlaceholderText(/Create a strong password/i),
+      'Password1!',
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText(/Confirm your password/i),
+      'Password1!',
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+    expect(await screen.findByText(/Username is invalid/i)).toBeInTheDocument();
+    expect(mockSignUp).not.toHaveBeenCalled();
+  });
+
   it('shows validation error for invalid email', async () => {
     renderSignUp();
     await userEvent.type(screen.getByLabelText(/First Name \*/i), 'John');
@@ -242,7 +278,7 @@ describe('SignUp – additional validation and password UI', () => {
 
   it('shows error from signUp and does not call onSignUpSuccess', async () => {
     mockSignUp.mockRejectedValueOnce(
-      new Error('Username is already used. Please choose another username.'),
+      new Error('Username is already taken. Please choose another username.'),
     );
 
     renderSignUp();
@@ -261,8 +297,9 @@ describe('SignUp – additional validation and password UI', () => {
     await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     expect(
-      await screen.findByText(/Username is already used/i),
+      await screen.findByText(/Username is already taken/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/What to do/i)).not.toBeInTheDocument();
   });
 
   it('submit button is disabled when form is incomplete', () => {

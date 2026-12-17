@@ -10,6 +10,11 @@ import {
   UML_CLASS_STEREOTYPE_SECTION_HEIGHT,
 } from './umlDiagramClassMetrics';
 import type { UmlDiagramClass } from './umlDiagramTypes';
+import {
+  showsUmlAttributes,
+  showsUmlOperations,
+  type UmlClassDetail,
+} from './umlClassDetail';
 
 export const UML_DIAGRAM_CANVAS_PADDING = 480;
 export const UML_MULTIPLICITY_ALONG_OFFSET = 52;
@@ -53,16 +58,25 @@ export interface UmlMultiplicityPosition extends UmlDiagramPoint {
   lineLength: number;
 }
 
+/**
+ * Height of a class box. Read-only boxes have no "Add attribute" / "Add operation" rows, so
+ * `interactive` must match how the box is drawn; the box is rendered at exactly this height.
+ */
 export function getUmlClassBoxHeight(
   classItem: UmlDiagramClass,
+  detail: UmlClassDetail = 'all',
+  interactive = true,
 ): number {
+  const addRowHeight = interactive ? UML_CLASS_ADD_MEMBER_ROW_HEIGHT : 0;
   const nameSectionHeight = classItem.isAbstract || classItem.isInterface
     ? UML_CLASS_STEREOTYPE_SECTION_HEIGHT
     : UML_CLASS_NAME_SECTION_HEIGHT;
+  if (!showsUmlAttributes(detail)) return nameSectionHeight;
   const attributeSectionHeight = classItem.attributes.length
     * UML_CLASS_MEMBER_ROW_HEIGHT
     + UML_CLASS_MEMBER_SECTION_PADDING
-    + UML_CLASS_ADD_MEMBER_ROW_HEIGHT;
+    + addRowHeight;
+  if (!showsUmlOperations(detail)) return nameSectionHeight + 1 + attributeSectionHeight;
   const operationSectionHeight = classItem.operations.length
     * UML_CLASS_MEMBER_ROW_HEIGHT
     + (
@@ -70,7 +84,7 @@ export function getUmlClassBoxHeight(
         ? UML_CLASS_MEMBER_SECTION_PADDING
         : 0
     )
-    + UML_CLASS_ADD_MEMBER_ROW_HEIGHT;
+    + addRowHeight;
   const methodSectionHeight = Math.max(
     UML_CLASS_EMPTY_OPERATION_SECTION_HEIGHT,
     operationSectionHeight,
@@ -82,9 +96,13 @@ export function getUmlClassBoxHeight(
     + methodSectionHeight;
 }
 
+/** Height of a class box as it is currently shown. */
+export type UmlClassBoxHeightFn = (classItem: UmlDiagramClass) => number;
+
 export function getUmlDiagramLayoutMetrics(
   classes: readonly UmlDiagramClass[],
   frozenOffset?: { offsetX: number; offsetY: number } | null,
+  heightOf: UmlClassBoxHeightFn = getUmlClassBoxHeight,
 ): UmlDiagramLayoutMetrics {
   if (classes.length === 0) {
     return {
@@ -105,7 +123,7 @@ export function getUmlDiagramLayoutMetrics(
   );
   const maxY = Math.max(
     ...classes.map(
-      classItem => classItem.y + getUmlClassBoxHeight(classItem),
+      classItem => classItem.y + heightOf(classItem),
     ),
   );
   const offsetX = frozenOffset?.offsetX
@@ -199,6 +217,7 @@ export function getUmlRelationshipEndpoints(
   classes: readonly UmlDiagramClass[],
   offsetX: number,
   offsetY: number,
+  heightOf: UmlClassBoxHeightFn = getUmlClassBoxHeight,
 ): { p1: UmlDiagramPoint; p2: UmlDiagramPoint } | null {
   const sourceClass = classes.find(
     classItem => classItem.id === relationship.sourceId,
@@ -208,8 +227,8 @@ export function getUmlRelationshipEndpoints(
   );
   if (!sourceClass || !targetClass) return null;
 
-  const sourceHeight = getUmlClassBoxHeight(sourceClass);
-  const targetHeight = getUmlClassBoxHeight(targetClass);
+  const sourceHeight = heightOf(sourceClass);
+  const targetHeight = heightOf(targetClass);
   const sourceX = sourceClass.x + offsetX;
   const sourceY = sourceClass.y + offsetY;
   const targetX = targetClass.x + offsetX;
@@ -324,6 +343,7 @@ export function buildUmlClassObstacleRects(
   classes: readonly UmlDiagramClass[],
   offsetX: number,
   offsetY: number,
+  heightOf: UmlClassBoxHeightFn = getUmlClassBoxHeight,
 ): AxisRect[] {
   return classes.map(classItem => ({
     left: classItem.x + offsetX - UML_MULTIPLICITY_CLASS_CLEARANCE,
@@ -334,7 +354,7 @@ export function buildUmlClassObstacleRects(
       + UML_MULTIPLICITY_CLASS_CLEARANCE,
     bottom: classItem.y
       + offsetY
-      + getUmlClassBoxHeight(classItem)
+      + heightOf(classItem)
       + UML_MULTIPLICITY_CLASS_CLEARANCE,
   }));
 }

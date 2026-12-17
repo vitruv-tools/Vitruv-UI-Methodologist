@@ -88,7 +88,7 @@ describe('UMLDiagram copy and paste', () => {
       name: 'Person_copy',
       isAbstract: personBefore.isAbstract,
       isInterface: personBefore.isInterface,
-      operations: personBefore.operations,
+      originId: '',
     }));
     expect(pasted.id).not.toBe(personBefore.id);
     expect(pasted.attributes[0]).toEqual(expect.objectContaining({
@@ -97,6 +97,7 @@ describe('UMLDiagram copy and paste', () => {
       visibility: '+',
     }));
     expect(pasted.attributes[0].id).not.toBe(personBefore.attributes[0].id);
+    expect(pasted.operations).toEqual([]);
     expect(model().relationships.map(relationship => relationship.id)).toEqual(['rel-inherit']);
     expect(model().classes[0]).toEqual(personBefore);
   });

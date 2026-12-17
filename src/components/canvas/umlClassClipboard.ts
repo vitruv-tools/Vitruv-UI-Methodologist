@@ -1,4 +1,4 @@
-import type { UMLClass, UMLRelationship } from '../../utils/ecoreToUml';
+import { UML_NEW_CLASS_ORIGIN, type UMLClass, type UMLRelationship } from '../../utils/ecoreToUml';
 import { createUmlElementId } from '../../utils/umlIds';
 import type { UmlClassSnapshot } from '../../store/UmlClassClipboard';
 import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
@@ -121,8 +121,9 @@ function centerGroupOn(
   }));
 }
 
+/** A copy is a new class: it is not tied to the original's element in the file. */
 function copyClass(
-  classItem: UMLClass,
+  { originId: _classOrigin, ...classItem }: UMLClass,
   id: string,
   name: string,
   offset: number,
@@ -131,11 +132,12 @@ function copyClass(
     ...classItem,
     id,
     name,
-    attributes: classItem.attributes.map(attribute => ({
+    originId: UML_NEW_CLASS_ORIGIN,
+    attributes: classItem.attributes.map(({ originId: _origin, ...attribute }) => ({
       ...attribute,
       id: createUmlElementId(),
     })),
-    operations: classItem.operations.map(operation => ({
+    operations: classItem.operations.map(({ originId: _origin, ...operation }) => ({
       ...operation,
       id: createUmlElementId(),
     })),
@@ -192,8 +194,9 @@ export function pasteUmlClassSnapshot(
     const sourceId = newIdByCopiedId.get(relationship.sourceId);
     const targetId = newIdByCopiedId.get(relationship.targetId);
     if (!sourceId || !targetId) continue;
+    const { originId: _originId, ...rest } = relationship;
     relationships.push({
-      ...relationship,
+      ...rest,
       id: freshId(),
       sourceId,
       targetId,

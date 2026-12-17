@@ -78,6 +78,12 @@ export class AuthService {
   private static readonly GRANT_TYPE = 'password';
 
   private static async extractErrorMessage(response: Response): Promise<string> {
+    const errorMessage = await this.extractBackendMessage(response);
+    return errorMessage || response.statusText || 'Request failed';
+  }
+
+  /** The error message in the response body, or an empty string if the body has none. */
+  private static async extractBackendMessage(response: Response): Promise<string> {
     let errorText = '';
     try {
       errorText = await response.text();
@@ -96,8 +102,8 @@ export class AuthService {
         rawText: errorText
       });
     } catch { }
-    
-    return errorMessage || response.statusText || 'Request failed';
+
+    return errorMessage;
   }
 
   private static isDuplicateFieldError(
@@ -109,9 +115,15 @@ export class AuthService {
       duplicateKeywords.some((keyword) => normalizedError.includes(keyword));
   }
 
-  private static getSignUpErrorMessage(status: number, errorMessage: string): string {
+  private static getSignUpErrorMessage(
+    status: number,
+    errorMessage: string,
+    backendMessage: string
+  ): string {
     if (status === 409) {
-      return 'This username or email is already registered. Please use a different one or sign in instead.';
+      // The backend says what is taken, e.g. "jane@example.com already exists."
+      return backendMessage ||
+        'This username or email is already registered. Please use a different one or sign in instead.';
     }
     if (status === 500) {
       return 'Server error occurred. Please try again later or contact support if the problem persists.';
@@ -213,7 +225,8 @@ export class AuthService {
       console.log('Sign up response status:', response.status, response.statusText);
 
       if (!response.ok) {
-        const errorMessage = await this.extractErrorMessage(response);
+        const backendMessage = await this.extractBackendMessage(response);
+        const errorMessage = backendMessage || response.statusText || 'Request failed';
         console.error('Sign up failed:', {
           status: response.status,
           statusText: response.statusText,
@@ -230,12 +243,14 @@ export class AuthService {
 
         const normalizedError = errorMessage.toLowerCase();
         if (this.isDuplicateFieldError(normalizedError, 'username')) {
-          throw new Error('Username is already used. Please choose another username.');
+          throw new Error('Username is already taken. Please choose another username.');
         }
         if (this.isDuplicateFieldError(normalizedError, 'email')) {
           throw new Error('Email is already used. Please use another email or sign in.');
         }
-        throw new Error(this.getSignUpErrorMessage(response.status, errorMessage));
+        throw new Error(
+          this.getSignUpErrorMessage(response.status, errorMessage, backendMessage)
+        );
       }
 
       const responseData: SignUpResponse = await response.json();

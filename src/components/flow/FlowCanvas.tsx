@@ -58,6 +58,7 @@ import { RemoteCursors } from './canvas/RemoteCursors';
 import { useLocalCursor, useRemoteCursors } from '../../collaboration/useCursorPresence';
 import type { Awareness } from 'y-protocols/awareness';
 import { CanvasModeToggle } from './canvas/CanvasModeToggle';
+import { revealNodeInViewport } from './flowCanvasReveal';
 import { NoNodesSelectionRect } from './canvas/NoNodesSelectionRect';
 import { toggleClassInSelection } from '../canvas/umlClassSelection';
 import { ModelDetailOverlay } from './canvas/ModelDetailOverlay';
@@ -1535,6 +1536,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       });
     }, []);
 
+    const revealEcoreNode = useCallback((nodeId: string) => {
+      revealNodeInViewport(reactFlowInstanceRef.current, nodeId);
+    }, []);
+
     const fitViewToCircle = useCallback((c: Circle) => {
       const inst = reactFlowInstanceRef.current;
       if (!inst || !reactFlowWrapper.current) return;
@@ -1699,7 +1704,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       }, 50);
     }, [nodes, edges, setNodes, setEdges, setCircle, writesToProject]);
 
-    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace });
+    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace, revealEcoreNode });
 
     // ── Ecore file lifecycle ──────────────────────────────────────────────────
 

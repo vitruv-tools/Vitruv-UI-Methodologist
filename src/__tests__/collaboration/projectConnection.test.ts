@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 import * as Y from 'yjs';
-import { EPOCH, STATUS, WRITEBACK_ERROR } from '../../collaboration/document';
+import { EPOCH, PUBLISH, STATUS, WRITEBACK_ERROR } from '../../collaboration/document';
 import { createProjectConnection, type ProjectConnection, type ProjectConnectionOptions } from '../../collaboration/projectConnection';
 import { startFakeCollaborationServer, type FakeCollaborationServer } from './fakeCollaborationServer';
 import { buildDocument, copyOf } from './testDocuments';
@@ -488,6 +488,36 @@ describe('what the server reports', () => {
     server.room(ROOM).getMap(STATUS).set(WRITEBACK_ERROR, null);
 
     await vi.waitFor(() => expect(connection.getSnapshot().writebackError).toBeNull());
+  });
+
+  it('shows whether someone is publishing and the latest published version', async () => {
+    const connection = await syncedConnection();
+    expect(connection.getSnapshot().publish).toBeNull();
+
+    server.room(ROOM).getMap(STATUS).set(PUBLISH, { running: true, startedBy: 'Ada Lovelace', latestVersion: 3 });
+    await vi.waitFor(() =>
+      expect(connection.getSnapshot().publish).toEqual({ running: true, startedBy: 'Ada Lovelace', latestVersion: 3 }),
+    );
+    server.room(ROOM).getMap(STATUS).set(PUBLISH, { running: false, startedBy: null, latestVersion: 4 });
+
+    await vi.waitFor(() =>
+      expect(connection.getSnapshot().publish).toEqual({ running: false, startedBy: null, latestVersion: 4 }),
+    );
+  });
+
+  it('keeps the same publish status object while the status does not change, and ignores an invalid one', async () => {
+    const connection = await syncedConnection();
+    const status = server.room(ROOM).getMap(STATUS);
+    status.set(PUBLISH, { running: false, startedBy: null, latestVersion: 2 });
+    await vi.waitFor(() => expect(connection.getSnapshot().publish).not.toBeNull());
+    const shown = connection.getSnapshot().publish;
+
+    status.set(WRITEBACK_ERROR, 'Something else changed');
+    await vi.waitFor(() => expect(connection.getSnapshot().writebackError).toBe('Something else changed'));
+    expect(connection.getSnapshot().publish).toBe(shown);
+
+    status.set(PUBLISH, 'not a status');
+    await vi.waitFor(() => expect(connection.getSnapshot().publish).toBeNull());
   });
 
   it('knows the epoch of the room', async () => {

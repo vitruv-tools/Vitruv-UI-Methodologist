@@ -10,7 +10,7 @@
  * relations  key → { backendId, sourceId, targetId, reactionFileId, fineGranular, softDeleted, softDeletedVia }
  * views      key → { backendId, name, description, fileStorageId, metaModelIds, softDeleted, softDeletedVia }
  * layout     { metaModels: metaModelId → { x, y }, reactions: …, vsumCircle: { cx, cy, r }, other stored keys }
- * status     { writebackError, epoch }
+ * status     { writebackError, epoch, publish: { running, startedBy, latestVersion } }
  * ```
  *
  * - `models`, `relations` and `views` are `Y.Map`s whose values are `Y.Map`s with the fields below, so
@@ -60,6 +60,20 @@ export const LAYOUT_VSUM_CIRCLE = 'vsumCircle';
 export const WRITEBACK_ERROR = 'writebackError';
 /** Field of {@link STATUS} that identifies the room the document belongs to. */
 export const EPOCH = 'epoch';
+/**
+ * Field of {@link STATUS} with the project's {@link PublishStatus}, as the backend reported it last.
+ * The server loads it when the room opens and whenever a publish starts or ends; missing until then.
+ */
+export const PUBLISH = 'publish';
+
+/** Whether a publish of the project is running, and the latest published version. */
+export interface PublishStatus {
+  running: boolean;
+  /** First and last name of the user who started the running publish; `null` if none runs. */
+  startedBy: string | null;
+  /** Number of the latest published version; `null` if the project has none yet. */
+  latestVersion: number | null;
+}
 
 /** URL parameter in which a client sends the {@link EPOCH} of its document when it connects. */
 export const EPOCH_PARAM = 'epoch';
