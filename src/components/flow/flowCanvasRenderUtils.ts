@@ -2,6 +2,7 @@ import React from 'react';
 import { Edge, Node, ReactFlowInstance } from 'reactflow';
 import { ConnectionDragState, HandlePosition, PendingDeleteState } from './flowCanvasTypes';
 import { FINE_REACTION_SEPARATION } from '../../utils/reactionEdgeGeometry';
+import type { ExpandedUmlEdgeLayout } from '../../utils/expandedUmlLayout';
 
 /**
  * Cursor communicating add-reaction mode: `cell` while waiting for the source
@@ -22,12 +23,17 @@ export function getPendingDeleteConfirmMessage(pendingDelete: PendingDeleteState
     return 'Do you really want to remove this element from the canvas?';
   }
 
-  const hasFile = Boolean(pendingDelete.fileId);
+  const files = pendingDelete.fileIds.length;
   const hasEdges = pendingDelete.edgeIds.length > 0;
   const hasOtherNodes = pendingDelete.nodeIds.length > 0;
 
-  if (hasFile && (hasEdges || hasOtherNodes)) {
-    return 'Remove the selected connection(s) and the meta model from the canvas?';
+  if (files > 0 && (hasEdges || hasOtherNodes)) {
+    return files === 1
+      ? 'Remove the selected connection(s) and the meta model from the canvas?'
+      : `Remove the selected connection(s) and the ${files} meta models from the canvas?`;
+  }
+  if (files > 1) {
+    return `Remove the ${files} selected meta models from the canvas?`;
   }
   if (hasEdges) {
     return 'Remove the selected connection from the canvas?';
@@ -64,8 +70,10 @@ export interface MapFlowEdgeContext {
   handleEdgeDragEnd: (edgeId: string, point: { x: number; y: number }) => void;
   handleEdgeHandleChange: (edgeId: string, newSourceHandle: string, newTargetHandle: string) => void;
   handleEdgeReorderRequest: (edgeId: string, controlPoint: { x: number; y: number }) => void;
+  handleEdgeRouteChange?: (edgeId: string, points: Array<{ x: number; y: number }>) => void;
   getFineParallel?: (edge: Edge) => { index: number; total: number } | undefined;
   getReactionRoute?: (edge: Edge) => { points: Array<{ x: number; y: number }> } | undefined;
+  getExpandedUmlLayout?: (edge: Edge) => ExpandedUmlEdgeLayout | undefined;
 }
 
 function reactionEdgeInteractionHandlers(
@@ -80,6 +88,7 @@ function reactionEdgeInteractionHandlers(
       onEdgeDragEnd: undefined,
       onHandleChange: undefined,
       onReorderRequest: undefined,
+      onRouteChange: undefined,
     };
   }
 
@@ -89,6 +98,7 @@ function reactionEdgeInteractionHandlers(
     onEdgeDragEnd: ctx.handleEdgeDragEnd,
     onHandleChange: ctx.handleEdgeHandleChange,
     onReorderRequest: ctx.handleEdgeReorderRequest,
+    onRouteChange: ctx.handleEdgeRouteChange,
   };
 }
 
@@ -120,8 +130,8 @@ function fineReactionVisuals(
       fineGranular: false,
       sourceHandleId: undefined,
       targetHandleId: undefined,
-      parallelIndex: fineParallel?.index,
-      parallelCount: fineParallel?.total,
+      parallelIndex: edge.data?.parallelIndex,
+      parallelCount: edge.data?.parallelCount,
       separation: 36,
     };
   }
@@ -147,6 +157,7 @@ export function mapFlowCanvasEdge(edge: Edge, ctx: MapFlowEdgeContext): Edge {
   const isReaction = edge.type === 'reactions';
   const isFineReaction = edge.type === 'fine-granular-reaction';
   const isUml = edge.type === 'uml';
+  const expandedLayout = isUml && edge.data?.expandedIntraModel ? ctx.getExpandedUmlLayout?.(edge) : undefined;
 
   return {
     ...edge,
@@ -166,7 +177,8 @@ export function mapFlowCanvasEdge(edge: Edge, ctx: MapFlowEdgeContext): Edge {
       targetParallelIndex: targetData?.index,
       targetParallelCount: targetData?.total,
       customControlPoint: mappedCustomControlPoint(edge, isFineReaction),
-      routeWaypoints: (isReaction || isFineReaction) ? ctx.getReactionRoute?.(edge)?.points : undefined,
+      routeWaypoints: expandedLayout?.points ?? ((isReaction || isFineReaction) ? ctx.getReactionRoute?.(edge)?.points : undefined),
+      expandedLayout,
       ...reactionEdgeInteractionHandlers(edge.id, isReaction && !ctx.readOnly, ctx),
     },
     style: {
@@ -257,10 +269,10 @@ export function applyPendingCanvasDelete(
 ): void {
   pendingDelete.edgeIds.forEach(removeEdge);
   pendingDelete.nodeIds.forEach(removeNode);
-  if (pendingDelete.fileId) {
-    removeNode(pendingDelete.fileId);
+  pendingDelete.fileIds.forEach(removeNode);
+  if (pendingDelete.fileIds.length > 0) {
     clearSelection();
-    onEcoreFileDelete?.(pendingDelete.fileId);
+    pendingDelete.fileIds.forEach(id => onEcoreFileDelete?.(id));
   }
 }
 
@@ -292,7 +304,7 @@ export function mapEcoreFlowNode(
     /** Locked with the lock button; nothing may be moved, unlike for read-only viewers. */
     locked?: boolean;
     expandedFileId: string | null;
-    selectedFileId: string | null;
+    selectedFileIds: string[];
     connectionDragState: ConnectionDragState | null;
     addReactionMode?: boolean;
     reactionSourceId: string | null;
@@ -300,7 +312,7 @@ export function mapEcoreFlowNode(
     constraintFilterNodeId?: string | null;
     edgeDistribution: unknown;
     handleEcoreFileExpand: (fileName: string, fileContent: string) => void;
-    handleEcoreFileSelect: (fileName: string) => void;
+    handleEcoreFileSelect: (fileName: string, options?: { additive?: boolean }) => void;
     onEcoreFileDelete?: (id: string) => void;
     handleRequestDelete: (id: string) => void;
     onEcoreFileRename?: (id: string, newFileName: string) => void;
@@ -316,7 +328,7 @@ export function mapEcoreFlowNode(
     readOnly,
     locked = false,
     expandedFileId,
-    selectedFileId,
+    selectedFileIds,
     connectionDragState,
     addReactionMode,
     reactionSourceId,
@@ -337,6 +349,7 @@ export function mapEcoreFlowNode(
     data: {
       ...node.data,
       readOnly,
+      locked,
       onExpand: handleEcoreFileExpand,
       onSelect: handleEcoreFileSelect,
       onDelete: readOnly ? undefined : onEcoreFileDelete,
@@ -351,7 +364,11 @@ export function mapEcoreFlowNode(
       isConstraintContext: constraintHighlightNodeId === node.id,
       isConstraintFilter: constraintFilterNodeId === node.id,
     },
-    selected: selectedFileId === node.id,
+    selected: selectedFileIds.includes(node.id),
+    // React Flow turns pointer events off for a node that is neither draggable nor
+    // selectable, which a locked canvas makes it. Keep the card clickable so its UML can
+    // still be opened; the card's read-only checks block every change.
+    style: locked ? { ...node.style, pointerEvents: 'all' } : node.style,
     // Draggable for viewers too — repositioning is local-only (see
     // isReadOnlyBlockedNodeChange). Still frozen on a locked canvas, mid-connection
     // and in add-reaction mode, where a drag would fight the click-to-target gesture.

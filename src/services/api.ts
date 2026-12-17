@@ -2,6 +2,12 @@ import { AuthService } from './auth';
 import { FlowData } from '../types/flow';
 import { ApiResponse, Vsum, VsumDetails } from '../types/vsum';
 import { config } from '../config/environment';
+import type {
+  VsumBuildResponse,
+  VsumValidationResponse,
+  VsumVersionContentResponse,
+  VsumVersionResponse,
+} from '../types/vsumBuild';
 
 class ApiService {
   private readonly baseURL = config.apiBaseUrl;
@@ -76,7 +82,7 @@ class ApiService {
       throw this.createApiError('', `${label} download returned an empty file`);
     }
 
-    const header = new Uint8Array(await new Response(blob.slice(0, 4)).arrayBuffer());
+    const header = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
     if (header[0] !== 0x50 || header[1] !== 0x4b) {
       const preview = await blob.slice(0, 512).text();
       throw this.createApiError(preview, `${label} download did not return a valid ZIP file`);
@@ -472,7 +478,7 @@ class ApiService {
     }
   }
 
-  async uploadFile(file: File, type: 'ECORE' | 'GEN_MODEL' | 'REACTION'): Promise<{ data: string; message: string }> {
+  async uploadFile(file: File, type: 'ECORE' | 'GEN_MODEL' | 'REACTION' | 'NEO_JOIN'): Promise<{ data: string; message: string }> {
     const token = await AuthService.ensureValidToken();
 
     if (!token) {
@@ -645,31 +651,107 @@ class ApiService {
   }
 
   /**
-   * vSUMS: Check if VSUM is buildable / trigger buildOrThrow
-   * GET /api/v1/vsums/{id}/build/check
+   * vSUMS: Download the project as ZIP file
+   * GET /api/v1/vsums/{id}/project
+   * Returns a ZIP file blob containing the project laid out like the Methodologist Template,
+   * which the user builds with `mvn clean verify`
    */
-  async buildVsum(id: number | string): Promise<ApiResponse<Record<string, never>>> {
-    return this.authenticatedRequest(`/api/v1/vsums/${id}/build/check`, {
-      method: 'GET',
+  async downloadVsumProject(id: number | string): Promise<Blob> {
+    return this.downloadVsumZip(`/api/v1/vsums/${id}/project`, 'Project');
+  }
+
+  /**
+   * vSUMS: Download the runnable VSUM jar of an already finished build (a published version).
+   * GET /api/v1/vsums/{id}/builds/{buildId}/artifact
+   * Does not start a build.
+   */
+  async downloadVsumJar(id: number | string, buildId: number | string): Promise<Blob> {
+    return this.downloadVsumZip(`/api/v1/vsums/${id}/builds/${buildId}/artifact`, 'Runnable JAR');
+  }
+
+  /**
+   * vSUMS: Publish the working copy: builds it and, if the build succeeds, makes it the next version
+   * POST /api/v1/vsums/{id}/publish
+   * Returns the build to poll; answers 409 while another publish is running.
+   */
+  async publishVsum(id: number | string): Promise<ApiResponse<VsumBuildResponse>> {
+    return this.authenticatedRequest(`/api/v1/vsums/${id}/publish`, { method: 'POST' });
+  }
+
+  /**
+   * vSUMS: Latest published version, or null when nothing was published yet (404)
+   * GET /api/v1/vsums/{id}/versions/latest
+   */
+  async getLatestVsumVersion(id: number | string): Promise<VsumVersionResponse | null> {
+    try {
+      const res = await this.authenticatedRequest<ApiResponse<VsumVersionResponse | null>>(
+        `/api/v1/vsums/${id}/versions/latest`,
+      );
+      const version = res?.data;
+      return version?.buildId == null || version.number == null ? null : version;
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * vSUMS: What the latest published version looks like on the canvas, or null when there is
+   * nothing to show (404: nothing published, or published before the content was stored)
+   * GET /api/v1/vsums/{id}/versions/latest/content
+   */
+  async getLatestVsumVersionContent(id: number | string): Promise<VsumVersionContentResponse | null> {
+    try {
+      const res = await this.authenticatedRequest<ApiResponse<VsumVersionContentResponse>>(
+        `/api/v1/vsums/${id}/versions/latest/content`,
+      );
+      return res?.data ?? null;
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * vSUMS: Start an asynchronous build (or reuse an up-to-date / running one)
+   * POST /api/v1/vsums/{id}/builds
+   */
+  async requestVsumBuild(
+    id: number | string,
+    force: boolean = false,
+  ): Promise<ApiResponse<VsumBuildResponse>> {
+    const query = force ? '?force=true' : '';
+    return this.authenticatedRequest(`/api/v1/vsums/${id}/builds${query}`, {
+      method: 'POST',
     });
   }
 
   /**
-   * vSUMS: Download artifact as ZIP file
-   * GET /api/v1/vsums/{id}/build/artifact
-   * Returns a ZIP file blob containing the build artifact
+   * vSUMS: Current state of one asynchronous build; failed builds carry `errorCode` and `problems`
+   * GET /api/v1/vsums/{id}/builds/{buildId}
    */
-  async downloadVsumArtifact(id: number | string): Promise<Blob> {
-    return this.downloadVsumZip(`/api/v1/vsums/${id}/build/artifact`, 'Artifact');
+  async getVsumBuild(
+    id: number | string,
+    buildId: number | string,
+  ): Promise<ApiResponse<VsumBuildResponse>> {
+    return this.authenticatedRequest(`/api/v1/vsums/${id}/builds/${buildId}`);
   }
 
   /**
-   * vSUMS: Download easy deploy package as ZIP file
-   * GET /api/v1/vsums/{id}/build/bundle
-   * Returns a ZIP file blob containing a JAR, documentation, and scripts
+   * vSUMS: Result of the validation the backend runs after each save
+   * GET /api/v1/vsums/{id}/validation
    */
-  async downloadVsumBundle(id: number | string): Promise<Blob> {
-    return this.downloadVsumZip(`/api/v1/vsums/${id}/build/bundle`, 'Easy deploy package');
+  async getVsumValidation(id: number | string): Promise<ApiResponse<VsumValidationResponse>> {
+    return this.authenticatedRequest(`/api/v1/vsums/${id}/validation`);
+  }
+
+  /**
+   * vSUMS: Download the easy deploy package of an already finished build (a published version)
+   * GET /api/v1/vsums/{id}/builds/{buildId}/bundle
+   * Returns a ZIP file blob containing a JAR, documentation, and scripts. Does not start a build.
+   */
+  async downloadVsumBundle(id: number | string, buildId: number | string): Promise<Blob> {
+    return this.downloadVsumZip(`/api/v1/vsums/${id}/builds/${buildId}/bundle`, 'Easy deploy package');
   }
 
   /**
@@ -872,7 +954,7 @@ class ApiService {
   private async updateUploadedFile(
     fileId: number | string,
     file: File,
-    endpointSuffix: 'update-reaction' | 'update-ecore',
+    endpointSuffix: 'update-reaction' | 'update-ecore' | 'update-neojoin',
     logLabel: string,
   ): Promise<{ data: string; message: string }> {
     const token = await AuthService.ensureValidToken();
@@ -941,6 +1023,13 @@ class ApiService {
     return this.updateUploadedFile(fileId, file, 'update-reaction', 'Update reaction file');
   }
 
+  async updateNeoJoinFile(
+    fileId: number | string,
+    file: File,
+  ): Promise<{ data: string; message: string }> {
+    return this.updateUploadedFile(fileId, file, 'update-neojoin', 'Update NeoJoin file');
+  }
+
   async updateEcoreFile(
     fileId: number | string,
     file: File,
@@ -976,6 +1065,60 @@ class ApiService {
     return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/rule-sets/${ruleSetId}`, {
       method: 'DELETE',
     });
+  }
+
+  // ── Utility methods ───────────────────────────────────────────────────────────────
+
+  getUtilityMethods(vsumId: number): Promise<UtilityMethodResponse[]> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods`);
+  }
+
+  createUtilityMethod(vsumId: number, body: UtilityMethodRequest): Promise<UtilityMethodResponse> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  updateUtilityMethod(vsumId: number, utilityMethodId: number, body: UtilityMethodRequest): Promise<UtilityMethodResponse> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/${utilityMethodId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteUtilityMethod(vsumId: number, utilityMethodId: number): Promise<void> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/${utilityMethodId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  /** Translates an unsaved utility method; problems are part of the response. */
+  previewUtilityMethod(vsumId: number, body: UtilityMethodRequest, utilityMethodId?: number): Promise<UtilityMethodPreviewResponse> {
+    const query = utilityMethodId === undefined ? '' : `?utilityMethodId=${utilityMethodId}`;
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/preview${query}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  checkUtilityMethodName(vsumId: number, name: string, utilityMethodId?: number): Promise<UtilityMethodNameAvailabilityResponse> {
+    const params = new URLSearchParams({ name });
+    if (utilityMethodId !== undefined) params.set('utilityMethodId', String(utilityMethodId));
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/name-availability?${params}`);
+  }
+
+  /** The Java utility class generated from all utility methods of the project. */
+  getUtilityMethodClass(vsumId: number): Promise<UtilityMethodClassResponse> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/java`);
+  }
+
+  /** Metamodel types that utility methods of the project can use. */
+  getUtilityMethodTypes(vsumId: number): Promise<UtilityMethodTypeResponse[]> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/utility-methods/types`);
   }
 
   /**
@@ -1014,11 +1157,94 @@ export interface RuleSetPutRequest {
   oclContent?: string;
 }
 
+export interface UtilityMethodParameter {
+  name: string;
+  /** Xtend/Java type, e.g. `SimulinkModel` or `List<Block>`. */
+  type: string;
+}
+
+export interface UtilityMethodRequest {
+  name: string;
+  description?: string;
+  returnType: string;
+  parameters: UtilityMethodParameter[];
+  /** Java imports, e.g. `tools.vitruv.methodologisttemplate.model.simulink.*` or `java.util.Set`. */
+  imports: string[];
+  /** The Xtend method body, without the surrounding braces. */
+  body: string;
+}
+
+export interface UtilityMethodProblem {
+  utilityMethodName: string;
+  message: string;
+  /** 1-based position relative to the method body, `null` if the problem is not in the body. */
+  line: number | null;
+  column: number | null;
+  /** Only errors keep a utility method from being saved. */
+  severity: 'ERROR' | 'WARNING';
+}
+
+export interface UtilityMethodResponse {
+  id: number;
+  vsumId: number;
+  name: string;
+  description: string | null;
+  returnType: string;
+  parameters: UtilityMethodParameter[];
+  imports: string[];
+  body: string;
+  /** The utility method as it appears in the generated Xtend class. */
+  xtendDefinition: string;
+  /** The generated Java method, `null` if the utility method has problems. */
+  javaMethod: string | null;
+  problems: UtilityMethodProblem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UtilityMethodPreviewResponse {
+  xtendDefinition: string;
+  javaMethod: string | null;
+  problems: UtilityMethodProblem[];
+}
+
+export interface UtilityMethodNameAvailabilityResponse {
+  available: boolean;
+  message: string | null;
+}
+
+export interface UtilityMethodClassResponse {
+  qualifiedClassName: string;
+  fileName: string;
+  source: string;
+  problems: UtilityMethodProblem[];
+}
+
+export interface UtilityMethodTypeResponse {
+  /** Qualified metamodel package, e.g. `simulink`. */
+  metamodel: string;
+  name: string;
+  /** OCL name, e.g. `simulink::SubSystem`. */
+  qualifiedName: string;
+  kind: 'CLASS' | 'ENUM' | 'DATATYPE';
+  javaName: string;
+}
+
 // Example API methods using the authenticated service
 // Removed unused userApi and projectApi helpers
 
 // Export the class for testing or custom instances
 export { ApiService };
+
+export type {
+  BuildFailure,
+  BuildProblem,
+  BuildProblemSource,
+  VsumBuildErrorCode,
+  VsumBuildErrorResponse,
+  VsumBuildResponse,
+  VsumBuildStatus,
+} from '../types/vsumBuild';
 
 
 export type VsumRole = 'OWNER' | 'MEMBER' | 'VIEWER';
@@ -1062,7 +1288,20 @@ export interface MetaModelRelationRequest {
   fineGranularMetaModelRelationSet?: import('../types/FineGranularMetaModelRelation').EditableFineGranularMetaModelRelation[];
 }
 
+export interface ViewRequest {
+  /** Existing view. Omitted when the view is created by this request. */
+  id?: number | null;
+  /** Unique within the VSUM. Omitted to keep the current name. */
+  name?: string | null;
+  description?: string | null;
+  /** Source ids of the metamodels this view uses. */
+  metaModelIds: number[];
+  fileStorageId: number;
+}
+
 export interface VsumSyncChangesPutRequest {
   metaModelIds: number[];
   metaModelRelationRequests: MetaModelRelationRequest[] | null; // you said null for now
+  /** Full view list. An empty list deletes every view; omitting the field leaves views unchanged. */
+  viewRequests?: ViewRequest[];
 }

@@ -13,8 +13,8 @@ import {
   vitruvOCLLanguageId,
   vitruvOCLMonarch,
   vitruvOCLLanguageConfig,
-  vitruvOCLTheme,
 } from './VitruvOCLMonarchGrammar';
+import { useMonacoEditorTheme } from '../../theme/monacoEditorTheme';
 
 const T = {
   surface: 'var(--v-surface)',
@@ -35,8 +35,6 @@ const handleVitruvOCLMount: OnMount = (_editor, monacoInstance) => {
   monacoInstance.languages.register({ id: vitruvOCLLanguageId, extensions: ['.ocl'], aliases: ['VitruvOCL'] });
   monacoInstance.languages.setLanguageConfiguration(vitruvOCLLanguageId, vitruvOCLLanguageConfig);
   monacoInstance.languages.setMonarchTokensProvider(vitruvOCLLanguageId, vitruvOCLMonarch);
-  monacoInstance.editor.defineTheme('vitruvocl-theme', vitruvOCLTheme);
-  monacoInstance.editor.setTheme('vitruvocl-theme');
 };
 
 
@@ -306,6 +304,18 @@ function mergeLoadedRuleSets(loaded: RuleSet[], current: RuleSet[]): RuleSet[] {
   return [...loaded, ...current.filter(rs => !loadedIds.has(rs.backendId))];
 }
 
+/** Empty rule set offered when a project has none of its own, like a new reaction file's skeleton. */
+function blankRuleSet(): RuleSet {
+  return {
+    id: 'default-rule-set',
+    name: 'Default Rule Set',
+    color: '#6366f1',
+    description: '',
+    rules: [],
+    collapsed: false,
+  };
+}
+
 /** Returns project-specific default rule sets based on which metamodels are present on the canvas. */
 function getDefaultRuleSets(canvasNodes: Node[]): RuleSet[] {
   const domains = new Set(canvasNodes.map(n => (n.data?.domain ?? '').toLowerCase()));
@@ -313,6 +323,20 @@ function getDefaultRuleSets(canvasNodes: Node[]): RuleSet[] {
   if (domains.has('pfand') || files.has('pfandmodel.ecore')) return PFAND_RULE_SETS;
   if (domains.has('kit') || files.has('kit.ecore')) return KIT_RULE_SETS;
   return [];
+}
+
+/**
+ * Rule sets to show before the user has saved any. Domain templates win; otherwise a project still
+ * gets one blank set so the view never opens empty. Cleared projects keep the blank set and do not
+ * get the domain templates back.
+ */
+function offeredRuleSets(canvasNodes: Node[], vsumId: number | null, cleared: boolean): RuleSet[] {
+  if (!cleared) {
+    const domainDefaults = getDefaultRuleSets(canvasNodes);
+    if (domainDefaults.length > 0) return domainDefaults;
+  }
+  if (vsumId == null) return [];
+  return [blankRuleSet()];
 }
 
 
@@ -550,6 +574,28 @@ function updateBackendId(prev: RuleSet[], rsId: string, backendId: number): Rule
   return prev.map(r => r.id === rsId ? { ...r, backendId } : r);
 }
 
+function addRuleToSet(ruleSets: RuleSet[], rule: ConstraintRule): RuleSet[] {
+  return ruleSets.map(rs => rs.id === rule.ruleSetId ? { ...rs, rules: [...rs.rules, rule] } : rs);
+}
+
+function newRule(ruleSetId: string): ConstraintRule {
+  return {
+    id: `r_${Date.now()}`, name: 'NewInvariant', severity: 'WARNING', description: '',
+    ruleSetId, oclDefinition: 'context ClassName inv NewInvariant:\n  @severity WARNING\n  @message ""\n  true',
+    scope: [], type: 'Single-Metamodel',
+    createdAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    modifiedAt: 'Just now',
+    invariantCount: 1, contextCount: 1, linesOfCode: 5, linkedReactions: 0,
+  };
+}
+
+function autoOpenedRule(prev: ConstraintRule | null, ruleSets: RuleSet[]): ConstraintRule | null {
+  if (prev && ruleSets.some(rs => rs.id === prev.ruleSetId)) return prev;
+  const first = ruleSets[0];
+  if (!first) return null;
+  return first.rules[0] ?? newRule(first.id);
+}
+
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () => void; onDelete: () => void }> = ({ rule, selected, onClick, onDelete }) => {
@@ -566,32 +612,30 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
     return () => document.removeEventListener('mousedown', close);
   }, [menuOpen]);
 
-  let rowBackground: string;
-  if (selected) { rowBackground = T.primarySoft; }
-  else if (hov) { rowBackground = T.hover; }
-  else { rowBackground = 'transparent'; }
-
   return (
     <div
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
       style={{
         position: 'relative',
-        background: rowBackground,
+        // The menu's z-index only counts inside the transformed wrapper below, so without this the
+        // rows after this one are painted over the menu and take its hover and clicks.
+        zIndex: menuOpen ? 1 : undefined,
+        background: selected ? T.primarySoft : 'transparent',
         borderLeft: selected ? '2px solid #049484' : '2px solid transparent',
         transition: 'background 0.1s',
       }}
     >
       <button type="button"
         onClick={onClick}
+        onMouseEnter={() => setHov(true)}
+        onMouseLeave={() => setHov(false)}
         style={{
           display: 'flex', alignItems: 'center', gap: 8, width: '100%',
           padding: '7px 40px 7px 28px',
-          background: 'transparent', border: 'none', cursor: 'pointer',
+          background: !selected && hov ? T.hover : 'transparent', border: 'none', cursor: 'pointer',
           textAlign: 'left', borderRadius: 0,
         }}
       >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={selected ? '#049484' : 'var(--v-text-muted)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={selected ? '#049484' : 'var(--v-text-muted)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/>
         </svg>
         <span style={{ fontSize: 12.5, color: selected ? '#049484' : T.secondary, fontWeight: selected ? 600 : 400, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -604,13 +648,10 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: T.muted, borderRadius: 4, display: 'flex', alignItems: 'center' }}
           title="Options"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
         </button>
         {menuOpen && (
           <div
-            tabIndex={-1}
-            onClick={e => e.stopPropagation()}
-            onKeyDown={e => e.stopPropagation()}
             style={{
               position: 'absolute', right: 0, top: '100%', zIndex: 50,
               background: T.surface, border: `1px solid ${T.border}`,
@@ -628,7 +669,7 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
               onMouseEnter={e => (e.currentTarget.style.background = '#fef2f2')}
               onMouseLeave={e => (e.currentTarget.style.background = 'none')}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="3,6 5,6 21,6"/><path d="M19,6l-1,14a2,2,0,0,1-2,2H8a2,2,0,0,1-2-2L5,6"/><path d="M10,11v6"/><path d="M14,11v6"/><path d="M9,6V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/>
               </svg>
               Delete
@@ -654,27 +695,23 @@ interface RuleSetSectionProps {
 const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId, selectedRuleSetId, onRuleClick, onRuleSetClick, onToggleCollapse, onAddRule, onDeleteRule }) => {
   const [hov, setHov] = useState(false);
   const isSelected = selectedRuleSetId === ruleSet.id;
-  let headerBackground: string;
-  if (isSelected) { headerBackground = T.primarySoft; }
-  else if (hov) { headerBackground = T.hover; }
-  else { headerBackground = 'transparent'; }
   return (
     <div>
       <div
-        onMouseEnter={() => setHov(true)}
-        onMouseLeave={() => setHov(false)}
         style={{
           display: 'flex', alignItems: 'center',
-          background: headerBackground,
+          background: isSelected ? T.primarySoft : 'transparent',
           borderLeft: isSelected ? `2px solid ${ruleSet.color}` : '2px solid transparent',
           borderBottom: `1px solid ${T.borderSubtle}`,
         }}
       >
         <button type="button"
           onClick={() => onRuleSetClick(ruleSet)}
+          onMouseEnter={() => setHov(true)}
+          onMouseLeave={() => setHov(false)}
           style={{
             display: 'flex', alignItems: 'center', gap: 8, flex: 1,
-            padding: '8px 4px 8px 12px', background: 'none', border: 'none',
+            padding: '8px 4px 8px 12px', background: !isSelected && hov ? T.hover : 'none', border: 'none',
             cursor: 'pointer', userSelect: 'none', textAlign: 'left',
           }}
         >
@@ -686,7 +723,7 @@ const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId
           onClick={() => onToggleCollapse(ruleSet.id)}
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '8px 12px 8px 4px', display: 'flex', alignItems: 'center' }}
         >
-          <svg
+          <svg aria-hidden="true"
             width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--v-text-muted)" strokeWidth="2.5" strokeLinecap="round"
             style={{ transform: ruleSet.collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.15s', flexShrink: 0 }}
           >
@@ -705,7 +742,7 @@ const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId
             onMouseEnter={e => (e.currentTarget.style.color = '#049484')}
             onMouseLeave={e => (e.currentTarget.style.color = T.muted)}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Add rule
           </button>
         </div>
@@ -782,6 +819,11 @@ const ContextClassPicker: React.FC<{
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) searchInputRef.current?.focus();
+  }, [open]);
 
   // Close on outside click
   useEffect(() => {
@@ -820,7 +862,7 @@ const ContextClassPicker: React.FC<{
         onClick={() => { setOpen(o => !o); setQuery(''); }}
       >
         <span style={{ color: value ? T.text : T.muted }}>{value || 'Select context class…'}</span>
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }}>
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }}>
           <polyline points="6,9 12,15 18,9" />
         </svg>
       </button>
@@ -834,7 +876,7 @@ const ContextClassPicker: React.FC<{
           {/* Search input */}
           <div style={{ padding: '8px 10px', borderBottom: '1px solid #f1f5f9' }}>
             <input
-              autoFocus
+              ref={searchInputRef}
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Filter classes…"
@@ -889,7 +931,7 @@ const ContextClassPicker: React.FC<{
 // ── Shared save-feedback components ──────────────────────────────────────────
 
 const SpinnerIcon: React.FC = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 0.75s linear infinite' }}>
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 0.75s linear infinite' }}>
     <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     <path d="M12 2a10 10 0 0 1 10 10" />
   </svg>
@@ -954,6 +996,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
     languageId: vitruvOCLLanguageId,
     getCode: () => draftRef.current.oclDefinition,
   });
+  const { themeName: monacoTheme, beforeMount: handleMonacoTheme } = useMonacoEditorTheme();
 
   // Reset draft whenever the selected rule changes (intentionally only on id, not every field).
   useEffect(() => {
@@ -1036,7 +1079,6 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
         fileExtension=".ocl"
         monarchGrammar={vitruvOCLMonarch}
         languageConfig={vitruvOCLLanguageConfig}
-        theme={vitruvOCLTheme}
         title={draft.name}
       />
 
@@ -1074,7 +1116,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
             Editing: {draft.name}
           </span>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.muted, padding: 4, borderRadius: 4, display: 'flex', alignItems: 'center' }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
 
@@ -1179,14 +1221,15 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
               <Editor
                 value={draft.oclDefinition}
                 onChange={handleOclChange}
+                beforeMount={handleMonacoTheme}
                 onMount={(ed, m) => { handleVitruvOCLMount(ed, m); lspOnMount(ed, m); }}
                 language={vitruvOCLLanguageId}
-                theme="vitruvocl-theme"
+                theme={monacoTheme}
                 options={{ minimap: { enabled: false }, fontSize: 13, lineNumbers: 'on', scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, padding: { top: 8, bottom: 8 }, folding: false, lineDecorationsWidth: 0, renderLineHighlight: 'line', overviewRulerLanes: 0 }}
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', padding: '6px 12px', background: T.mutedBg, borderTop: `1px solid ${T.borderSubtle}`, flexShrink: 0, gap: 8 }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="#22c55e" stroke="none"><circle cx="12" cy="12" r="10"/><polyline points="9,12 11,14 15,10" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="#22c55e" stroke="none"><circle cx="12" cy="12" r="10"/><polyline points="9,12 11,14 15,10" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
               <span style={{ fontSize: 11, color: T.muted, flex: 1 }}>No syntax errors</span>
               <span style={{ fontSize: 10.5, color: T.muted }}>Spaces: 2</span>
               <span style={{ fontSize: 10.5, color: T.muted }}>OCL</span>
@@ -1228,7 +1271,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
             </div>
             <SaveChangesButton onSave={() => onSave(draft)} />
             <button type="button" onClick={() => setFullEditorOpen(true)} style={{ width: '100%', marginTop: 6, padding: '7px 0', background: 'transparent', color: '#049484', border: '1px solid #049484', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15,3 21,3 21,9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15,3 21,3 21,9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               Open in Full Editor
             </button>
           </div>
@@ -1330,7 +1373,7 @@ const MetricsPanel: React.FC<MetricsPanelProps> = ({ ruleSets, colorMap }) => {
           onClick={() => setDetailOpen(true)}
           style={{ width: '100%', marginTop: 14, padding: '9px 0', background: 'transparent', color: '#049484', border: '1px solid #049484', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
           </svg>
           View Detailed Metrics
@@ -1378,7 +1421,7 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
         {/* Body — grows with content, scrolls when it would exceed the viewport */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           {ruleSets.length === 0 && (
-            <div style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', marginTop: 40 }}>No rule sets yet.</div>
+            <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', marginTop: 40 }}>No rule sets yet.</div>
           )}
           {ruleSets.map(rs => {
             const rules = rs.rules;
@@ -1391,39 +1434,39 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
             const sevCounts = rules.reduce<Record<string, number>>((m, r) => { m[r.severity] = (m[r.severity] ?? 0) + 1; return m; }, {});
 
             return (
-              <div key={rs.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
+              <div key={rs.id} style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}>
                 {/* Card header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', background: T.mutedBg, borderBottom: `1px solid ${T.borderSubtle}` }}>
                   <div style={{ width: 11, height: 11, borderRadius: 3, background: rs.color, flexShrink: 0 }} />
-                  <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', flex: 1 }}>{rs.name}</span>
-                  <span style={{ fontSize: 12, color: '#94a3b8' }}>{total} rule{total === 1 ? '' : 's'}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: T.text, flex: 1 }}>{rs.name}</span>
+                  <span style={{ fontSize: 12, color: T.muted }}>{total} rule{total === 1 ? '' : 's'}</span>
                 </div>
 
                 {/* Card body */}
                 <div style={{ padding: '16px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                   {/* Avg CC */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Avg. Complexity</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{total > 0 ? avgCC.toFixed(1) : '—'}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? ccLabel(avgCC) : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Avg. Complexity</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? avgCC.toFixed(1) : '—'}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(avgCC) : ''}</div>
                   </div>
                   {/* Max CC */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Max Complexity</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{total > 0 ? maxCC : '—'}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? ccLabel(maxCC) : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Max Complexity</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{total > 0 ? maxCC : '—'}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? ccLabel(maxCC) : ''}</div>
                   </div>
                   {/* OCL Lines */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total OCL Lines</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{totalLines}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? `Ø ${(totalLines / total).toFixed(1)} per rule` : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total OCL Lines</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{totalLines}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `Ø ${(totalLines / total).toFixed(1)} per rule` : ''}</div>
                   </div>
                   {/* Cross-metamodel */}
-                  <div style={{ background: '#f8fafc', borderRadius: 8, padding: '14px 16px', border: '1px solid #f1f5f9' }}>
-                    <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cross-Metamodel</div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#0f172a' }}>{cross}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{total > 0 ? `${Math.round((cross / total) * 100)}% of rules` : ''}</div>
+                  <div style={{ background: T.mutedBg, borderRadius: 8, padding: '14px 16px', border: `1px solid ${T.borderSubtle}` }}>
+                    <div style={{ fontSize: 10.5, color: T.muted, fontWeight: 600, marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cross-Metamodel</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: T.text }}>{cross}</div>
+                    <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>{total > 0 ? `${Math.round((cross / total) * 100)}% of rules` : ''}</div>
                   </div>
                 </div>
 
@@ -1445,16 +1488,16 @@ const DetailedMetricsModal: React.FC<{ ruleSets: RuleSet[]; colorMap: Record<str
 
                 {/* Per-rule list */}
                 {total > 0 && (
-                  <div style={{ borderTop: '1px solid #f1f5f9' }}>
+                  <div style={{ borderTop: `1px solid ${T.borderSubtle}` }}>
                     {rules.map((r, i) => {
                       const cc = computeCC(r.oclDefinition);
                       const { color, bg } = sev[r.severity];
                       return (
-                        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderBottom: i < rules.length - 1 ? '1px solid #f8fafc' : 'none', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
-                          <span style={{ fontSize: 12.5, color: '#334155', flex: 1, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', borderBottom: i < rules.length - 1 ? `1px solid ${T.borderSubtle}` : 'none', background: i % 2 === 0 ? T.surface : T.hover }}>
+                          <span style={{ fontSize: 12.5, color: T.secondary, flex: 1, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                           <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 8, background: bg, color, border: `1px solid ${color}`, flexShrink: 0 }}>{r.severity}</span>
-                          <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0, width: 60, textAlign: 'right' }}>CC {cc} · {ccLabel(cc)}</span>
-                          <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0, width: 50, textAlign: 'right' }}>{r.linesOfCode} lines</span>
+                          <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 60, textAlign: 'right' }}>CC {cc} · {ccLabel(cc)}</span>
+                          <span style={{ fontSize: 11, color: T.muted, flexShrink: 0, width: 50, textAlign: 'right' }}>{r.linesOfCode} lines</span>
                         </div>
                       );
                     })}
@@ -1659,12 +1702,12 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
             onMouseEnter={e => (e.currentTarget.style.background = T.primarySoft)}
             onMouseLeave={e => (e.currentTarget.style.background = 'none')}
           >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             New Set
           </button>
         </div>
         <div style={{ position: 'relative' }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--v-text-muted)" strokeWidth="2.5" strokeLinecap="round" style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)' }}>
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--v-text-muted)" strokeWidth="2.5" strokeLinecap="round" style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)' }}>
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
           <input
@@ -1679,13 +1722,21 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
       {/* Active metamodel filter badge */}
       {filterMetamodel && (
         <div style={{ padding: '6px 12px', background: '#f0fdf9', borderBottom: '1px solid #d1fae5', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#049484" strokeWidth="2.5" strokeLinecap="round">
+          <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#049484" strokeWidth="2.5" strokeLinecap="round">
             <polygon points="22,3 2,3 10,12.46 10,19 14,21 14,12.46"/>
           </svg>
           <span style={{ fontSize: 11, fontWeight: 600, color: '#049484', flex: 1 }}>Filter: {filterMetamodel}</span>
           <span style={{ fontSize: 10, color: '#64748b' }}>Click node to clear</span>
         </div>
       )}
+
+      <p
+        data-testid="constraints-build-hint"
+        style={{ margin: 0, padding: '6px 12px', fontSize: 10, color: '#64748b', borderBottom: '1px solid #f1f5f9' }}
+      >
+        Each rule set with constraints is built into the VSUM as its own OCL file. Changes take effect
+        with the next build.
+      </p>
 
       {/* Rule sets */}
       <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -1715,6 +1766,7 @@ export interface ConstraintsViewProps {
   canvasNodes: Node[];
   onHighlightNode?: (nodeId: string | null) => void;
   filterNodeId?: string | null;
+  visible?: boolean;
 }
 
 /** Finds the canvas node ID whose Ecore metamodel matches the given context prefix (e.g. "pfand"). */
@@ -1728,8 +1780,11 @@ function findNodeIdForMetamodel(canvasNodes: Node[], metamodel: string): string 
   return null;
 }
 
-export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId }) => {
+export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId, visible = true }) => {
   const vsumId = _vsumId ? Number(_vsumId) : null;
+  const [hasBeenVisible, setHasBeenVisible] = useState(visible);
+  const ruleEditorRef = useRef<HTMLElement>(null);
+  if (visible && !hasBeenVisible) setHasBeenVisible(true);
   const colorMap = useMemo(() => buildMetamodelColorMap(canvasNodes), [canvasNodes]);
   const metaClasses = useMemo(() => buildMetaClasses(canvasNodes), [canvasNodes]);
 
@@ -1758,6 +1813,20 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
   // Set while rule sets are shown that are not saved yet: the predefined ones, or ones whose create
   // request failed. The next change saves all of them.
   const saveUnsavedRef = useRef(false);
+  // Set once the user picks a rule, a rule set, or closes the bottom panel. Until then the editor
+  // stays open on the first rule set (see autoOpenedRule) as soon as the view has something to show.
+  const selectionLockedRef = useRef(false);
+  const [selectedRule, setSelectedRule] = useState<ConstraintRule | null>(null);
+  const [selectedRuleSet, setSelectedRuleSet] = useState<RuleSet | null>(null);
+
+  useEffect(() => {
+    const editor = ruleEditorRef.current;
+    if (!editor) return;
+    const stopKey = (event: KeyboardEvent) => event.stopPropagation();
+    editor.addEventListener('keydown', stopKey);
+    return () => editor.removeEventListener('keydown', stopKey);
+  }, [selectedRule, hasBeenVisible]);
+  const [searchQuery, setSearchQuery] = useState('');
   // Create requests still running, with the newest version of the set to send once they return:
   // the handlers below may run twice (React StrictMode) and users can edit faster than requests.
   const pendingCreatesRef = useRef(new Map<string, { latest: RuleSet | null; deleted: boolean }>());
@@ -1781,7 +1850,11 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
         collapsed: false,
         rules: parseRulesFromOcl(r.oclContent, `rs_${r.id}`),
       }));
-      setRuleSets(prev => mergeLoadedRuleSets(loaded, prev));
+      const merged = mergeLoadedRuleSets(loaded, ruleSetsRef.current);
+      setRuleSets(merged);
+      if (!selectionLockedRef.current) {
+        setSelectedRule(prev => autoOpenedRule(prev, merged));
+      }
       setSavedRuleSets('loaded');
     }).catch(err => {
       if (cancelled) return;
@@ -1791,20 +1864,26 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     return () => { cancelled = true; };
   }, [vsumId]);
 
-  // Without saved rule sets, show the predefined ones for the meta models on the canvas. Until the
-  // user changes something they follow the canvas, which can arrive after the lookup or change.
+  // Without saved rule sets, show the predefined ones for the meta models on the canvas, or one
+  // blank set when the project has no template. Until the user changes something they follow the
+  // canvas, which can arrive after the lookup or change.
   useEffect(() => {
     if (savedRuleSets !== 'none' || userChangedRef.current) return;
-    if (vsumId != null && hasClearedRuleSets(String(vsumId))) return;
-    const defaults = getDefaultRuleSets(canvasNodes);
+    const cleared = vsumId != null && hasClearedRuleSets(String(vsumId));
+    const defaults = offeredRuleSets(canvasNodes, vsumId, cleared);
     const key = defaults.map(rs => rs.id).join(',');
     if (key === shownDefaultsRef.current) return;
     shownDefaultsRef.current = key;
     saveUnsavedRef.current = vsumId != null && defaults.length > 0;
-    setRuleSets(defaults.map(rs => ({
+    const next = defaults.map(rs => ({
       ...rs,
       rules: rs.rules.map(r => ({ ...r, scope: oclGetScope(r.oclDefinition) })),
-    })));
+    }));
+    setRuleSets(next);
+    // Same update as the list, so the editor is visible on the first paint that has a set.
+    if (!selectionLockedRef.current) {
+      setSelectedRule(prev => autoOpenedRule(prev, next));
+    }
   }, [savedRuleSets, canvasNodes, vsumId]);
 
   useEffect(() => {
@@ -1876,15 +1955,16 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     }
   }, [vsumId, markUserChange, saveUnsavedRuleSets, createRuleSetOnBackend]);
 
-  const [selectedRule, setSelectedRule] = useState<ConstraintRule | null>(null);
-  const [selectedRuleSet, setSelectedRuleSet] = useState<RuleSet | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const lockSelection = useCallback(() => {
+    selectionLockedRef.current = true;
+  }, []);
 
   const handleRuleSetClick = useCallback((rs: RuleSet) => {
+    lockSelection();
     setSelectedRuleSet(prev => prev?.id === rs.id ? null : rs);
     setSelectedRule(null);
     onHighlightNode?.(null);
-  }, [onHighlightNode]);
+  }, [onHighlightNode, lockSelection]);
 
   const handleSaveRuleSet = useCallback((updated: RuleSet) => {
     // The panel edits a copy taken when it opened: keep the current rules and backend id.
@@ -1898,46 +1978,42 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
   }, [syncRuleSet]);
 
   const handleRuleClick = useCallback((rule: ConstraintRule) => {
+    lockSelection();
     const next: ConstraintRule | null = selectedRule?.id === rule.id ? null : rule;
     const metamodel = next ? oclGetContextType(next.oclDefinition).split('::')[0] : null;
     const nodeId = metamodel ? findNodeIdForMetamodel(canvasNodes, metamodel) : null;
     setSelectedRuleSet(null);
     setSelectedRule(next);
     onHighlightNode?.(nodeId);
-  }, [selectedRule, canvasNodes, onHighlightNode]);
+  }, [selectedRule, canvasNodes, onHighlightNode, lockSelection]);
 
   const handleToggleCollapse = useCallback((id: string) => {
     setRuleSets(prev => prev.map(rs => rs.id === id ? { ...rs, collapsed: !rs.collapsed } : rs));
   }, []);
 
-  const handleDeleteRule = useCallback((ruleId: string) => {
-    setRuleSets(prev => {
-      const next = deleteRuleFromSets(prev, ruleId);
-      const affected = findSetContainingRule(prev, ruleId);
-      const syncTarget = next.find(rs => rs.id === affected?.id);
-      if (syncTarget) syncRuleSet(syncTarget);
-      return next;
-    });
-    setSelectedRule(prev => prev?.id === ruleId ? null : prev);
+  /**
+   * Applies `change` to the rule sets and saves the set with `ruleSetId` afterwards. The request is
+   * sent outside the state updater, which React may call more than once (e.g. under StrictMode).
+   */
+  const changeAndSync = useCallback((change: (sets: RuleSet[]) => RuleSet[], ruleSetId?: string) => {
+    const next = change(ruleSetsRef.current);
+    ruleSetsRef.current = next;
+    setRuleSets(change);
+    const affected = next.find(rs => rs.id === ruleSetId);
+    if (affected) syncRuleSet(affected);
   }, [syncRuleSet]);
 
+  const handleDeleteRule = useCallback((ruleId: string) => {
+    const affected = findSetContainingRule(ruleSetsRef.current, ruleId);
+    changeAndSync(sets => deleteRuleFromSets(sets, ruleId), affected?.id);
+    setSelectedRule(prev => prev?.id === ruleId ? null : prev);
+  }, [changeAndSync]);
+
   const handleAddRule = useCallback((ruleSetId: string) => {
-    const newRule: ConstraintRule = {
-      id: `r_${Date.now()}`, name: 'NewInvariant', severity: 'WARNING', description: '',
-      ruleSetId, oclDefinition: 'context ClassName inv NewInvariant:\n  @severity WARNING\n  @message ""\n  true',
-      scope: [], type: 'Single-Metamodel',
-      createdAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      modifiedAt: 'Just now',
-      invariantCount: 1, contextCount: 1, linesOfCode: 5, linkedReactions: 0,
-    };
-    setRuleSets(prev => {
-      const next = prev.map(rs => rs.id === ruleSetId ? { ...rs, rules: [...rs.rules, newRule] } : rs);
-      const affected = next.find(rs => rs.id === ruleSetId);
-      if (affected) syncRuleSet(affected);
-      return next;
-    });
-    setSelectedRule(newRule);
-  }, [syncRuleSet]);
+    const rule = newRule(ruleSetId);
+    changeAndSync(sets => addRuleToSet(sets, rule), ruleSetId);
+    setSelectedRule(rule);
+  }, [changeAndSync]);
 
   const handleAddSet = useCallback(() => {
     const newSet: RuleSet = {
@@ -1967,14 +2043,13 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
   }, [vsumId, markUserChange, saveUnsavedRuleSets]);
 
   const handleSaveRule = useCallback((updated: ConstraintRule) => {
-    setRuleSets(prev => {
-      const next = replaceRule(prev, updated);
-      const affected = findSetContainingRule(next, updated.id);
-      if (affected) syncRuleSet(affected);
-      return next;
-    });
+    // a rule that is not in a set yet (e.g. opened automatically) is added to its set
+    const change = (sets: RuleSet[]) =>
+      findSetContainingRule(sets, updated.id) ? replaceRule(sets, updated) : addRuleToSet(sets, updated);
+    const affected = findSetContainingRule(change(ruleSetsRef.current), updated.id);
+    changeAndSync(change, affected?.id);
     setSelectedRule(updated);
-  }, [syncRuleSet]);
+  }, [changeAndSync]);
 
   return (
     // pointer-events: none on container — individual panels re-enable it so the
@@ -2007,14 +2082,14 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
       </div>
 
       {/* Bottom editor — floats over the center canvas, re-enables pointer events */}
-      {selectedRule && (
-        <section aria-label="Rule editor" tabIndex={-1} style={{ position: 'absolute', bottom: 0, left: 260, right: 300, pointerEvents: 'auto', display: 'flex', flexDirection: 'column' }} onKeyDown={e => e.stopPropagation()}>
+      {selectedRule && hasBeenVisible && (
+        <section ref={ruleEditorRef} aria-label="Rule editor" style={{ position: 'absolute', bottom: 0, left: 260, right: 300, pointerEvents: 'auto', display: 'flex', flexDirection: 'column' }}>
           <EditorPanel
             rule={selectedRule}
             ruleSets={ruleSets}
             colorMap={colorMap}
             metaClasses={metaClasses}
-            onClose={() => { setSelectedRule(null); onHighlightNode?.(null); }}
+            onClose={() => { lockSelection(); setSelectedRule(null); onHighlightNode?.(null); }}
             onSave={handleSaveRule}
             vsumId={vsumId ?? undefined}
             onHighlightNode={onHighlightNode}
@@ -2023,14 +2098,14 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
         </section>
       )}
       {selectedRuleSet && !selectedRule && (
-        <div style={{ position: 'absolute', bottom: 0, left: 260, right: 300, pointerEvents: 'auto', maxHeight: '42%', display: 'flex', flexDirection: 'column' }}>
+        <section aria-label="Rule set panel" style={{ position: 'absolute', bottom: 0, left: 260, right: 300, pointerEvents: 'auto', maxHeight: '42%', display: 'flex', flexDirection: 'column' }}>
           <RuleSetPanel
             ruleSet={selectedRuleSet}
-            onClose={() => setSelectedRuleSet(null)}
+            onClose={() => { lockSelection(); setSelectedRuleSet(null); }}
             onSave={handleSaveRuleSet}
             onDelete={() => handleDeleteRuleSet(selectedRuleSet.id)}
           />
-        </div>
+        </section>
       )}
     </div>
   );

@@ -16,7 +16,8 @@ export interface ConnectionDragState {
 export interface PendingDeleteState {
   nodeIds: string[];
   edgeIds: string[];
-  fileId: string | null;
+  /** IDs of the metamodel boxes to remove: the selected ones, or the one whose delete was used. */
+  fileIds: string[];
 }
 
 export interface CodeEditorState {
@@ -26,4 +27,6 @@ export interface CodeEditorState {
   sourceFileName?: string;
   targetFileName?: string;
   reactionFileId?: number | null;
+  /** 1-based position to jump to when the editor opens, e.g. the line of a build problem. */
+  initialPosition?: { lineNumber: number; column?: number };
 }

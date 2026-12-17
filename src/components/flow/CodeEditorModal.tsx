@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Editor, { OnMount, Monaco } from '@monaco-editor/react';
-import { reactionsMonarch, reactionsTheme, reactionsLanguageConfig } from './ReactionsMonarchGrammar';
+import { reactionsMonarch, reactionsLanguageConfig } from './ReactionsMonarchGrammar';
+import { useMonacoEditorTheme } from '../../theme/monacoEditorTheme';
 import * as monaco from 'monaco-editor';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ActionButton } from '../ui/ActionButton';
@@ -15,6 +16,7 @@ import {
   modalPanelToolbarStyle,
 } from '../ui/sharedStyles';
 import { modalBackdropStyle, modalDialogShellStyle, useModalBodyLock } from '../ui/modalUtils';
+import { describeLspClose, openLspWebSocket } from '../../utils/lspWebSocket';
 
 interface CodeEditorModalProps {
   readonly isOpen: boolean;
@@ -23,6 +25,11 @@ interface CodeEditorModalProps {
   readonly onInitialize?: (code: string) => Promise<void> | void;
   readonly onDelete?: () => void;
   readonly initialCode?: string;
+  /**
+   * Text the editor opens with instead of `initialCode`, e.g. with an import added. It counts as an
+   * unsaved change until it is saved.
+   */
+  readonly initialDraft?: string;
   readonly edgeId: string;
   readonly sourceFileName?: string;
   readonly targetFileName?: string;
@@ -33,10 +40,27 @@ interface CodeEditorModalProps {
   readonly fileExtension?: string;
   readonly monarchGrammar?: any;
   readonly languageConfig?: any;
-  readonly theme?: any;
   readonly title?: string;
   /** When true, code is visible but cannot be edited or saved. */
   readonly readOnly?: boolean;
+  /** 1-based position to place the cursor at and scroll into view, e.g. a build problem. */
+  readonly initialPosition?: EditorPosition;
+}
+
+export interface EditorPosition {
+  readonly lineNumber: number;
+  readonly column?: number;
+}
+
+/** Puts the cursor at `position` and scrolls it to the middle of the editor. */
+export function revealEditorPosition(
+  editor: Pick<monaco.editor.IStandaloneCodeEditor, 'setPosition' | 'revealLineInCenter'>,
+  position: EditorPosition,
+): void {
+  const lineNumber = Math.max(1, Math.floor(position.lineNumber));
+  const column = Math.max(1, Math.floor(position.column ?? 1));
+  editor.setPosition({ lineNumber, column });
+  editor.revealLineInCenter(lineNumber);
 }
 
 const toolbarDividerStyle: React.CSSProperties = {
@@ -81,6 +105,7 @@ export function CodeEditorModal({
   onInitialize,
   onDelete,
   initialCode = '',
+  initialDraft,
   edgeId,
   sourceFileName,
   targetFileName,
@@ -90,11 +115,11 @@ export function CodeEditorModal({
   fileExtension = '.reactions',
   monarchGrammar,
   languageConfig,
-  theme,
   title = 'Code Editor',
   readOnly = false,
+  initialPosition,
 }: CodeEditorModalProps) {
-  const [code, setCode] = useState(initialCode);
+  const [code, setCode] = useState(initialDraft ?? initialCode);
   const [savedCode, setSavedCode] = useState(initialCode);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -106,6 +131,7 @@ export function CodeEditorModal({
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
 
+  const { themeName: monacoTheme, beforeMount: handleMonacoTheme } = useMonacoEditorTheme();
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const webSocketRef = useRef<WebSocket | null>(null);
   const lspInitialized = useRef(false);
@@ -148,16 +174,16 @@ export function CodeEditorModal({
   }, []);
 
   useEffect(() => {
-    setCode(initialCode);
+    setCode(initialDraft ?? initialCode);
     setSavedCode(initialCode);
     setSaveSuccess(false);
-  }, [initialCode, isOpen]);
+  }, [initialCode, initialDraft, isOpen]);
 
   useEffect(() => {
     if (isOpen && onInitialize && !readOnly) {
       const result = onInitialize(initialCode);
       if (result instanceof Promise) {
-        result.catch((err: unknown) => {
+        void result.catch((err: unknown) => {
           console.error('Failed to initialize file:', err);
         });
       }
@@ -314,29 +340,22 @@ export function CodeEditorModal({
       pendingRequests.current.set(requestId, (message) => {
         clearTimeout(timeoutId);
         const suggestions = processCompletionResponse(message, range, monacoInstance);
-        console.log(`🧩 Completion response for request ${requestId}:`, message.result, '→', suggestions.length, 'suggestions');
         resolve({ suggestions });
       });
 
-      console.log(`🧩 Sending completion request ${requestId} for uri=${getDocumentUri()}`);
       webSocketRef.current.send(JSON.stringify(request));
     });
   };
 
   const handleEditorDidMount: OnMount = (editor, monacoInstance) => {
-    console.log('🎯 handleEditorDidMount called');
     editorRef.current = editor;
 
     const grammar = monarchGrammar || reactionsMonarch;
     const config = languageConfig || reactionsLanguageConfig;
-    const editorTheme = theme || reactionsTheme;
-    const themeName = `${languageId}-theme`;
 
     monacoInstance.languages.register({ id: languageId });
     monacoInstance.languages.setLanguageConfiguration(languageId, config);
     monacoInstance.languages.setMonarchTokensProvider(languageId, grammar);
-    monacoInstance.editor.defineTheme(themeName, editorTheme);
-    monacoInstance.editor.setTheme(themeName);
 
     completionProviderRef.current?.dispose();
     completionProviderRef.current = monacoInstance.languages.registerCompletionItemProvider(languageId, {
@@ -348,8 +367,19 @@ export function CodeEditorModal({
     if (!readOnly) {
       connectToLsp(monacoInstance);
     }
+    if (initialPosition) revealEditorPosition(editor, initialPosition);
     editor.focus();
   };
+
+  // Jump again when the editor is already open and asked for another position.
+  const initialLine = initialPosition?.lineNumber;
+  const initialColumn = initialPosition?.column;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || initialLine == null) return;
+    revealEditorPosition(editor, { lineNumber: initialLine, column: initialColumn });
+    editor.focus();
+  }, [initialLine, initialColumn]);
 
   const sendInitialize = (rootUri: string, webSocket: WebSocket) => {
     if (!rootUri) return;
@@ -386,30 +416,20 @@ export function CodeEditorModal({
 
   const connectToLsp = (monacoInstance: Monaco) => {
     try {
-      const rawUser = localStorage.getItem('auth.user');
-      const userId = rawUser ? JSON.parse(rawUser).id : null;
-      console.log('🔑 rawUser:', rawUser);
-      console.log('🔑 vsumId:', vsumId);
-      if (!userId) {
-        console.error('❌ No userId available – aborting LSP connection');
-        return;
-      }
       if (!vsumId) {
         console.error('❌ No vsumId available – aborting LSP connection');
         return;
       }
 
-      const apiBaseUrl = process.env.REACT_APP_API_BASE_URL || 'http://localhost:9811';
-      const wsBaseUrl = apiBaseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
-      const wsUrl = `${wsBaseUrl}${lspEndpoint}?userId=${encodeURIComponent(userId)}&vsumId=${encodeURIComponent(vsumId)}`;
-
-      console.log('🔌 Connecting to LSP at:', wsUrl);
-
-      const webSocket = new WebSocket(wsUrl);
+      const webSocket = openLspWebSocket(lspEndpoint, vsumId);
+      if (!webSocket) {
+        console.error('❌ Not signed in – aborting LSP connection');
+        setLspError('Sign in again to use completions and validation');
+        return;
+      }
       webSocketRef.current = webSocket;
 
       webSocket.onopen = () => {
-        console.log('✅ LSP WebSocket open:', wsUrl);
         setLspConnected(true);
         setLspError(null);
       };
@@ -430,7 +450,6 @@ export function CodeEditorModal({
 
           if (message.type === 'workspaceReady') {
             const rootUri = message.rootUri;
-            console.log('📁 workspaceReady received, rootUri:', rootUri);
             if (!rootUri) {
               console.error('❌ workspaceReady message contains no rootUri');
               return;
@@ -457,7 +476,6 @@ export function CodeEditorModal({
           }
 
           if (message.id === 1 && message.result) {
-            console.log('🚀 LSP initialize response received, sending initialized + didOpen');
             lspInitialized.current = true;
             webSocket.send(JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} }));
 
@@ -486,7 +504,7 @@ export function CodeEditorModal({
       };
 
       webSocket.onerror = (event) => {
-        console.error('💥 LSP WebSocket error for', wsUrl, event);
+        console.error('💥 LSP WebSocket error for', lspEndpoint, event);
         setLspConnected(false);
         setLspReadyBoth(false);
         setLspError('LSP connection failed — completions and validation unavailable');
@@ -499,7 +517,7 @@ export function CodeEditorModal({
         lspInitialized.current = false;
         pendingRequests.current.clear();
         if (event.code !== 1000) {
-          setLspError(`LSP disconnected (code ${event.code}) — try reopening the editor`);
+          setLspError(describeLspClose(event.code));
         }
       };
     } catch (err) {
@@ -757,14 +775,15 @@ export function CodeEditorModal({
             overflow: 'hidden',
             margin: '0 16px 12px',
             borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            background: '#1e1e1e',
+            border: '1px solid var(--v-border)',
+            background: 'var(--v-input-bg)',
           }}
         >
           <Editor
             height="100%"
             language={languageId}
-            theme="vs-dark"
+            theme={monacoTheme}
+            beforeMount={handleMonacoTheme}
             value={code}
             onChange={(value) => {
               if (readOnly) return;

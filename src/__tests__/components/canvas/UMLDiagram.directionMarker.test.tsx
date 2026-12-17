@@ -1,10 +1,10 @@
-jest.mock('../../../utils/ecoreToUml', () => require('../../../testSupport/umlDiagram/mockFactories').ecoreToUmlMock());
-jest.mock('../../../utils/saveMetaModelEcore', () => require('../../../testSupport/umlDiagram/mockFactories').saveMetaModelEcoreMock());
-jest.mock('../../../utils/umlValidation', () => require('../../../testSupport/umlDiagram/mockFactories').umlValidationMock());
-jest.mock('../../../components/canvas/UMLDiagramMinimap', () => require('../../../testSupport/umlDiagram/mockFactories').umlDiagramMinimapMock());
-jest.mock('../../../utils/umlDiagramGeometry', () => require('../../../testSupport/umlDiagram/mockFactories').umlDiagramGeometryMock());
-jest.mock('../../../utils/umlClassLayout', () => require('../../../testSupport/umlDiagram/mockFactories').umlClassLayoutMock());
-jest.mock('../../../utils/umlLayoutStorage', () => require('../../../testSupport/umlDiagram/mockFactories').umlLayoutStorageMock());
+vi.mock('../../../utils/ecoreToUml', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).ecoreToUmlMock());
+vi.mock('../../../utils/saveMetaModelEcore', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).saveMetaModelEcoreMock());
+vi.mock('../../../utils/umlValidation', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlValidationMock());
+vi.mock('../../../components/canvas/UMLDiagramMinimap', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlDiagramMinimapMock());
+vi.mock('../../../utils/umlDiagramGeometry', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlDiagramGeometryMock());
+vi.mock('../../../utils/umlClassLayout', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlClassLayoutMock());
+vi.mock('../../../utils/umlLayoutStorage', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlLayoutStorageMock());
 
 import { screen } from '@testing-library/react';
 import { renderDiagram } from '../../../testSupport/umlDiagram/renderUtils';
@@ -49,7 +49,7 @@ function parseMarkerTranslate(style: string): { x: number; y: number } {
 }
 
 describe('UMLDiagram direction marker anchoring', () => {
-  it('anchors the inheritance triangle at the true class-box edge, not the inset line endpoint', () => {
+  it('puts the tip of the inheritance triangle on the class-box edge, outside the box', () => {
     const { container } = renderDiagram();
 
     const personBox = screen.getByText('Person').closest('[data-classbox]');
@@ -75,13 +75,14 @@ describe('UMLDiagram direction marker anchoring', () => {
     expect(marker).toBeTruthy();
     const actual = parseMarkerTranslate((marker as HTMLElement).style.transform);
 
-    expect(actual.x).toBeCloseTo(expected.x, 1);
-    expect(actual.y).toBeCloseTo(expected.y, 1);
-
-    // Regression guard: the marker must NOT sit at the old (buggy) 10px-inset point, which
-    // would leave a visible gap between the marker and the class box border.
-    const EDGE_ENDPOINT_INSET = 10;
-    const insetX = expected.x - EDGE_ENDPOINT_INSET; // inset moves along the line, toward Employee (lower x)
-    expect(Math.abs(actual.x - insetX)).toBeGreaterThan(5);
+    // The triangle's center sits half a triangle (9px) in front of the box, so its tip
+    // touches the border instead of reaching into the box.
+    const fromX = employee.left + BW / 2;
+    const fromY = employee.top + employeeH / 2;
+    const length = Math.hypot(expected.x - fromX, expected.y - fromY);
+    const tipX = actual.x + ((expected.x - fromX) / length) * 9;
+    const tipY = actual.y + ((expected.y - fromY) / length) * 9;
+    expect(tipX).toBeCloseTo(expected.x, 1);
+    expect(tipY).toBeCloseTo(expected.y, 1);
   });
 });

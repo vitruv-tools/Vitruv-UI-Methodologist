@@ -2,11 +2,11 @@ import { renderHook, act } from '@testing-library/react';
 import { useOclLsp } from '../../hooks/useOclLsp';
 
 // ─── Mock monaco-editor ──────────────────────────────────────────────────────
-const mockSetModelMarkers = jest.fn();
-const mockRegisterCompletionItemProvider = jest.fn();
-const mockCompletionDisposable = { dispose: jest.fn() };
+const mockSetModelMarkers = vi.fn();
+const mockRegisterCompletionItemProvider = vi.fn();
+const mockCompletionDisposable = { dispose: vi.fn() };
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   MarkerSeverity: { Error: 8, Warning: 4, Info: 2 },
   editor: { setModelMarkers: mockSetModelMarkers },
   languages: {
@@ -15,7 +15,7 @@ jest.mock('monaco-editor', () => ({
   },
 }));
 
-jest.mock('@monaco-editor/react', () => ({}));
+vi.mock('@monaco-editor/react', () => ({}));
 
 // ─── Mock WebSocket ───────────────────────────────────────────────────────────
 function makeMockWs() {
@@ -23,8 +23,8 @@ function makeMockWs() {
     readyState: 1,
     onmessage: null,
     onclose: null,
-    send: jest.fn(),
-    close: jest.fn(),
+    send: vi.fn(),
+    close: vi.fn(),
   };
 }
 
@@ -32,13 +32,15 @@ let mockWsInstance;
 
 beforeEach(() => {
   mockWsInstance = makeMockWs();
-  global.WebSocket = jest.fn(() => mockWsInstance) as any;
+  global.WebSocket = vi.fn(function () { return mockWsInstance; }) as any;
   global.WebSocket.OPEN = 1;
 
   localStorage.clear();
-  localStorage.setItem('auth.user', JSON.stringify({ id: 'user-123' }));
+  // A signed-in user: the access token is sent as a WebSocket subprotocol.
+  localStorage.setItem('auth.access_token', 'test-token');
+  localStorage.setItem('auth.access_expires_at', String(Date.now() + 60_000));
 
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRegisterCompletionItemProvider.mockReturnValue(mockCompletionDisposable);
 });
 
@@ -71,7 +73,7 @@ function simulateMessage(data: object) {
 function mountHookAndConnect(props = defaultProps) {
   const monaco = makeMonacoStub();
   const { result, unmount } = renderHook(() => useOclLsp(props));
-  const mockEditor = { getModel: jest.fn(() => ({})) };
+  const mockEditor = { getModel: vi.fn(() => ({})) };
   act(() => {
     result.current.onMount(mockEditor as any, monaco);
   });
@@ -87,16 +89,16 @@ describe('useOclLsp', () => {
     it('does not open a WebSocket when vsumId is undefined', () => {
       const monaco = makeMonacoStub();
       const { result } = renderHook(() => useOclLsp({ ...defaultProps, vsumId: undefined }));
-      const mockEditor = { getModel: jest.fn() };
+      const mockEditor = { getModel: vi.fn() };
       act(() => { result.current.onMount(mockEditor as any, monaco); });
       expect(global.WebSocket).not.toHaveBeenCalled();
     });
 
-    it('does not open a WebSocket when userId is absent from localStorage', () => {
-      localStorage.removeItem('auth.user');
+    it('does not open a WebSocket when the user is not signed in', () => {
+      localStorage.clear();
       const monaco = makeMonacoStub();
       const { result } = renderHook(() => useOclLsp(defaultProps));
-      const mockEditor = { getModel: jest.fn() };
+      const mockEditor = { getModel: vi.fn() };
       act(() => { result.current.onMount(mockEditor as any, monaco); });
       expect(global.WebSocket).not.toHaveBeenCalled();
     });
@@ -104,19 +106,28 @@ describe('useOclLsp', () => {
 
   // ── 2. WebSocket URL construction ─────────────────────────────────────────
   describe('WebSocket creation', () => {
-    it('opens a WebSocket with the correct URL including userId and vsumId', () => {
+    it('opens a WebSocket for the project and sends the token as a subprotocol', () => {
       process.env.REACT_APP_API_BASE_URL = 'http://localhost:9811';
       mountHookAndConnect();
       expect(global.WebSocket).toHaveBeenCalledWith(
-        'ws://localhost:9811/ocl-lsp?userId=user-123&vsumId=42'
+        'ws://localhost:9811/ocl-lsp?vsumId=42',
+        ['bearer', 'test-token']
       );
+    });
+
+    it('does not put the token or a user id into the URL', () => {
+      mountHookAndConnect();
+      const url = (global.WebSocket as any).mock.calls[0][0] as string;
+      expect(url).not.toContain('test-token');
+      expect(url).not.toContain('userId');
     });
 
     it('converts https base URL to wss', () => {
       process.env.REACT_APP_API_BASE_URL = 'https://api.example.com';
       mountHookAndConnect();
       expect(global.WebSocket).toHaveBeenCalledWith(
-        expect.stringContaining('wss://api.example.com')
+        expect.stringContaining('wss://api.example.com'),
+        ['bearer', 'test-token']
       );
     });
   });
@@ -165,7 +176,7 @@ describe('useOclLsp', () => {
       const { result, unmount } = renderHook(() => useOclLsp(defaultProps));
       const monaco = makeMonacoStub();
       const mockModel = {};
-      const mockEditor = { getModel: jest.fn(() => mockModel) };
+      const mockEditor = { getModel: vi.fn(() => mockModel) };
 
       act(() => { result.current.onMount(mockEditor as any, monaco); });
       simulateMessage({ type: 'workspaceReady', rootUri: 'file:///workspace/' });
@@ -249,7 +260,7 @@ describe('useOclLsp', () => {
     it('does not call setModelMarkers when editor has no model', () => {
       const { result } = renderHook(() => useOclLsp(defaultProps));
       const monaco = makeMonacoStub();
-      const mockEditor = { getModel: jest.fn(() => null) };
+      const mockEditor = { getModel: vi.fn(() => null) };
 
       act(() => { result.current.onMount(mockEditor as any, monaco); });
       simulateMessage({ type: 'workspaceReady', rootUri: 'file:///workspace/' });
@@ -336,7 +347,7 @@ describe('useOclLsp', () => {
     });
 
     it('disposes the completion provider on unmount', () => {
-      const disposeFn = jest.fn();
+      const disposeFn = vi.fn();
       mockRegisterCompletionItemProvider.mockReturnValue({ dispose: disposeFn });
 
       const { unmount } = mountHookAndConnect();
@@ -377,7 +388,7 @@ describe('useOclLsp', () => {
     it('stores the editor ref and triggers connect (WebSocket is created)', () => {
       const monaco = makeMonacoStub();
       const { result } = renderHook(() => useOclLsp(defaultProps));
-      const mockEditor = { getModel: jest.fn() };
+      const mockEditor = { getModel: vi.fn() };
 
       act(() => { result.current.onMount(mockEditor as any, monaco); });
 
@@ -404,7 +415,7 @@ describe('useOclLsp', () => {
       let capturedProvider: any;
       mockRegisterCompletionItemProvider.mockImplementation((_lang, provider) => {
         capturedProvider = provider;
-        return { dispose: jest.fn() };
+        return { dispose: vi.fn() };
       });
 
       const { result, unmount } = mountHookAndConnect();
@@ -419,7 +430,7 @@ describe('useOclLsp', () => {
       const provider = getProvider();
 
       const mockModel = {
-        getWordUntilPosition: jest.fn(() => ({ startColumn: 1, endColumn: 4 })),
+        getWordUntilPosition: vi.fn(() => ({ startColumn: 1, endColumn: 4 })),
       };
       const mockPosition = { lineNumber: 1, column: 4 };
 
@@ -451,14 +462,14 @@ describe('useOclLsp', () => {
       let capturedProvider: any;
       mockRegisterCompletionItemProvider.mockImplementation((_lang, provider) => {
         capturedProvider = provider;
-        return { dispose: jest.fn() };
+        return { dispose: vi.fn() };
       });
 
       // Connect but do NOT send workspaceReady/initialized
       mountHookAndConnect();
 
       const mockModel = {
-        getWordUntilPosition: jest.fn(() => ({ startColumn: 1, endColumn: 1 })),
+        getWordUntilPosition: vi.fn(() => ({ startColumn: 1, endColumn: 1 })),
       };
       const mockPosition = { lineNumber: 1, column: 1 };
 

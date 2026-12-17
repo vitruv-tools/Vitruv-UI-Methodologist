@@ -8,23 +8,39 @@ import { DrawerModel } from '../components/canvas/ModelDrawer';
 import { ModelDrawerModal } from '../components/canvas/ModelDrawerModal';
 import { CanvasUmlPanelLayer } from '../components/canvas/CanvasUmlPanelLayer';
 import { apiService, VsumRole, VsumUserResponse } from '../services/api';
-import { VsumDetails } from '../types';
-import { VsumMetaModelRef } from '../types/vsum';
+import type { EditableVsumDetails, VsumDetails } from '../types';
 import { appendMetaModelVersion } from '../utils/metaModelVersion';
 import { useProjectStore } from '../store/Project';
+import { loadSharedMetaModel } from '../collaboration/loadSharedMetaModel';
+import type { ModelState } from '../collaboration/projectState';
 import { createVsumDetailsStore, getVsumDetailsStore, hasVsumDetailsStore } from '../store/VsumDetails';
-import type { EditableVsumDetails } from '../types/EditableVsumDetails';
 import { WorkspaceSnapshot, WorkspaceSnapshotRequest } from '../types/workspace';
 import { MODAL_Z_INDEX, isAnyModalOpen, useModalBodyLock } from '../components/ui/modalUtils';
 import { CanvasProjectTabs } from '../components/canvas/CanvasProjectTabs';
 import { CanvasProjectLoadStateOverlay } from '../components/canvas/CanvasProjectLoadStateOverlay';
 import {
   CanvasPopupNotification,
+  type CanvasPopupNotificationAction,
   type CanvasPopupNotificationType,
 } from '../components/canvas/CanvasPopupNotification';
-import { CanvasProjectControls } from '../components/canvas/CanvasProjectControls';
+import { CanvasProjectControls, formatVersionLabel } from '../components/canvas/CanvasProjectControls';
 import { extractApiErrorMessage } from '../utils/apiErrorMessage';
+import { describeBuildFailure, describeBuildSuccess } from '../utils/buildCheckMessages';
 import { CanvasSidebarToolbar } from '../components/canvas/CanvasSidebarToolbar';
+import { UtilityMethodsModal } from '../components/utilitymethods/UtilityMethodsModal';
+import { BuildProblemsDialog } from '../components/canvas/BuildProblemsDialog';
+import { ValidationProblemsDialog } from '../components/canvas/ValidationProblemsDialog';
+import type { BuildFailure, BuildProblem } from '../types/vsumBuild';
+import {
+  buildFailureFromBuildResponse,
+  buildFailureFromError,
+  isReactionsProblem,
+  isViewsProblem,
+} from '../utils/buildProblems';
+import { waitForVsumBuild } from '../utils/vsumBuildPolling';
+import { fetchStoredViewCount } from '../utils/neoJoinView';
+import { useVsumValidation } from '../hooks/useVsumValidation';
+import { useVsumPublish } from '../hooks/useVsumPublish';
 import { CanvasProjectAccessControls } from '../components/canvas/CanvasProjectAccessControls';
 import { CanvasConstraintsOverlay } from '../components/canvas/CanvasConstraintsOverlay';
 import { CanvasMetricsOverlay } from '../components/canvas/CanvasMetricsOverlay';
@@ -43,6 +59,7 @@ import {
   type CanvasUmlPanelLoadErrorMessage,
 } from '../hooks/useCanvasUmlPanels';
 import { UnsavedTabCloseDialog } from '../components/canvas/UnsavedTabCloseDialog';
+import { ProductTour } from '../components/tour/ProductTour';
 import { CanvasTabSession, OpenCanvasTab } from '../types/canvasTab';
 import { createCanvasTabInstanceId } from '../utils/canvasTabId';
 import {
@@ -55,7 +72,8 @@ import {
   findVsumOwner,
   sharedByFromOwner,
   parseVsumMembersResponse,
-  pickMostRestrictiveRole,
+  pickSharedAwareRole,
+  shouldRecordMemberListRole,
   readStoredProjectAccess,
   clearStoredProjectAccess,
   resolveProjectAccessRole,
@@ -67,10 +85,11 @@ import {
   type SharedByContact,
 } from '../utils/vsumMemberUtils';
 import { waitForMetaModelsOnCanvas } from '../utils/canvasLoadUtils';
+import { dispatchMetaModelRelations, dispatchWorkspaceMetaModels } from '../utils/canvasWorkspaceLoad';
+import { publishedVersionPath } from '../utils/publishedVersion';
 import {
   cloneWorkspaceSnapshot,
   emptyWorkspaceSnapshot,
-  mapRelationsForCanvasLoad,
   mapVsumDetailsToEditable,
   mergePersistedFineRelationIds,
   prepareSnapshotForSyncSave,
@@ -80,6 +99,19 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
+import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import {
+  ACCESS_REVOKED_MESSAGE,
+  CollaborationStatus,
+  collaborationStatusProps,
+  OFFLINE_CHANGES_LOST_MESSAGE,
+  PROJECT_REMOVED_MESSAGE,
+} from '../components/canvas/CollaborationStatus';
+import { useToast } from '../components/ui/ToastProvider';
+import { useCanvasCollaboration } from '../collaboration/useCanvasCollaboration';
+import { cursorDisplayName } from '../collaboration/cursorPresence';
+import type { ResolvedMetaModel } from '../collaboration/canvasPort';
+import type { ProjectDocument } from '../collaboration/projectDocument';
 import {
   getCanvasProjectLoadFailureState,
   type CanvasProjectLoadState,
@@ -89,6 +121,8 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+
+const CHECK_BUILD_FAILED = 'Build check failed.';
 
 function isStaleTabLoad(forInstanceId: string | undefined, activeInstanceId: string | null): boolean {
   return Boolean(forInstanceId && activeInstanceId !== forInstanceId);
@@ -110,46 +144,10 @@ function clearVsumTabSessions(
   }
 }
 
-async function dispatchWorkspaceMetaModels(metaModels: VsumMetaModelRef[]): Promise<void> {
-  for (const model of metaModels) {
-    if (!model.ecoreFileId) continue;
-    try {
-      const fileContent = await apiService.getFile(model.ecoreFileId);
-      globalThis.dispatchEvent(new CustomEvent('vitruv.addFileToWorkspace', {
-        detail: {
-          fileContent,
-          fileName: `${appendMetaModelVersion(model.name, model.version)}.ecore`,
-          displayName: model.name,
-          version: model.version,
-          description: model.description,
-          keywords: model.keyword?.join(', '),
-          domain: model.domain,
-          createdAt: model.createdAt,
-          metaModelId: model.id,
-          metaModelSourceId: model.sourceId ?? model.id,
-          ecoreFileId: model.ecoreFileId,
-          genModelFileId: model.genModelFileId,
-          fromServerLoad: true,
-        },
-      }));
-      await new Promise(r => setTimeout(r, 50));
-    } catch {
-      // model without readable ecore file – skip canvas box
-    }
-  }
-}
-
-async function dispatchMetaModelRelations(
-  relations: VsumDetails['metaModelsRelation'],
-): Promise<void> {
-  if (!relations?.length) return;
-  globalThis.dispatchEvent(new CustomEvent('vitruv.loadMetaModelRelations', {
-    detail: {
-      relations: mapRelationsForCanvasLoad(relations),
-      preserveExisting: false,
-    },
-  }));
-  await new Promise(r => setTimeout(r, 150));
+/** Opens the latest published version of the project read-only, in a new browser tab. */
+function openPublishedVersion(projectId: number | null | undefined): void {
+  if (projectId == null) return;
+  globalThis.open(publishedVersionPath(projectId), '_blank', 'noopener');
 }
 
 function finalizeVsumTabBaseline(
@@ -228,7 +226,7 @@ async function syncVsumApiRole(
   try {
     const vsumRes = await apiService.getVsum(vsumId);
     const apiRole = resolveVsumAccessRole(vsumRes.data?.role, vsumRes.data?.roleEn);
-    const merged = pickMostRestrictiveRole(apiRole, loadStoredRole, loadNavRole, loadInferredRole);
+    const merged = pickSharedAwareRole(loadInferredRole, apiRole, loadStoredRole, loadNavRole);
     if (merged) noteApiRole(vsumId, merged);
   } catch {
     // Role may already be set from members list or navigation state.
@@ -237,8 +235,8 @@ async function syncVsumApiRole(
 
 interface HydrateCanvasWorkspaceParams {
   details: VsumDetails;
-  forInstanceId?: string;
-  activeInstanceId: string | null;
+  /** True once this load no longer matters, e.g. because the page was left. */
+  isStale: () => boolean;
   flowCanvasRef: React.RefObject<{
     getNodes?: () => Node[];
     getEdges?: () => Edge[];
@@ -254,11 +252,22 @@ interface HydrateCanvasWorkspaceParams {
   setPublicLibraryModels: React.Dispatch<React.SetStateAction<DrawerModel[]>>;
 }
 
+/**
+ * Whether a hydration should stop: its tab is no longer the active one, or the page was left.
+ * Reads the refs on every check, since both can change while the files load.
+ */
+function hydrationStaleCheck(
+  forInstanceId: string | undefined,
+  activeInstanceIdRef: React.RefObject<string | null>,
+  pageMountedRef: React.RefObject<boolean>,
+): () => boolean {
+  return () => !pageMountedRef.current || isStaleTabLoad(forInstanceId, activeInstanceIdRef.current);
+}
+
 async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Promise<boolean> {
   const {
     details,
-    forInstanceId,
-    activeInstanceId,
+    isStale,
     flowCanvasRef,
     canvasMode,
     setConstraintsNodes,
@@ -268,14 +277,12 @@ async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Pro
     setMyLibraryModels,
     setPublicLibraryModels,
   } = params;
-  const isStale = () => isStaleTabLoad(forInstanceId, activeInstanceId);
-
   const { myModels, publicModels } = await fetchLibraryDrawerModels();
   setMyLibraryModels(myModels);
   setPublicLibraryModels(publicModels);
   if (isStale()) return false;
 
-  await dispatchWorkspaceMetaModels(details.metaModels || []);
+  await dispatchWorkspaceMetaModels(details.metaModels || [], isStale);
   if (isStale()) return false;
 
   await waitForMetaModelsOnCanvas(
@@ -314,7 +321,7 @@ async function loadOpenCanvasTab(
   nextId: string,
   cancelled: boolean,
   openTabs: OpenCanvasTab[],
-  loadingTabRef: React.MutableRefObject<string | null>,
+  loadingTabRef: React.RefObject<string | null>,
   clearCanvasWorkspace: () => void,
   loadVsum: (vsumId: number, forInstanceId?: string) => Promise<void>,
 ): Promise<void> {
@@ -342,6 +349,7 @@ export const CanvasPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const { showError } = useToast();
   const flowCanvasRef = useRef<any>(null);
 
   const [vsumName, setVsumName] = useState<string>('');
@@ -354,18 +362,21 @@ export const CanvasPage: React.FC = () => {
   const [addedModelIds, setAddedModelIds] = useState<Set<number>>(new Set());
   const [loadingProject, setLoadingProject] = useState(true);
   const [showDrawer, setShowDrawer] = useState(false);
+  const [showUtilityMethods, setShowUtilityMethods] = useState(false);
 
   const panelZBase = MODAL_Z_INDEX;
 
   // check / download / save
   const [checkingBuild, setCheckingBuild] = useState(false);
-  const [downloadingArtifact, setDownloadingArtifact] = useState(false);
+  const [downloadingProject, setDownloadingProject] = useState(false);
+  const [downloadingJar, setDownloadingJar] = useState(false);
   const [downloadingBundle, setDownloadingBundle] = useState(false);
   const [savingChanges, setSavingChanges] = useState(false);
   const [popup, setPopup] = useState<{
     message: string;
     type: CanvasPopupNotificationType;
     details?: string;
+    action?: CanvasPopupNotificationAction;
   } | null>(null);
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -381,12 +392,13 @@ export const CanvasPage: React.FC = () => {
     message: string,
     type: CanvasPopupNotificationType,
     details?: string,
+    action?: CanvasPopupNotificationAction,
   ) => {
     if (popupTimerRef.current) {
       globalThis.clearTimeout(popupTimerRef.current);
       popupTimerRef.current = null;
     }
-    setPopup({ message, type, details });
+    setPopup({ message, type, details, action });
     if (type === 'error') return;
     const ms = type === 'success' ? 4000 : 5000;
     popupTimerRef.current = globalThis.setTimeout(() => {
@@ -398,6 +410,31 @@ export const CanvasPage: React.FC = () => {
   const showPopupError = useCallback((error: unknown, fallback: string) => {
     showPopup(extractApiErrorMessage(error, fallback), 'error');
   }, [showPopup]);
+
+  // Failed build or export with structured problems, shown in the problems dialog.
+  const [buildFailure, setBuildFailure] = useState<{ failure: BuildFailure; title: string } | null>(null);
+
+  // Problems of the last failed build, kept after the dialog closes so the view-type bubbles
+  // stay marked until the next build check.
+  const [canvasBuildProblems, setCanvasBuildProblems] = useState<BuildProblem[]>([]);
+
+  /** Shows the problems of a failed build or export, or the plain error popup without problems. */
+  const showBuildFailure = useCallback((failure: BuildFailure, title: string) => {
+    if (failure.problems.length === 0) {
+      showPopup(failure.message, 'error');
+      return;
+    }
+    dismissPopup();
+    setBuildFailure({ failure, title });
+    setCanvasBuildProblems(failure.problems);
+  }, [dismissPopup, showPopup]);
+
+  const showBuildError = useCallback((error: unknown, fallback: string, title: string) => {
+    showBuildFailure(buildFailureFromError(error, fallback), title);
+  }, [showBuildFailure]);
+
+  const closeBuildFailure = useCallback(() => setBuildFailure(null), []);
+  const [showValidationProblems, setShowValidationProblems] = useState(false);
 
   useEffect(() => () => {
     if (popupTimerRef.current) globalThis.clearTimeout(popupTimerRef.current);
@@ -422,6 +459,14 @@ export const CanvasPage: React.FC = () => {
   openTabsRef.current = openTabs;
   const activeInstanceIdRef = useRef(activeInstanceId);
   activeInstanceIdRef.current = activeInstanceId;
+  /** False once the page was left, so a project still loading stops adding boxes. */
+  const pageMountedRef = useRef(true);
+  useEffect(() => {
+    pageMountedRef.current = true;
+    return () => {
+      pageMountedRef.current = false;
+    };
+  }, []);
   const loadingTabRef = useRef<string | null>(null);
   /** Tab the tab-switch effect last restored or loaded. */
   const shownInstanceIdRef = useRef<string | null>(null);
@@ -487,6 +532,57 @@ export const CanvasPage: React.FC = () => {
     || effectiveVsumRole === 'MEMBER'
     || Boolean(navAccess?.sharedBy);
 
+  // ── Live collaboration ────────────────────────────────────────────────────
+  // With a collaboration server, everyone who has the project open shares one document: the user's
+  // changes are written into it as they are made, and the server saves them. There is no Save and
+  // nothing is unsaved. Without a server, the canvas works as it always did.
+  const libraryModelsRef = useRef({ drawerModels, myLibraryModels, publicLibraryModels });
+  libraryModelsRef.current = { drawerModels, myLibraryModels, publicLibraryModels };
+
+  /** Loads a metamodel another user added to the project, from the project's copy. */
+  const resolveSharedMetaModel = useCallback((model: ModelState): Promise<ResolvedMetaModel | null> => {
+    const { drawerModels: inProject, myLibraryModels: mine, publicLibraryModels: shared } = libraryModelsRef.current;
+    return loadSharedMetaModel(model, [...inProject, ...mine, ...shared]);
+  }, []);
+  const getCanvasHandle = useCallback(() => flowCanvasRef.current ?? null, []);
+  const collaboration = useCanvasCollaboration({
+    projectId: activeProjectId,
+    canvasLoaded: projectLoadState.status === 'ready',
+    instanceId: activeInstanceId,
+    getCanvas: getCanvasHandle,
+    resolveMetaModel: resolveSharedMetaModel,
+  });
+  const collaborative = collaboration.enabled;
+  const collaborationStatus = collaborationStatusProps(collaboration);
+  const shownState = shownLoadState(collaboration, projectLoadState);
+
+  const { problems: validationProblems, failure: validationFailure } = useVsumValidation(
+    activeProjectId,
+    effectiveVsumRole,
+  );
+
+  // Problems that mark view-type bubbles: those of the background validation and of the last
+  // build check, without duplicates.
+  const markedProblems = React.useMemo(() => {
+    const seen = new Set<string>();
+    return [...validationProblems, ...canvasBuildProblems].filter(p => {
+      const key = `${p.source}|${p.fileId ?? p.file ?? ''}|${p.line ?? ''}|${p.column ?? ''}|${p.message}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [validationProblems, canvasBuildProblems]);
+
+  const { latestVersion, publishing, publishingBy, publish } = useVsumPublish({
+    projectId: activeProjectId,
+    enabled: effectiveVsumRole != null,
+    onNotify: showPopup,
+    onFailure: showBuildFailure,
+    sharedStatus: sharedPublishStatus(collaboration),
+  });
+  // The version label is only a button while there is a published version.
+  const openLatestVersion = useCallback(() => openPublishedVersion(activeProjectId), [activeProjectId]);
+
   const displayProjectSharer = React.useMemo(() => {
     if (projectSharer) return projectSharer;
     if (!activeProjectId) return null;
@@ -528,13 +624,17 @@ export const CanvasPage: React.FC = () => {
     }
 
     const myMembership = findMembershipForEmail(unique, user?.email);
-    const resolvedRole = pickMostRestrictiveRole(
-      resolveVsumAccessRole(myMembership?.role, myMembership?.roleEn),
+    const memberRole = resolveVsumAccessRole(myMembership?.role, myMembership?.roleEn);
+    const resolvedRole = pickSharedAwareRole(
+      sharedInferredRole,
+      memberRole,
       resolveVsumAccessRole(options?.fallbackRole),
       navAccessRole,
-      sharedInferredRole,
     );
-    if (resolvedRole && options?.vsumId) noteApiRole(options.vsumId, resolvedRole);
+    const apiRoleKnown = options?.vsumId ? projectApiRolesRef.current.has(options.vsumId) : false;
+    if (resolvedRole && options?.vsumId && shouldRecordMemberListRole(memberRole, apiRoleKnown)) {
+      noteApiRole(options.vsumId, resolvedRole);
+    }
   }, [navAccessRole, sharedInferredRole, user?.email, noteApiRole]);
 
   const refreshProjectMembers = useCallback(async () => {
@@ -683,11 +783,53 @@ export const CanvasPage: React.FC = () => {
     }
     flowCanvasRef.current?.updateEcoreFileData?.(fileName, content, ecoreFileId);
   }, []);
-  const persistProjectEcore = useCallback(async (libraryMetaModelId: number, ecoreContent: string) => {
+  const persistProjectEcore = useCallback(async (
+    libraryMetaModelId: number,
+    ecoreContent: string,
+  ): Promise<{ ecoreFileId?: number } | undefined> => {
     if (!activeProjectId) throw new Error('No project is open.');
     if (isViewOnly) throw new Error('You do not have permission to edit project meta-models.');
     await apiService.updateVsumMetaModelEcore(activeProjectId, libraryMetaModelId, { ecore: ecoreContent });
+
+    // The first save gives the project its own copy of the file (it shared the library's until
+    // now), so the file id loaded with the project is stale. Pick up the new one, otherwise
+    // reloading or opening the model in this session shows the library's file without the edit.
+    try {
+      const { data: details } = await apiService.getVsumDetails(activeProjectId);
+      const projectModel = (details?.metaModels ?? []).find(
+        model => (model.sourceId ?? model.id) === libraryMetaModelId,
+      );
+      if (!projectModel?.ecoreFileId) return undefined;
+      setDrawerModels(previous => previous.map(model => (
+        (model.sourceId ?? model.id) === libraryMetaModelId
+          ? {
+            ...model,
+            ecoreFileId: projectModel.ecoreFileId,
+            genModelFileId: projectModel.genModelFileId ?? model.genModelFileId,
+          }
+          : model
+      )));
+      return { ecoreFileId: projectModel.ecoreFileId };
+    } catch {
+      // The edit itself is saved; only the file id refresh failed.
+      return undefined;
+    }
   }, [activeProjectId, isViewOnly]);
+
+  const handleSaveProjectModel = useCallback(async (model: DrawerModel, ecoreContent: string) => {
+    const sourceId = model.sourceId ?? model.id;
+    const persisted = await persistProjectEcore(sourceId, ecoreContent);
+    // Keep the model on the canvas in step, or opening it from there shows the old content.
+    const canvasNode = getCanvasNodes().find(
+      node => node.type === 'ecoreFile' && (
+        node.data?.metaModelSourceId === sourceId || node.data?.metaModelId === model.id
+      ),
+    );
+    if (typeof canvasNode?.data?.fileName === 'string') {
+      updateCanvasEcoreFileData(canvasNode.data.fileName, ecoreContent, persisted?.ecoreFileId);
+    }
+    return persisted;
+  }, [getCanvasNodes, persistProjectEcore, updateCanvasEcoreFileData]);
   const {
     umlPanels,
     topPanelId,
@@ -737,9 +879,11 @@ export const CanvasPage: React.FC = () => {
     topPanelId,
     workspaceSnapshot: getLiveSnapshot(),
     viewport: flowCanvasRef.current?.getViewport?.(),
+    locked: flowCanvasRef.current?.isLocked?.(),
   }), [vsumName, drawerModels, myLibraryModels, publicLibraryModels, addedModelIds, umlPanels, topPanelId, getLiveSnapshot]);
 
   const isInstanceDirty = useCallback((instanceId: string): boolean => {
+    if (collaborative) return false; // the server saves the changes: nothing is unsaved
     const tab = openTabsRef.current.find(t => t.instanceId === instanceId);
     if (tab && isViewOnlyProject(tab.projectId)) return false;
     const baseline = savedBaselinesRef.current.get(instanceId);
@@ -750,7 +894,7 @@ export const CanvasPage: React.FC = () => {
     const session = sessionsRef.current.get(instanceId);
     if (!session) return false;
     return !workspaceSnapshotsEqual(baseline, session.workspaceSnapshot);
-  }, [activeInstanceId, getLiveSnapshot, isViewOnlyProject]);
+  }, [activeInstanceId, getLiveSnapshot, isViewOnlyProject, collaborative]);
 
   const updateTabName = useCallback((projectId: number, name: string) => {
     setOpenTabs(prev => prev.map(t => (t.projectId === projectId ? { ...t, name } : t)));
@@ -918,6 +1062,7 @@ export const CanvasPage: React.FC = () => {
       const savedSnapshot: WorkspaceSnapshot = {
         metaModelIds: payload.metaModelIds,
         metaModelRelationRequests: savedRelations,
+        ...(payload.viewRequests !== undefined ? { viewRequests: payload.viewRequests } : {}),
       };
       setBaselineForInstance(instanceId, savedSnapshot);
       const session = sessionsRef.current.get(instanceId);
@@ -951,6 +1096,7 @@ export const CanvasPage: React.FC = () => {
   useEffect(() => () => clearStoredCanvasTabs(tabsStorageUserKey), [tabsStorageUserKey]);
 
   // A refresh or closing the page loses unsaved changes, so let the browser ask first.
+  // With collaboration nothing is unsaved (see isInstanceDirty); a lost connection is shown by the status banner.
   const hasUnsavedChanges = dirtyInstanceIds.size > 0;
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -1029,11 +1175,11 @@ export const CanvasPage: React.FC = () => {
       // ────────────────────────────────────────────────────────────────
 
       const detailsRole = resolveVsumAccessRole(details.role, details.roleEn);
-      const mergedRole = pickMostRestrictiveRole(
+      const mergedRole = pickSharedAwareRole(
+        loadInferredRole,
         detailsRole,
         loadStoredRole,
         loadNavRole,
-        loadInferredRole,
       );
       if (mergedRole) noteApiRole(vsumId, mergedRole);
 
@@ -1054,8 +1200,7 @@ export const CanvasPage: React.FC = () => {
 
       const hydrated = await hydrateCanvasWorkspace({
         details,
-        forInstanceId,
-        activeInstanceId: activeInstanceIdRef.current,
+        isStale: hydrationStaleCheck(forInstanceId, activeInstanceIdRef, pageMountedRef),
         flowCanvasRef,
         canvasMode: canvasModeRef.current,
         setConstraintsNodes,
@@ -1090,7 +1235,7 @@ export const CanvasPage: React.FC = () => {
 
   // Viewers: reload when the owner saves changes; detect when access is revoked.
   useEffect(() => {
-    if (!isViewOnly || !activeProjectId) return;
+    if (!isViewOnly || !activeProjectId || collaboration.sync !== null) return;
 
     const updatedAtMs = (value?: string | null): number | null => {
       if (!value) return null;
@@ -1139,7 +1284,39 @@ export const CanvasPage: React.FC = () => {
       globalThis.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [isViewOnly, activeProjectId, activeInstanceId, loadVsum, navigate, showPopup]);
+  }, [isViewOnly, activeProjectId, activeInstanceId, loadVsum, navigate, showPopup, collaboration.sync]);
+
+  // The project was moved to the trash or deleted, or the user no longer has access to it: the
+  // collaboration server refuses to connect again, so its tab is closed. The message is a toast,
+  // since the page is left when it was the last tab.
+  const connectionFailure = collaboration.connection?.failure ?? null;
+  const projectToLeave = connectionFailure === 'removed' || connectionFailure === 'revoked'
+    ? collaboration.connection?.project ?? null
+    : null;
+  const leaveMessage = connectionFailure === 'revoked' ? ACCESS_REVOKED_MESSAGE : PROJECT_REMOVED_MESSAGE;
+  const leftProjectRef = useRef<ProjectDocument | null>(null);
+  useEffect(() => {
+    // Until the next tab has its own connection, the page still gets this one, and this runs again
+    // when `navigate` changes with the location: leave the project only once.
+    if (projectToLeave === null || leftProjectRef.current === projectToLeave) return;
+    leftProjectRef.current = projectToLeave;
+    showError(leaveMessage);
+    const instanceId = activeInstanceIdRef.current;
+    if (instanceId) performCloseTab(instanceId);
+    else navigate('/');
+  }, [projectToLeave, leaveMessage, showError, performCloseTab, navigate]);
+
+  // The connection came back, but the server no longer had the project open (`4409`): the canvas now
+  // shows the project as it was last saved, and the changes made while the connection was lost are
+  // gone. The connection only says so if there were any. Each new document is reported once; the
+  // toast stays until the user closes it.
+  const projectWithLostChanges = collaboration.connection?.lostChanges ? collaboration.connection.project : null;
+  const reportedLostChangesRef = useRef<ProjectDocument | null>(null);
+  useEffect(() => {
+    if (projectWithLostChanges === null || reportedLostChangesRef.current === projectWithLostChanges) return;
+    reportedLostChangesRef.current = projectWithLostChanges;
+    showError(OFFLINE_CHANGES_LOST_MESSAGE);
+  }, [projectWithLostChanges, showError]);
 
   // Switch tabs: capture leaving tab, restore or load active tab
   useEffect(() => {
@@ -1164,7 +1341,7 @@ export const CanvasPage: React.FC = () => {
       }
 
       const cached = sessionsRef.current.get(nextId);
-      if (cached && loadedTabsRef.current.has(nextId)) {
+      if (cached && loadedTabsRef.current.has(nextId) && !collaborative) {
         if (openTabsRef.current.some(t => t.instanceId === nextId)) bumpProjectRole();
         applyRef.current(cached);
         setProjectLoadState({ status: 'ready' });
@@ -1184,7 +1361,7 @@ export const CanvasPage: React.FC = () => {
 
     void run();
     return () => { cancelled = true; };
-  }, [activeInstanceId, clearCanvasWorkspace, loadVsum, bumpProjectRole, canvasModeRef, setConstraintsNodes, setMetricsEdges, setMetricsNodes, setMetricsViewTypes]);
+  }, [activeInstanceId, clearCanvasWorkspace, loadVsum, bumpProjectRole, canvasModeRef, setConstraintsNodes, setMetricsEdges, setMetricsNodes, setMetricsViewTypes, collaborative]);
 
   // ── Add model from drawer ─────────────────────────────────────────────────
 
@@ -1326,67 +1503,147 @@ export const CanvasPage: React.FC = () => {
 
   // ── Check build ───────────────────────────────────────────────────────────
 
+  const checkBuildRef = useRef<AbortController | null>(null);
+
+  // A running check belongs to the project it was started for.
+  useEffect(() => () => {
+    checkBuildRef.current?.abort();
+    checkBuildRef.current = null;
+    setCheckingBuild(false);
+  }, [activeProjectId]);
+
+  const reportCheckBuildFailure = useCallback((buildFailure: BuildFailure) => {
+    const detail = buildFailure.message;
+    const missingReactionFile = detail.toLowerCase().includes('reaction file')
+      && detail.toLowerCase().includes('not found');
+    if (missingReactionFile) {
+      showPopup(
+        collaborative
+          ? 'Check build needs a reaction file between two models. This project has none, so the build stops.'
+          : 'Check build needs a reaction file between two models. This project has none, so the build stops. Use Save to store the canvas.',
+        'error',
+      );
+      return;
+    }
+    if (buildFailure.problems.length > 0) {
+      showBuildFailure(buildFailure, 'Build check failed');
+      return;
+    }
+    const failure = describeBuildFailure(detail);
+    const openConstraints = failure.constraintRelated
+      ? {
+        label: 'Open Constraints mode',
+        onClick: () => {
+          dismissPopup();
+          handleCanvasModeChange('constraints');
+        },
+      }
+      : undefined;
+    showPopup(failure.message, 'error', failure.details, openConstraints);
+  }, [dismissPopup, handleCanvasModeChange, showPopup, showBuildFailure, collaborative]);
+
   const handleCheckBuild = useCallback(async () => {
-    if (isViewOnly || !activeProjectId) return;
+    if (isViewOnly || !activeProjectId || checkBuildRef.current) return;
+    const controller = new AbortController();
+    checkBuildRef.current = controller;
     setCheckingBuild(true);
+    setCanvasBuildProblems([]);
     showPopup('Checking whether this VSUM can be built…', 'info');
     try {
-      const res = await apiService.buildVsum(activeProjectId);
-      const msg = (res as any)?.message || 'This VSUM can be built successfully.';
-      showPopup(msg, 'success');
-    } catch (e: unknown) {
-      const detail = extractApiErrorMessage(e, 'Build check failed.');
-      const missingReactionFile = detail.toLowerCase().includes('reaction file')
-        && detail.toLowerCase().includes('not found');
-      if (missingReactionFile) {
-        showPopup(
-          'Check build needs a reaction file between two models. This project has none, so the build stops. Use Save to store the canvas.',
-          'error',
-        );
-      } else {
-        showPopupError(e, 'Build check failed.');
+      const started = await apiService.requestVsumBuild(activeProjectId);
+      const build = await waitForVsumBuild(activeProjectId, started.data, { signal: controller.signal });
+      const buildFailure = buildFailureFromBuildResponse(build, CHECK_BUILD_FAILED);
+      if (buildFailure) {
+        reportCheckBuildFailure(buildFailure);
+        return;
       }
-    } finally {
-      setCheckingBuild(false);
-    }
-  }, [activeProjectId, isViewOnly, showPopup, showPopupError]);
-
-  // ── Download artifact ─────────────────────────────────────────────────────
-
-  const handleDownloadArtifact = useCallback(async () => {
-    if (!activeProjectId) return;
-    setDownloadingArtifact(true);
-    showPopup('Downloading artifact…', 'info');
-    try {
-      const blob = await apiService.downloadVsumArtifact(activeProjectId);
-      downloadBlobAsFile(blob, `vsum-${activeProjectId}-artifact.zip`);
-      showPopup('Artifact downloaded successfully!', 'success');
+      const viewTypeCount = await fetchStoredViewCount(activeProjectId);
+      if (controller.signal.aborted) return;
+      showPopup(describeBuildSuccess(build.constraintRuleSets, viewTypeCount), 'success');
     } catch (e: unknown) {
-      showPopupError(e, 'Download failed.');
+      if (!controller.signal.aborted) reportCheckBuildFailure(buildFailureFromError(e, CHECK_BUILD_FAILED));
     } finally {
-      setDownloadingArtifact(false);
+      if (checkBuildRef.current === controller) {
+        checkBuildRef.current = null;
+        setCheckingBuild(false);
+      }
     }
-  }, [activeProjectId, showPopup, showPopupError]);
+  }, [activeProjectId, isViewOnly, showPopup, reportCheckBuildFailure]);
+
+  // ── Downloads ─────────────────────────────────────────────────────────────
+
+  const handleDownloadProject = useCallback(async () => {
+    if (!activeProjectId) return;
+    setDownloadingProject(true);
+    showPopup('Downloading project…', 'info');
+    try {
+      const blob = await apiService.downloadVsumProject(activeProjectId);
+      downloadBlobAsFile(blob, `vsum-${activeProjectId}-project.zip`);
+      showPopup('Project downloaded successfully!', 'success');
+    } catch (e: unknown) {
+      showBuildError(e, 'Download failed.', 'Project export failed');
+    } finally {
+      setDownloadingProject(false);
+    }
+  }, [activeProjectId, showPopup, showBuildError]);
+
+  const latestBuildId = latestVersion?.buildId;
+
+  const handleDownloadJar = useCallback(async () => {
+    if (!activeProjectId || latestBuildId == null) return;
+    setDownloadingJar(true);
+    showPopup('Downloading runnable JAR…', 'info');
+    try {
+      const blob = await apiService.downloadVsumJar(activeProjectId, latestBuildId);
+      downloadBlobAsFile(blob, `vsum-${activeProjectId}.jar`);
+      showPopup('Runnable JAR downloaded successfully!', 'success');
+    } catch (e: unknown) {
+      showBuildError(e, 'Download failed.', 'Runnable JAR export failed');
+    } finally {
+      setDownloadingJar(false);
+    }
+  }, [activeProjectId, latestBuildId, showPopup, showBuildError]);
 
   const handleDownloadBundle = useCallback(async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId || latestBuildId == null) return;
     setDownloadingBundle(true);
     showPopup('Downloading easy deploy package…', 'info');
     try {
-      const blob = await apiService.downloadVsumBundle(activeProjectId);
+      const blob = await apiService.downloadVsumBundle(activeProjectId, latestBuildId);
       downloadBlobAsFile(blob, `vsum-${activeProjectId}-easy-deploy.zip`);
       showPopup('Easy deploy package downloaded successfully!', 'success');
     } catch (e: unknown) {
-      showPopupError(e, 'Download failed.');
+      showBuildError(e, 'Download failed.', 'Easy deploy package export failed');
     } finally {
       setDownloadingBundle(false);
     }
-  }, [activeProjectId, showPopup, showPopupError]);
+  }, [activeProjectId, latestBuildId, showPopup, showBuildError]);
+
+  /** Opens the file of a build problem: reaction files at the problem's line, metamodels in their UML view. */
+  const handleOpenBuildProblem = useCallback((problem: BuildProblem): boolean => {
+    if (problem.fileId == null) return false;
+    const canvas = flowCanvasRef.current;
+    let opened: boolean | undefined;
+    if (isReactionsProblem(problem)) {
+      const position = problem.line ? { lineNumber: problem.line, column: problem.column } : undefined;
+      opened = canvas?.openReactionFileAt?.(problem.fileId, position);
+    } else if (isViewsProblem(problem)) {
+      const position = problem.line ? { lineNumber: problem.line, column: problem.column } : undefined;
+      opened = canvas?.openViewTypeFileAt?.(problem.fileId, position);
+    } else {
+      opened = canvas?.openMetaModelFile?.(problem.fileId);
+    }
+    if (opened) {
+      setBuildFailure(null);
+      setShowValidationProblems(false);
+    }
+    return Boolean(opened);
+  }, []);
 
   // ── Save changes ──────────────────────────────────────────────────────────
 
   const handleSaveChanges = useCallback(async () => {
-    if (isViewOnly || !activeProjectId) return;
+    if (collaborative || isViewOnly || !activeProjectId) return;
     setSavingChanges(true);
     showPopup('Saving changes…', 'info');
     try {
@@ -1397,6 +1654,7 @@ export const CanvasPage: React.FC = () => {
       let savedSnapshot: WorkspaceSnapshot = {
         metaModelIds: payload.metaModelIds,
         metaModelRelationRequests: savedRelations,
+        ...(payload.viewRequests !== undefined ? { viewRequests: payload.viewRequests } : {}),
       };
       if (hasVsumDetailsStore(activeProjectId)) {
         try {
@@ -1416,6 +1674,7 @@ export const CanvasPage: React.FC = () => {
             savedSnapshot = {
               metaModelIds: prepared.metaModelIds,
               metaModelRelationRequests: prepared.metaModelRelationRequests ?? [],
+              ...(prepared.viewRequests !== undefined ? { viewRequests: prepared.viewRequests } : {}),
             };
           }
         } catch {
@@ -1438,7 +1697,7 @@ export const CanvasPage: React.FC = () => {
     } finally {
       setSavingChanges(false);
     }
-  }, [activeProjectId, activeInstanceId, setBaselineForInstance, isViewOnly, showPopup, showPopupError]);
+  }, [activeProjectId, activeInstanceId, setBaselineForInstance, isViewOnly, showPopup, showPopupError, collaborative]);
 
   // Cmd/Ctrl+S saves the project instead of opening the browser's "Save Page As" dialog.
   // While an editor or dialog is open, the shortcut is left to it: the UML and reaction
@@ -1511,6 +1770,7 @@ export const CanvasPage: React.FC = () => {
     if (activeProjectId) void loadVsum(activeProjectId, activeInstanceId ?? undefined);
   }, [activeProjectId, activeInstanceId, loadVsum]);
 
+  const canvasProps = canvasCollaborationProps(collaboration, isViewOnly, handleSaveChanges);
   const shouldRenderCanvasShell =
     projectLoadState.status === 'loading' ||
     projectLoadState.status === 'hydrating' ||
@@ -1526,16 +1786,19 @@ export const CanvasPage: React.FC = () => {
       <div style={{
         width: '100%',
         height: '100%',
-        visibility: projectLoadState.status === 'ready' ? 'visible' : 'hidden',
+        visibility: shownState.status === 'ready' ? 'visible' : 'hidden',
       }}>
 
       <FlowCanvas
         key={activeInstanceId ?? `canvas-${activeProjectId ?? 'new'}`}
         ref={flowCanvasRef}
-        // The canvas is new for every tab; start it with the view the tab had when it was left.
+        // The canvas is new for every tab; start it with the view and lock the tab had when it was left.
         initialViewport={activeInstanceId ? sessionsRef.current.get(activeInstanceId)?.viewport : undefined}
+        initialLocked={activeInstanceId ? sessionsRef.current.get(activeInstanceId)?.locked : undefined}
         vsumId={activeProjectId?.toString()}
-        readOnly={isViewOnly}
+        {...canvasProps}
+        awareness={collaboration.connection?.awareness ?? null}
+        cursorName={cursorDisplayName({ givenName: user?.givenName, familyName: user?.familyName, username: user?.username })}
         canvasMode={canvasMode}
         onDiagramChange={handleDiagramChange}
         onEcoreFileExpand={handleEcoreFileExpand}
@@ -1548,7 +1811,7 @@ export const CanvasPage: React.FC = () => {
         constraintHighlightNodeId={constraintHighlightNodeId}
         constraintFilterNodeId={constraintFilterNodeId}
         onConstraintNodeFilter={setConstraintFilterNodeId}
-        onSaveChanges={handleSaveChanges}
+        buildProblems={markedProblems}
         projectTabsBelowModeToggle={
           openTabs.length > 0 ? (
             <CanvasProjectTabs
@@ -1593,9 +1856,17 @@ export const CanvasPage: React.FC = () => {
           onAddModel={handleAddModel}
           onDeleteModel={handleDeleteModel}
           onRenameProjectModel={handleRenameProjectMetaModel}
+          onSaveProjectModel={handleSaveProjectModel}
           onFetchFile={fetchEcoreFileById}
         />
       )}
+
+      <UtilityMethodsModal
+        isOpen={showUtilityMethods}
+        vsumId={activeProjectId ?? null}
+        readOnly={isViewOnly}
+        onClose={() => setShowUtilityMethods(false)}
+      />
 
       <CanvasConstraintsOverlay
         projectId={activeProjectId}
@@ -1622,18 +1893,23 @@ export const CanvasPage: React.FC = () => {
         onToggleReactionMode={() => setAddReactionMode(v => !v)}
         onOpenReactionEditor={handleOpenReactionEditor}
         onToggleModelDrawer={() => setShowDrawer(d => !d)}
-        onDownloadArtifact={handleDownloadArtifact}
+        onOpenUtilityMethods={activeProjectId ? () => setShowUtilityMethods(true) : undefined}
+        onDownloadProject={handleDownloadProject}
+        onDownloadJar={handleDownloadJar}
         onDownloadBundle={handleDownloadBundle}
         onSaveChanges={handleSaveChanges}
+        collaborative={collaborative}
         onCheckBuild={handleCheckBuild}
         onUndo={() => flowCanvasRef.current?.undo?.()}
         onRedo={() => flowCanvasRef.current?.redo?.()}
         canUndo={canUndo}
         canRedo={canRedo}
-        downloadingArtifact={downloadingArtifact}
+        downloadingProject={downloadingProject}
+        downloadingJar={downloadingJar}
         downloadingBundle={downloadingBundle}
         savingChanges={savingChanges}
         checkingBuild={checkingBuild}
+        hasPublishedVersion={latestVersion != null}
       />}
 
       <CanvasProjectControls
@@ -1661,6 +1937,13 @@ export const CanvasPage: React.FC = () => {
         onToggleReactionMode={() => setAddReactionMode(v => !v)}
         reactionLineStyle={reactionLineStyle}
         onReactionLineStyleChange={handleReactionLineStyleChange}
+        validationProblemCount={validationProblems.length}
+        onShowValidationProblems={() => setShowValidationProblems(true)}
+        onPublish={() => { void publish(); }}
+        publishing={publishing}
+        publishingBy={publishingBy}
+        latestVersionLabel={formatVersionLabel(latestVersion)}
+        onOpenLatestVersion={openLatestVersion}
       />
 
       <UnsavedTabCloseDialog
@@ -1671,6 +1954,8 @@ export const CanvasPage: React.FC = () => {
         onCloseWithoutSaving={handleCloseWithoutSaving}
         onCancel={handleCloseConfirmCancel}
       />
+
+      {collaborationStatus && <CollaborationStatus {...collaborationStatus} />}
 
       <CanvasProjectAccessControls
         projectMembers={projectMembers}
@@ -1698,12 +1983,36 @@ export const CanvasPage: React.FC = () => {
       </div>
       )}
 
-      {projectLoadState.status !== 'ready' && (
+      {shownState.status !== 'ready' && (
         <CanvasProjectLoadStateOverlay
-          state={projectLoadState}
+          state={shownState}
           projectId={activeProjectId}
           onBack={() => navigate('/')}
           onRetry={handleRetryProjectLoad}
+        />
+      )}
+
+      <BuildProblemsDialog
+        failure={buildFailure?.failure ?? null}
+        title={buildFailure?.title ?? ''}
+        onClose={closeBuildFailure}
+        onOpenProblem={handleOpenBuildProblem}
+      />
+
+      <ValidationProblemsDialog
+        open={showValidationProblems}
+        failure={validationFailure}
+        onClose={() => setShowValidationProblems(false)}
+        onOpenProblem={handleOpenBuildProblem}
+      />
+
+      {/* First-visit tour of the project page; hidden while Constraints or Metrics cover the canvas. */}
+      {shownState.status === 'ready' && (
+        <ProductTour
+          key={isViewOnly ? 'viewer' : 'editor'}
+          readOnly={isViewOnly}
+          autoStart={canvasMode === 'modeling'}
+          suspended={canvasMode === 'constraints' || canvasMode === 'metrics'}
         />
       )}
 
@@ -1713,6 +2022,7 @@ export const CanvasPage: React.FC = () => {
           message={popup.message}
           type={popup.type}
           details={popup.details}
+          action={popup.action}
           onClose={dismissPopup}
         />
       )}

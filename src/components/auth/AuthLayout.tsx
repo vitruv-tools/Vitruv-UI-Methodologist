@@ -83,7 +83,6 @@ const AUTH_STYLES = `
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.06);
     text-align: center;
     box-sizing: border-box;
-    transform: translate(-100px, 0px);
     margin: auto 0;
     flex-shrink: 0;
   }
@@ -158,6 +157,17 @@ const AUTH_STYLES = `
     color: #94a3b8;
   }
 
+  .mock-form-group input[aria-invalid="true"] {
+    border-color: #dc2626;
+  }
+
+  .mock-field-error {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #b91c1c;
+  }
+
   .mock-password-field {
     position: relative;
   }
@@ -166,7 +176,9 @@ const AUTH_STYLES = `
     padding-right: 44px;
   }
 
-  .mock-password-toggle {
+  /* Keep centering while pressed; global button:active resets transforms. */
+  .mock-password-toggle,
+  .mock-password-toggle:active {
     position: absolute;
     right: 10px;
     top: 50%;
@@ -543,6 +555,8 @@ const AUTH_STYLES = `
     background-color: #162032;
     color: #64748b;
   }
+  [data-theme="dark"] .mock-form-group input[aria-invalid="true"] { border-color: #f87171; }
+  [data-theme="dark"] .mock-field-error { color: #fca5a5; }
   [data-theme="dark"] .mock-checkbox-container { color: #cbd5e1; }
   [data-theme="dark"] .mock-forgot-link,
   [data-theme="dark"] .mock-signup-link { color: #e2e8f0; }

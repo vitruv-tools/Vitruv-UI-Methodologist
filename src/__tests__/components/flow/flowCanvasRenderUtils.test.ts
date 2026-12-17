@@ -1,5 +1,6 @@
 import { Edge, Node } from 'reactflow';
 import {
+  getPendingDeleteConfirmMessage,
   mapEcoreFlowNode,
   mapEditableFlowNode,
   mapFlowCanvasEdge,
@@ -16,26 +17,33 @@ const editableNode = (id = 'uml-1'): Node =>
 const ecoreOptions = (overrides: Record<string, unknown> = {}) => ({
   readOnly: false,
   expandedFileId: null,
-  selectedFileId: null,
+  selectedFileIds: [],
   connectionDragState: null,
   addReactionMode: false,
   reactionSourceId: null,
   constraintHighlightNodeId: null,
   constraintFilterNodeId: null,
   edgeDistribution: undefined,
-  handleEcoreFileExpand: jest.fn(),
-  handleEcoreFileSelect: jest.fn(),
-  onEcoreFileDelete: jest.fn(),
-  handleRequestDelete: jest.fn(),
-  onEcoreFileRename: jest.fn(),
-  handleShowDetails: jest.fn(),
-  handleConnectionStart: jest.fn(),
+  handleEcoreFileExpand: vi.fn(),
+  handleEcoreFileSelect: vi.fn(),
+  onEcoreFileDelete: vi.fn(),
+  handleRequestDelete: vi.fn(),
+  onEcoreFileRename: vi.fn(),
+  handleShowDetails: vi.fn(),
+  handleConnectionStart: vi.fn(),
   ...overrides,
 });
 
 describe('mapEcoreFlowNode', () => {
   it('is draggable for an editor', () => {
     expect(mapEcoreFlowNode(ecoreNode(), ecoreOptions()).draggable).toBe(true);
+  });
+
+  it('marks the model as selected when it is one of the selected models', () => {
+    const options = ecoreOptions({ selectedFileIds: ['other', 'ecore-1'] });
+
+    expect(mapEcoreFlowNode(ecoreNode(), options).selected).toBe(true);
+    expect(mapEcoreFlowNode(ecoreNode('ecore-2'), options).selected).toBe(false);
   });
 
   it('is draggable for a viewer, so large models can be rearranged locally', () => {
@@ -46,6 +54,22 @@ describe('mapEcoreFlowNode', () => {
     const options = ecoreOptions({ readOnly: true, locked: true });
 
     expect(mapEcoreFlowNode(ecoreNode(), options).draggable).toBe(false);
+  });
+
+  it('tells the model card that the canvas is locked', () => {
+    const options = ecoreOptions({ readOnly: true, locked: true });
+
+    expect(mapEcoreFlowNode(ecoreNode(), options).data.locked).toBe(true);
+  });
+
+  it('keeps the model card clickable on a locked canvas', () => {
+    const options = ecoreOptions({ readOnly: true, locked: true });
+
+    expect(mapEcoreFlowNode(ecoreNode(), options).style?.pointerEvents).toBe('all');
+  });
+
+  it('leaves pointer events to React Flow on an unlocked canvas', () => {
+    expect(mapEcoreFlowNode(ecoreNode(), ecoreOptions()).style?.pointerEvents).toBeUndefined();
   });
 
   it('freezes while a connection is being dragged', () => {
@@ -72,7 +96,7 @@ describe('mapEcoreFlowNode', () => {
   it('still withholds connection starting from a viewer', () => {
     const mapped = mapEcoreFlowNode(
       ecoreNode(),
-      ecoreOptions({ readOnly: true, handleConnectionStart: jest.fn() }),
+      ecoreOptions({ readOnly: true, handleConnectionStart: vi.fn() }),
     );
 
     expect(mapped.data.onConnectionStart).toBeUndefined();
@@ -87,8 +111,8 @@ describe('mapEcoreFlowNode', () => {
 });
 
 describe('mapEditableFlowNode', () => {
-  const labelChange = jest.fn();
-  const removeNode = jest.fn();
+  const labelChange = vi.fn();
+  const removeNode = vi.fn();
 
   it('is draggable for an editor', () => {
     expect(mapEditableFlowNode(editableNode(), false, labelChange, removeNode).draggable).toBe(true);
@@ -132,18 +156,28 @@ function mapContext(overrides: Partial<MapFlowEdgeContext> = {}): MapFlowEdgeCon
     hoveredMergeGroup: null,
     getDistribution: () => ({}),
     getUmlMerge: () => emptyMerge,
-    handleMergeGroupHover: jest.fn(),
-    handleEdgeDoubleClick: jest.fn(),
-    handleEdgeDragStart: jest.fn(),
-    handleEdgeDrag: jest.fn(),
-    handleEdgeDragEnd: jest.fn(),
-    handleEdgeHandleChange: jest.fn(),
-    handleEdgeReorderRequest: jest.fn(),
+    handleMergeGroupHover: vi.fn(),
+    handleEdgeDoubleClick: vi.fn(),
+    handleEdgeDragStart: vi.fn(),
+    handleEdgeDrag: vi.fn(),
+    handleEdgeDragEnd: vi.fn(),
+    handleEdgeHandleChange: vi.fn(),
+    handleEdgeReorderRequest: vi.fn(),
     ...overrides,
   };
 }
 
 describe('mapFlowCanvasEdge fine-granular parallel meta', () => {
+  it('preserves UML parallel metadata and passes the shared expanded layout to the renderer', () => {
+    const edge: Edge = { id: 'uml-1', source: 'a', target: 'b', type: 'uml',
+      data: { expandedIntraModel: true, parallelIndex: 1, parallelCount: 3 } };
+    const layout = { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], midpoint: { x: 50, y: 0 } };
+    const mapped = mapFlowCanvasEdge(edge, mapContext({ getExpandedUmlLayout: () => layout }));
+    expect(mapped.data.parallelIndex).toBe(1);
+    expect(mapped.data.parallelCount).toBe(3);
+    expect(mapped.data.expandedLayout).toBe(layout);
+    expect(mapped.data.routeWaypoints).toBe(layout.points);
+  });
   it('stamps parallelCount from the fine-edge indexer', () => {
     const edge = {
       id: 'fg-1',
@@ -209,5 +243,22 @@ describe('mapFlowCanvasEdge fine-granular parallel meta', () => {
 
     const mapped = mapFlowCanvasEdge(edge, mapContext());
     expect(mapped.data.customControlPoint).toBeUndefined();
+  });
+});
+
+describe('getPendingDeleteConfirmMessage', () => {
+  const pending = (fileIds: string[], edgeIds: string[] = []) => ({ nodeIds: [], edgeIds, fileIds });
+
+  it('asks about one meta model like before', () => {
+    expect(getPendingDeleteConfirmMessage(pending(['a']))).toBe('Do you really want to remove this element from the canvas?');
+  });
+
+  it('names how many meta models are removed', () => {
+    expect(getPendingDeleteConfirmMessage(pending(['a', 'b', 'c']))).toBe('Remove the 3 selected meta models from the canvas?');
+  });
+
+  it('mentions connections removed along with one or several meta models', () => {
+    expect(getPendingDeleteConfirmMessage(pending(['a'], ['e']))).toBe('Remove the selected connection(s) and the meta model from the canvas?');
+    expect(getPendingDeleteConfirmMessage(pending(['a', 'b'], ['e']))).toBe('Remove the selected connection(s) and the 2 meta models from the canvas?');
   });
 });

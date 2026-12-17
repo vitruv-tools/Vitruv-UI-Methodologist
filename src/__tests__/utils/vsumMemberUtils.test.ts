@@ -5,6 +5,7 @@ import {
   mergeSharerWithMembers,
   normalizeVsumRole,
   pickMostRestrictiveRole,
+  pickSharedAwareRole,
   mergeStoredProjectAccess,
   readStoredProjectAccess,
   resolveProjectAccessRole,
@@ -14,6 +15,7 @@ import {
   sharedByToMember,
   uniqueVsumMembers,
   writeStoredProjectAccess,
+  shouldRecordMemberListRole,
 } from '../../utils/vsumMemberUtils';
 
 describe('vsumMemberUtils', () => {
@@ -103,6 +105,20 @@ describe('vsumMemberUtils', () => {
     expect(pickMostRestrictiveRole('OWNER', null)).toBe('OWNER');
   });
 
+  it('lets a known MEMBER or VIEWER role beat the role inferred from sharing', () => {
+    expect(pickSharedAwareRole('VIEWER', 'MEMBER')).toBe('MEMBER');
+    expect(pickSharedAwareRole('VIEWER', 'MEMBER', 'VIEWER')).toBe('VIEWER');
+    expect(pickSharedAwareRole('VIEWER', 'OWNER')).toBe('VIEWER');
+    expect(pickSharedAwareRole('VIEWER', null)).toBe('VIEWER');
+    expect(pickSharedAwareRole(null, 'OWNER', 'MEMBER')).toBe('MEMBER');
+  });
+
+  it('keeps a MEMBER as MEMBER on a project shared with them', () => {
+    writeStoredProjectAccess(8, { accessRole: 'MEMBER', sharedBy: { email: 'o@x.com' } });
+    expect(resolveProjectAccessRole(8)).toBe('MEMBER');
+    expect(resolveProjectAccessRole(8, 'MEMBER')).toBe('MEMBER');
+  });
+
   it('extracts shared-by contact from vsum list item', () => {
     const contact = sharedByFromVsum({
       id: 1,
@@ -184,5 +200,21 @@ describe('vsumMemberUtils', () => {
     expect(formatProjectMemberStackLabel(1, { isSoloOwner: true })).toBe('Only you');
     expect(formatProjectMemberStackLabel(1, { isSharedAccess: true })).toBe('1 person');
     expect(formatProjectMemberStackLabel(3)).toBe('3 people');
+  });
+
+  describe('shouldRecordMemberListRole', () => {
+    it('does not let a guessed role replace one the API reported (viewer with no member list)', () => {
+      expect(shouldRecordMemberListRole(null, true)).toBe(false);
+      expect(shouldRecordMemberListRole(undefined, true)).toBe(false);
+    });
+
+    it('records a guessed role when the API has not reported one yet', () => {
+      expect(shouldRecordMemberListRole(null, false)).toBe(true);
+    });
+
+    it('always records a role taken from the real membership', () => {
+      expect(shouldRecordMemberListRole('OWNER', true)).toBe(true);
+      expect(shouldRecordMemberListRole('VIEWER', false)).toBe(true);
+    });
   });
 });

@@ -26,8 +26,13 @@ interface CircleOverlayProps {
     ecoreNodes: Node[];
     onAddViewType: (label: string, scope: ViewTypeScope, linkedNodeIds: string[], angle: number, editable: boolean) => void;
     onDeleteViewType: (id: string) => void;
+    onEditViewQuery?: (id: string) => void;
     onUpdateViewTypeAngle: (id: string, angle: number) => void;
     onUnlinkNode: (viewTypeId: string, nodeId: string) => void;
+    /** Opens the NeoJoin editor of a view type. */
+    onEditViewType?: (id: string) => void;
+    /** Build problems per view type id, shown as markers on the bubbles. */
+    viewProblemCounts?: Record<string, number>;
 }
 
 const HANDLE_ANGLE = Math.PI / 4;
@@ -110,8 +115,11 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
     ecoreNodes,
     onAddViewType,
     onDeleteViewType,
+    onEditViewQuery,
     onUnlinkNode,
     onUpdateViewTypeAngle,
+    onEditViewType,
+    viewProblemCounts,
 }) => {
     const [previewR, setPreviewR] = useState<number | null>(null);
     const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -229,6 +237,7 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                 }}
                 pointerEvents="none"
             >
+                <title>Consistency circle</title>
                 <defs>
                     <filter id="circle-shadow" x="-20%" y="-20%" width="140%" height="140%">
                         <feDropShadow dx="0" dy="2" stdDeviation="5" floodColor="#000000" floodOpacity="0.2" />
@@ -335,6 +344,7 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                             onDragStart={() => { }}
                             onDrag={handleBubbleDrag}
                             onDragEnd={() => { }}
+                            problemCount={viewProblemCounts?.[vt.id] ?? 0}
                             onClick={(id) => handleBubbleClick(id, pos.x, pos.y, vt.label)}
                         />
                     );
@@ -379,7 +389,12 @@ export const CircleOverlay: React.FC<CircleOverlayProps> = ({
                     x={deletionMenu.x}
                     y={deletionMenu.y}
                     label={deletionMenu.label}
+                    problemCount={viewProblemCounts?.[deletionMenu.id] ?? 0}
+                    onEdit={onEditViewType ? () => onEditViewType(deletionMenu.id) : undefined}
                     onDelete={() => onDeleteViewType(deletionMenu.id)}
+                    onEditQuery={onEditViewQuery
+                        ? () => onEditViewQuery(deletionMenu.id)
+                        : undefined}
                     onClose={() => setDeletionMenu(null)}
                 />
             )}

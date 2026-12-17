@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { MODAL_Z_INDEX, getAppPortalRoot, useModalBodyLock } from '../ui/modalUtils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { UMLDiagram, UMLDiagramHandle, UmlDiagramSaveContext, WORKSPACE_DOT_BACKGROUND } from './UMLDiagram';
+import { DIAGRAM_TOP_INSET_VAR } from './umlDiagramTheme';
 
 interface FloatingUMLPanelProps {
   id: string;
@@ -37,6 +38,18 @@ interface FloatingUMLPanelProps {
   saveShortcutEnabled?: boolean;
 }
 
+const PAGE_TOOLBAR_TOP = 12;
+const PAGE_TOOLBAR_HEIGHT = 44;
+
+/** The page toolbar floats over the diagram, so the diagram's own toolbars start below it. */
+const DIAGRAM_AREA_STYLE = {
+  flex: 1,
+  overflow: 'hidden',
+  position: 'relative',
+  minHeight: 0,
+  [DIAGRAM_TOP_INSET_VAR]: `${PAGE_TOOLBAR_TOP + PAGE_TOOLBAR_HEIGHT}px`,
+} as CSSProperties;
+
 /** Vitruv toolbar tokens — aligned with UMLDiagram / canvas */
 const V = {
   primary: '#049484',
@@ -56,14 +69,14 @@ const ToolbarDivider = () => (
 );
 
 const BackIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <line x1="19" y1="12" x2="5" y2="12" />
     <polyline points="12 19 5 12 12 5" />
   </svg>
 );
 
 const RefreshIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <polyline points="23 4 23 10 17 10" />
     <polyline points="1 20 1 14 7 14" />
     <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
@@ -245,7 +258,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
         data-testid="uml-page-toolbar"
         style={{
           position: 'absolute',
-          top: 12,
+          top: PAGE_TOOLBAR_TOP,
           left: 12,
           zIndex: 40,
           background: 'var(--v-chrome-bg)',
@@ -253,7 +266,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           boxShadow: `0 4px 14px ${V.primaryRing}, 0 0 0 1px rgba(4,148,132,0.05)`,
           display: 'flex',
           alignItems: 'center',
-          height: 44,
+          height: PAGE_TOOLBAR_HEIGHT,
           padding: '0 8px',
           gap: 3,
           borderRadius: 10,
@@ -291,7 +304,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
             }}
           >
             <img
-              src="/assets/vitruvius1.png"
+              src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`}
               alt=""
               aria-hidden="true"
               style={{
@@ -304,7 +317,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           </button>
         ) : (
           <img
-            src="/assets/vitruvius1.png"
+            src={`${process.env.PUBLIC_URL}/assets/vitruvius1.png`}
             alt="Vitruvius"
             title="Vitruvius"
             data-testid="uml-toolbar-logo"
@@ -428,7 +441,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
         <ThemeToggle />
       </div>
 
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative', minHeight: 0 }}>
+      <div style={DIAGRAM_AREA_STYLE}>
         <UMLDiagram
           ref={diagramRef}
           ecoreContent={ecoreContent}
@@ -448,19 +461,19 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           zIndex: 30,
         }}>
           <ZoomButton title="Zoom in" onClick={() => diagramRef.current?.zoomIn()}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </ZoomButton>
 
           <ZoomButton title="Zoom out" onClick={() => diagramRef.current?.zoomOut()}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </ZoomButton>
 
           <ZoomButton title="Fit to view" onClick={() => diagramRef.current?.fitToView()}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M8 3H5a2 2 0 0 0-2 2v3" />
               <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
               <path d="M3 16v3a2 2 0 0 0 2 2h3" />

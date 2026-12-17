@@ -11,7 +11,7 @@ interface AuthContextType {
     signIn: (username: string, password: string) => Promise<User>;
     fastLoginWithCode: (authorizationCode: string) => Promise<User>;
     signUp: (userData: SignUpCredentials) => Promise<void>;
-    signOut: () => Promise<void>;
+    signOut: () => void;
     refreshToken: () => Promise<any>;
     refreshCurrentUser: () => Promise<User | null>;
 }
@@ -122,13 +122,13 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
                 }
             } catch (error) {
                 console.error('Auth check failed:', error);
-                await AuthService.signOut();
+                AuthService.signOut();
             } finally {
                 setIsLoading(false);
             }
         };
 
-        checkAuth();
+        void checkAuth();
         const onSignOut = () => setUser(null);
         globalThis.addEventListener('auth:signout', onSignOut);
         return () => {
@@ -243,7 +243,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     // 🔐 SIGN UP with:
     // - Username required and length ≥ 4
     // - Password detailed validation (with explicit allowed symbols)
-    const signUp = useCallback(async (userData: SignUpCredentials) => {
+    const signUp = useCallback(async (userData: SignUpCredentials): Promise<void> => {
         try {
             // Username validation
             if (!userData.username || userData.username.trim().length < 4) {
@@ -280,7 +280,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
                 );
             }
 
-            const signUpResponse = await AuthService.signUp(userData);
+            await AuthService.signUp(userData);
 
             const newUser: User = {
                 id: Date.now().toString(),
@@ -292,18 +292,16 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
 
             AuthService.setCurrentUser(newUser);
             setUser(newUser);
-
-            console.log('Sign up successful:', signUpResponse.message);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Sign up error:', error);
             if (error instanceof Error) throw error;
             throw new Error('Sign up failed');
         }
     }, []);
 
-    const signOut = useCallback(async () => {
+    const signOut = useCallback(() => {
         try {
-            await AuthService.signOut();
+            AuthService.signOut();
             setUser(null);
         } catch (error) {
             console.error('Sign out error:', error);
@@ -317,7 +315,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
         } catch (error) {
             console.error('Token refresh failed:', error);
             try {
-                await AuthService.signOut();
+                AuthService.signOut();
                 setUser(null);
             } catch {
                 setUser(null);

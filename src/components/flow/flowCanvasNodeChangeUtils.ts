@@ -216,7 +216,10 @@ export function collectNodeFollowChanges(args: {
   ));
   if (bboxDraggingIds.size > 0 || bboxMoved) {
     const childMoves = buildBboxChildDragChanges(clampedChanges, liveNodes);
-    if (childMoves.length > 0) return childMoves;
+    if (childMoves.length > 0) {
+      const moved = applyNodeChangesToSnapshot(liveNodes, [...clampedChanges, ...childMoves]);
+      return [...childMoves, ...ghostPositionChanges(moved, edges)];
+    }
   }
 
   const extraChanges = buildBboxFollowChanges(clampedChanges, liveNodes);
@@ -246,6 +249,11 @@ export function renameEcoreFileNode(nodes: Node[], id: string, newFileName: stri
   if (!nextFileName) return nodes;
   return nodes.map((node) => {
     if (node.id !== id || node.type !== 'ecoreFile') return node;
-    return { ...node, data: { ...node.data, fileName: nextFileName } };
+    // A display name is what the box shows, so it has to follow the new name.
+    const renamed = { ...node.data, fileName: nextFileName };
+    if (typeof node.data?.displayName === 'string') {
+      renamed.displayName = nextFileName.replace(/\.ecore$/i, '');
+    }
+    return { ...node, data: renamed };
   });
 }

@@ -13,6 +13,7 @@ import ReactFlow, {
   ReactFlowInstance,
   Node,
   Edge,
+  SelectionMode,
   Viewport,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
@@ -20,11 +21,16 @@ import { useFlowState } from '../../hooks/useFlowState';
 import { useDragAndDrop } from '../../hooks/useDragAndDrop';
 import { EditableNode } from './EditableNode';
 import { UMLRelationship } from './UMLRelationship';
+import { layoutExpandedUmlEdges } from '../../utils/expandedUmlLayout';
 import { ReactionRelationship } from './ReactionRelationship';
 import { EcoreFileBox } from './EcoreFileBox';
+import { DeletedMetaModelBox } from './DeletedMetaModelBox';
+import { DeletedRelationEdge } from './DeletedRelationEdge';
 import { metaModelDisplayColor } from '../../utils/metaModelColors';
 import { ConnectionLine } from './ConnectionLine';
 import { ReactionEditorModal } from './ReactionEditorModal';
+import { NeoJoinEditorModal, type NeoJoinEditorState } from './NeoJoinEditorModal';
+import { findMetaModelNodeByFileId, findReactionEdgeByFileId } from './flowCanvasProblemNavigation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { apiService } from '../../services/api';
 import { WorkspaceSnapshot } from '../../types/workspace';
@@ -35,15 +41,26 @@ import {
   computeInitialCircle,
   Circle,
 } from '../../hooks/useCircleContainment';
-import { useViewTypes, ViewTypeScope, type ViewType } from '../../hooks/useViewTypes';
+import { useViewTypes, ViewTypeScope, type ViewSyncBase, type ViewType } from '../../hooks/useViewTypes';
 import { pickFocusUmlFlowNodes } from '../../utils/umlClassLayout';
 import { fetchReactionCode, persistReactionCode, resolveReactionFileId } from '../../utils/reactionFile';
+import { buildNeoJoinSkeleton, persistNeoJoinCode } from '../../utils/neoJoinFile';
+import { prepareSnapshotForSyncSave } from '../../utils/workspaceSnapshotUtils';
+import { linkViewTypesToNodes, metamodelRefFromNode, toViewRequests } from '../../utils/viewTypeSync';
 
 import { CircleOverlay } from './canvas/CircleOverlay';
+import { countViewProblems } from '../../utils/neoJoinView';
+import type { BuildProblem } from '../../types/vsumBuild';
 import { CanvasControls } from './canvas/CanvasControls';
 import { CanvasDropOverlay } from './canvas/CanvasDropOverlay';
 import { CanvasMinimap } from './canvas/CanvasMinimap';
+import { RemoteCursors } from './canvas/RemoteCursors';
+import { useLocalCursor, useRemoteCursors } from '../../collaboration/useCursorPresence';
+import type { Awareness } from 'y-protocols/awareness';
 import { CanvasModeToggle } from './canvas/CanvasModeToggle';
+import { revealNodeInViewport } from './flowCanvasReveal';
+import { NoNodesSelectionRect } from './canvas/NoNodesSelectionRect';
+import { toggleClassInSelection } from '../canvas/umlClassSelection';
 import { ModelDetailOverlay } from './canvas/ModelDetailOverlay';
 
 import { useFlowCanvasKeyboardShortcuts } from './useFlowCanvasKeyboard';
@@ -69,7 +86,7 @@ import {
   shouldCloseDetailOnBoxDrag,
   syncBboxDraggingIds,
 } from './flowCanvasNodeChangeUtils';
-import { findFreeEcorePosition } from './flowCanvasLayoutUtils';
+import { findFreeEcorePosition, findFreeEcorePositionInCircle } from './flowCanvasLayoutUtils';
 import { buildReactionEdgeFromNodes, resolveEcoreFileSelectAction } from './flowCanvasEcoreSelect';
 import {
   applyPendingCanvasDelete,
@@ -86,6 +103,37 @@ import { applyAutoLayoutPositions, computeAutoLayoutPositions } from './flowCanv
 import { enterReactionMode, exitReactionMode } from './flowCanvasReactionMode';
 import { buildEdgeDistributionMap } from './flowCanvasEdgeDistribution';
 import { buildReactionEdge } from './flowCanvasEdgeFactory';
+import {
+  allowedOrIgnored,
+  allowedOrNothing,
+  collaborationFlowProps,
+  connectionRadiusFor,
+  containerSize,
+  interactionFlags,
+  panOnDragFor,
+  zoomLimits,
+} from './flowCanvasRenderProps';
+import type { Position as SharedPosition } from '../../collaboration/document';
+import type { CanvasCollaboration } from '../../collaboration/canvasSync';
+import type { UndoHistory } from '../../collaboration/projectDocument';
+import {
+  DELETED_META_MODEL_NODE_TYPE,
+  DELETED_RELATION_EDGE_TYPE,
+  buildDeletedMetaModelNodes,
+  buildDeletedRelationEdges,
+  deletedMetaModelMoves,
+  metaModelDocumentId,
+  moveDeletedMetaModels,
+  moveMetaModelBoxes,
+  placeDeletedMetaModels,
+  removeMetaModelFromCanvas,
+  removeReactionEdge,
+  upsertReactionEdge,
+  withoutDeletedElementChanges,
+  type DeletedMetaModelActions,
+  type DeletedMetaModels,
+  type PlacedDeletedMetaModel,
+} from './flowCanvasCollaboration';
 import { computeParallelEdgeReorder } from './flowCanvasEdgeReorder';
 import {
   indexFineReactionParallels,
@@ -107,6 +155,7 @@ import {
   nodeWorldRect,
   pointInRect,
   routeAllReactionEdges,
+  routeReactionEdgesWhileDragging,
   routeOrthogonalAStar,
   routeToCursorAStar,
 } from './flowCanvasAStarRouter';
@@ -166,6 +215,7 @@ import {
 } from '../../utils/expandMetaModel';
 import {
   applyReactionLayout,
+  captureReactionLayout,
   loadReactionLayout,
   persistReactionLayoutFromNodes,
 } from '../../utils/reactionLayoutStorage';
@@ -175,9 +225,24 @@ import {
   upsertVsumLayoutPosition,
   type VsumLayoutIdentity,
 } from '../../utils/vsumLayoutStorage';
+import { collectVsumRoutes, loadVsumRoutes, saveVsumRoutes } from '../../utils/vsumRouteStorage';
+import { settleReactionRoutes } from './flowCanvasRouteSettle';
 
 import EObjectNode from './lowcode/EObjectNode';
 import BoundingBoxNode from './lowcode/BoundingBoxNode';
+
+/**
+ * Snap distance while dragging a reaction. Class and attribute handles are 24px apart, so the
+ * default 28px radius made the line leap between neighbouring handles; this keeps it on the one
+ * under the cursor (the handles' hit areas are widened in reaction.css to compensate).
+ */
+
+/** How long the canvas must be still before the user's changes are written into the shared project. */
+const COLLABORATION_PUSH_DELAY_MS = 200;
+/** While a box is dragged, its position is written at this interval, so that others see it move. */
+const COLLABORATION_DRAG_PUSH_MS = 16;
+/** Fine-granular mappings are written at the latest this long after the user saved or deleted one. */
+const COLLABORATION_MAPPINGS_FALLBACK_MS = 300;
 
 export type { CanvasMode } from './flowCanvasTypes';
 
@@ -187,11 +252,13 @@ const nodeTypes = {
   ghost: GhostNode,
   eobject: EObjectNode,
   boundingBox: BoundingBoxNode,
+  [DELETED_META_MODEL_NODE_TYPE]: DeletedMetaModelBox,
 };
 const edgeTypes = {
   uml: UMLRelationship,
   reactions: ReactionRelationship,
   'fine-granular-reaction': ReactionRelationship,
+  [DELETED_RELATION_EDGE_TYPE]: DeletedRelationEdge,
 };
 
 /** Smallest radius the Views circle can be dragged down to. */
@@ -206,6 +273,8 @@ export interface FlowCanvasHandle {
   getEdges: () => Edge[];
   /** Current pan and zoom; undefined until the canvas is initialized. */
   getViewport: () => Viewport | undefined;
+  /** Whether the canvas is locked with the lock button. */
+  isLocked: () => boolean;
   addEcoreFile: (fileName: string, fileContent: string, meta?: any) => void;
   updateEcoreDisplayName: (metaModelId: number, displayName: string) => void;
   updateEcoreFileData: (fileName: string, fileContent: string, ecoreFileId?: number) => void;
@@ -220,7 +289,41 @@ export interface FlowCanvasHandle {
   autoLayoutEcoreBoxes: () => void;
   fitUmlView: () => void;
   openSelectedReactionEditor: () => boolean;
+  /**
+   * Opens the reaction file with this id in the Reaction Editor, at `position` if given.
+   * Returns false if no reaction link on the canvas uses the file.
+   */
+  openReactionFileAt: (reactionFileId: number, position?: { lineNumber: number; column?: number }) => boolean;
+  /** Selects and opens the metamodel whose ecore or genmodel file has this id; false if absent. */
+  openMetaModelFile: (fileId: number) => boolean;
+  /**
+   * Opens the NeoJoin editor of the view type whose `.nj` file has this id, at `position` if given.
+   * Returns false if no view type on the canvas uses the file.
+   */
+  openViewTypeFileAt: (fileStorageId: number, position?: { lineNumber: number; column?: number }) => boolean;
   establishBaseline: () => void;
+  /** Removes the box of a metamodel, with its relations, because another user deleted it. */
+  removeEcoreFileBySourceId: (sourceId: number) => void;
+  /** Moves metamodel boxes, keyed by library ID, because other users moved them. */
+  setEcorePositions: (positions: ReadonlyMap<number, SharedPosition>) => void;
+  /** Shows a relation that another user added or changed. */
+  upsertReactionRelation: (relation: {
+    sourceId: number;
+    targetId: number;
+    reactionFileId: number | null;
+  }) => void;
+  /** Removes a relation that another user deleted. */
+  removeReactionRelation: (sourceId: number, targetId: number) => void;
+  /**
+   * Shows the shared VSUM circle. Until it is `confirmed` to be the shared document's, no box is
+   * moved or placed because of it.
+   */
+  setVsumCircle: (circle: Circle, confirmed: boolean) => void;
+  /**
+   * Shows the metamodels the shared project has deleted, greyed out, with the relations to them,
+   * instead of those shown before. They aren't part of the canvas's nodes and edges.
+   */
+  setDeletedMetaModels: (deleted: DeletedMetaModels) => void;
 }
 
 interface FlowCanvasProps {
@@ -244,6 +347,8 @@ interface FlowCanvasProps {
   projectTabsBelowModeToggle?: React.ReactNode;
   /** Pan and zoom to start with, e.g. the view a project tab had when the user left it. */
   initialViewport?: Viewport;
+  /** Start locked, e.g. because the project tab was locked when the user left it. */
+  initialLocked?: boolean;
   /** Called when the user switches between Modeling / Constraints / Views / Metrics tabs. */
   onCanvasModeChange?: (mode: CanvasMode) => void;
   canvasMode?: CanvasMode;
@@ -259,8 +364,25 @@ interface FlowCanvasProps {
    * require a second click on the toolbar floppy.
    */
   onSaveChanges?: () => void;
+  /** Problems of the last failed build; those of NeoJoin files are marked on the view-type bubbles. */
+  buildProblems?: readonly BuildProblem[];
   /** When true, canvas is view-only (no edits, drag, connect, or delete). */
   readOnly?: boolean;
+  /**
+   * The project's live collaboration. With it, what the user changes is written into the shared
+   * project (there is no Save), and the user's deletions are announced to it. Without it, the canvas
+   * works on its own.
+   */
+  collaboration?: CanvasCollaboration;
+  /** Live state of the project's users. With it, the cursors of all users are shown, also when read-only. */
+  awareness?: Awareness | null;
+  /** The name shown with this user's cursor to the others. */
+  cursorName?: string;
+  /**
+   * Turns undo and redo off. The canvas keeps snapshots of itself, so with collaboration an undo
+   * would also undo and bring back what other users did.
+   */
+  disableUndo?: boolean;
 }
 
 function keywordsFromEcoreNodeData(data: { keywords?: unknown } | undefined): string[] {
@@ -272,6 +394,47 @@ function keywordsFromEcoreNodeData(data: { keywords?: unknown } | undefined): st
     return raw.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
   }
   return [];
+}
+
+const NO_HISTORY: UndoHistory = { canUndo: false, canRedo: false };
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
+/** What a metamodel box shows about its metamodel, from the options `addEcoreFile` is given. */
+function ecoreNodeDataFromMeta(fileName: string, fileContent: string, nsUri: string | null, meta: any) {
+  return {
+    fileName,
+    displayName: meta?.displayName ?? fileName.replace(/\.ecore$/i, ''),
+    version: typeof meta?.version === 'string' ? meta.version : undefined,
+    fileContent,
+    nsUri,
+    description: meta?.description,
+    keywords: meta?.keywords,
+    domain: meta?.domain,
+    createdAt: meta?.createdAt || new Date().toISOString(),
+    ecoreFileId: numberOrUndefined(meta?.ecoreFileId),
+    genModelFileId: numberOrUndefined(meta?.genModelFileId),
+  };
+}
+
+/** Library IDs of the metamodels a confirmed deletion removes from the canvas. */
+function deletedMetaModelIds(pending: PendingDeleteState, nodes: Node[]): number[] {
+  return [...pending.fileIds, ...pending.nodeIds]
+    .map(id => nodes.find(n => n.id === id))
+    .filter((node): node is Node => node?.type === 'ecoreFile')
+    .map(metaModelDocumentId)
+    .filter((sourceId): sourceId is number => sourceId !== undefined);
+}
+
+/** Library IDs of the two metamodels a reaction edge connects, if both are on the canvas. */
+function relationEnds(edge: Edge, nodes: Node[]): { sourceId: number; targetId: number } | undefined {
+  const source = nodes.find(n => n.id === edge.source);
+  const target = nodes.find(n => n.id === edge.target);
+  const sourceId = source && metaModelDocumentId(source);
+  const targetId = target && metaModelDocumentId(target);
+  return sourceId !== undefined && targetId !== undefined ? { sourceId, targetId } : undefined;
 }
 
 function persistEcoreFileRename(node: Node | undefined, newFileName: string): void {
@@ -316,13 +479,19 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       onHistoryChange,
       projectTabsBelowModeToggle,
       initialViewport,
+      initialLocked = false,
       onCanvasModeChange,
       canvasMode: canvasModeProp = 'modeling',
       constraintHighlightNodeId,
       constraintFilterNodeId,
       onConstraintNodeFilter,
       onSaveChanges,
+      buildProblems,
       readOnly = false,
+      collaboration,
+      awareness,
+      cursorName = 'User',
+      disableUndo = false,
     },
     ref,
   ) {
@@ -332,16 +501,32 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const reactFlowInstanceRef = useRef<ReactFlowInstance | null>(null);
 
     const [isDragOver, setIsDragOver] = useState(false);
-    const [isInteractive, setIsInteractive] = useState(!readOnly);
+    const [isInteractive, setIsInteractive] = useState(!readOnly && !initialLocked);
     const editable = !readOnly && isInteractive;
+    const localCursor = useLocalCursor(awareness, cursorName);
+    const remoteCursors = useRemoteCursors(awareness);
+    const handleCursorMove = useCallback((e: React.PointerEvent) => {
+      const instance = reactFlowInstanceRef.current;
+      if (!instance) return;
+      localCursor.move(instance.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+    }, [localCursor]);
     // Locked with the lock button: nothing may change, not even positions. Read-only viewers are
     // not "locked" - they may still move boxes locally.
     const locked = !readOnly && !isInteractive;
 
-    const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+    const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+    const selectedFileIdsRef = useRef(selectedFileIds);
+    selectedFileIdsRef.current = selectedFileIds;
+    const selectOnlyFile = useCallback((id: string | null) => {
+      setSelectedFileIds(id ? [id] : []);
+    }, []);
+    const clearFileSelection = useCallback(() => {
+      setSelectedFileIds(ids => (ids.length === 0 ? ids : []));
+    }, []);
     const [expandedFileId, setExpandedFileId] = useState<string | null>(null);
     const [connectionDragState, setConnectionDragState] = useState<ConnectionDragState | null>(null);
     const [codeEditorState, setCodeEditorState] = useState<CodeEditorState | null>(null);
+    const [neoJoinEditor, setNeoJoinEditor] = useState<NeoJoinEditorState | null>(null);
     const [routingStyle] = useState<'curved' | 'orthogonal'>('orthogonal');
     const [hoveredMergeGroup, setHoveredMergeGroup] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<PendingDeleteState | null>(null);
@@ -349,6 +534,22 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
     const [circleSelected, setCircleSelected] = useState(false);
     const [activeCanvasMode, setActiveCanvasMode] = useState<CanvasMode>(canvasModeProp);
+    // Left-drag on the empty canvas draws a selection box (like the UML editor) instead of
+    // panning, while models can be edited on the modeling canvas.
+    const boxSelectionEnabled = editable && !umlModalOpen && !addReactionMode && activeCanvasMode === 'modeling';
+    /** Selection box in progress: models selected before it (kept with Shift) and models inside it. */
+    const boxSelectionRef = useRef<{ base: string[]; inBox: Set<string> } | null>(null);
+
+    const handleSelectionStart = useCallback((event: React.MouseEvent) => {
+      if (!boxSelectionEnabled) return;
+      const base = event.shiftKey ? selectedFileIdsRef.current : [];
+      boxSelectionRef.current = { base, inBox: new Set() };
+      setSelectedFileIds(base);
+    }, [boxSelectionEnabled]);
+
+    const handleSelectionEnd = useCallback(() => {
+      boxSelectionRef.current = null;
+    }, []);
     // Add-reaction mode: first clicked node becomes source, second creates the edge
     const [reactionSourceId, setReactionSourceId] = useState<string | null>(null);
 
@@ -363,7 +564,9 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const lowCodeEditorRef = useRef<LowCodeReactionEditorHandle>(null);
     const selectedEdge = useSelectedEdgeStore((s) => s.selectedEdge);
 
-    const circleVisible = activeCanvasMode === 'views';
+    // The VSUM circle is a Views-mode layout. Reaction mode expands metamodels
+    // into a different graph, so the circle must unmount while that view is open.
+    const circleVisible = activeCanvasMode === 'views' && !addReactionMode;
 
     const {
       nodes,
@@ -380,28 +583,216 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       setEdges,
       undo: undoFlow,
       redo: redoFlow,
-      canUndo,
-      canRedo,
+      canUndo: flowCanUndo,
+      canRedo: flowCanRedo,
       updateEdgeCode,
       setHistoryPaused,
       establishBaseline,
     } = useFlowState();
 
-    const undo = useCallback(() => {
-      const restored = undoFlow();
-      if (restored) syncFineGranularStoreFromCanvas(restored.nodes, restored.edges);
-    }, [undoFlow]);
-
-    const redo = useCallback(() => {
-      const restored = redoFlow();
-      if (restored) syncFineGranularStoreFromCanvas(restored.nodes, restored.edges);
-    }, [redoFlow]);
-
     const nodesRef = useRef(nodes);
     nodesRef.current = nodes;
+    const edgesRef = useRef(edges);
+    edgesRef.current = edges;
 
-    const [circle, setCircle] = useCircleContainment(nodes);
-    const { viewTypes, addViewType, deleteViewType, updateAngle, unlinkNode } = useViewTypes(vsumId);
+    // ── Collaboration ─────────────────────────────────────────────────────────
+
+    const collaborationRef = useRef(collaboration);
+    collaborationRef.current = collaboration;
+    const writesToProject = collaboration !== undefined && !readOnly;
+
+    // ── Undo and redo ─────────────────────────────────────────────────────────
+
+    // With the shared project, undo takes back the user's own changes in the project, never those of
+    // others. Without it, the canvas goes back to an older snapshot of itself.
+    const [sharedHistory, setSharedHistory] = useState<UndoHistory>(NO_HISTORY);
+    useEffect(() => {
+      if (!writesToProject || !collaboration) {
+        setSharedHistory(NO_HISTORY);
+        return undefined;
+      }
+      setSharedHistory(collaboration.history());
+      return collaboration.onHistoryChange(setSharedHistory);
+    }, [writesToProject, collaboration]);
+
+    const { canUndo, canRedo } = writesToProject
+      ? sharedHistory
+      : { canUndo: flowCanUndo && !disableUndo, canRedo: flowCanRedo && !disableUndo };
+
+    const stepHistory = useCallback(
+      (direction: 'undo' | 'redo') => {
+        if (writesToProject) {
+          collaborationRef.current?.[direction]();
+          return;
+        }
+        if (disableUndo) return;
+        const restored = direction === 'undo' ? undoFlow() : redoFlow();
+        if (restored) syncFineGranularStoreFromCanvas(restored.nodes, restored.edges);
+      },
+      [undoFlow, redoFlow, disableUndo, writesToProject],
+    );
+    const undo = useCallback(() => stepHistory('undo'), [stepHistory]);
+    const redo = useCallback(() => stepHistory('redo'), [stepHistory]);
+
+    // What the shared project cares about on the canvas. The user's changes are written when this
+    // changes and the canvas has been still for a moment, e.g. when a drag has ended.
+    const sharedStateKey = useMemo(() => {
+      if (!writesToProject) return '';
+      return JSON.stringify([
+        nodes
+          .filter(n => n.type === 'ecoreFile')
+          .map(n => [n.id, metaModelDocumentId(n), n.data?.displayName, n.data?.fileName, n.position.x, n.position.y, Boolean(n.dragging)]),
+        edges
+          .filter(e => e.type === 'reactions')
+          .map(e => [e.source, e.target, e.data?.reactionFileId ?? null]),
+      ]);
+    }, [writesToProject, nodes, edges]);
+
+    const lastPushRef = useRef(0);
+    const boxDragged = useMemo(
+      () => writesToProject && nodes.some(n => n.type === 'ecoreFile' && n.dragging),
+      [writesToProject, nodes],
+    );
+    useEffect(() => {
+      if (!writesToProject) return undefined;
+      // Waiting for the canvas to be still would show nothing until a box is let go. While one is
+      // dragged, the position is written at short intervals instead.
+      const wait = boxDragged
+        ? Math.max(0, COLLABORATION_DRAG_PUSH_MS - (Date.now() - lastPushRef.current))
+        : COLLABORATION_PUSH_DELAY_MS;
+      const timer = globalThis.setTimeout(() => {
+        lastPushRef.current = Date.now();
+        collaborationRef.current?.pushLocalChanges({ dragging: boxDragged });
+      }, wait);
+      return () => globalThis.clearTimeout(timer);
+    }, [writesToProject, sharedStateKey, collaboration, boxDragged]);
+
+    // Mappings are written when the user saved or deleted one, not on every change of the canvas.
+    const mappingsChangedRef = useRef(false);
+    const flushMappings = useCallback(() => {
+      if (!mappingsChangedRef.current) return;
+      mappingsChangedRef.current = false;
+      collaborationRef.current?.pushMappings();
+    }, []);
+    /** The user changed fine-granular mappings: they are written once the canvas shows the change. */
+    const requestMappingsPush = useCallback(() => {
+      if (!collaborationRef.current || readOnly) return;
+      mappingsChangedRef.current = true;
+      // Also without a change of the canvas, e.g. when only the Low Code store changed.
+      globalThis.setTimeout(flushMappings, COLLABORATION_MAPPINGS_FALLBACK_MS);
+    }, [readOnly, flushMappings]);
+    useEffect(() => {
+      flushMappings();
+    }, [edges, flushMappings]);
+
+    /**
+     * The user confirmed deleting these from the canvas. The shared project is told explicitly:
+     * a canvas that merely lacks something, e.g. because another project is loaded, deletes nothing.
+     */
+    const announceDeletion = useCallback((pending: PendingDeleteState) => {
+      const project = collaborationRef.current;
+      if (!project || readOnly) return;
+      const currentNodes = nodesRef.current;
+      const sourceIds = deletedMetaModelIds(pending, currentNodes);
+      if (sourceIds.length > 0) project.removeModels(sourceIds);
+      const deletedEdges = pending.edgeIds
+        .map(id => edgesRef.current.find(e => e.id === id))
+        .filter((edge): edge is Edge => edge !== undefined);
+      if (deletedEdges.some(edge => edge.type === 'fine-granular-reaction')) requestMappingsPush();
+      for (const edge of deletedEdges) {
+        const ends = edge.type === 'reactions' ? relationEnds(edge, currentNodes) : undefined;
+        if (ends) project.removeRelation(ends.sourceId, ends.targetId);
+      }
+    }, [readOnly, requestMappingsPush]);
+
+    // With the shared project the circle is the document's. Until this client has it from there it
+    // may still be replaced, so no box is clamped to it or placed in it (see CanvasSync.seedVsumCircle).
+    const [circleConfirmed, setCircleConfirmed] = useState(false);
+
+    // Metamodels the shared project has deleted. They are drawn, but aren't part of `nodes`/`edges`.
+    const [shownDeleted, setShownDeleted] = useState<{
+      metaModels: PlacedDeletedMetaModel[];
+      relations: DeletedMetaModels['relations'];
+    }>({ metaModels: [], relations: [] });
+    const [pendingPermanentDelete, setPendingPermanentDelete] = useState<{ sourceId: number; name: string } | null>(null);
+    const deletedMetaModelActions = useMemo<DeletedMetaModelActions | undefined>(() => (
+      writesToProject && editable && !umlModalOpen
+        ? {
+          onRestore: (sourceId) => collaborationRef.current?.restoreModel(sourceId),
+          onRequestDeletePermanently: (sourceId, name) => setPendingPermanentDelete({ sourceId, name }),
+        }
+        : undefined
+    ), [writesToProject, editable, umlModalOpen]);
+    useEffect(() => {
+      if (!deletedMetaModelActions) setPendingPermanentDelete(null);
+    }, [deletedMetaModelActions]);
+    const shownDeletedRef = useRef(shownDeleted);
+    shownDeletedRef.current = shownDeleted;
+    /** Deleted metamodels the user is dragging; the project's positions don't move them meanwhile. */
+    const draggedDeletedRef = useRef<Set<number>>(new Set());
+
+    /**
+     * The user drags deleted metamodels: they follow the pointer, and where they are let go is
+     * written into the project, as one step.
+     */
+    const handleDeletedMetaModelMoves = useCallback((changes: any[]) => {
+      const moves = deletedMetaModelMoves(changes);
+      if (moves.length === 0) return;
+      if (!deletedMetaModelActions) {
+        draggedDeletedRef.current.clear();
+        return;
+      }
+      const positions = new Map(moves.flatMap(move => (move.position ? [[move.sourceId, move.position] as const] : [])));
+      const current = shownDeletedRef.current;
+      const next = moveDeletedMetaModels(current.metaModels, positions);
+      if (next !== current.metaModels) {
+        const moved = { ...current, metaModels: next };
+        shownDeletedRef.current = moved;
+        setShownDeleted(moved);
+      }
+      const letGo = new Map<number, SharedPosition>();
+      for (const move of moves) {
+        if (move.dragging) {
+          draggedDeletedRef.current.add(move.sourceId);
+        } else if (draggedDeletedRef.current.delete(move.sourceId) || move.position) {
+          const placed = shownDeletedRef.current.metaModels.find(model => model.sourceId === move.sourceId);
+          if (placed) letGo.set(move.sourceId, placed.position);
+        }
+      }
+      if (letGo.size > 0) collaborationRef.current?.moveDeletedModels(letGo);
+    }, [deletedMetaModelActions]);
+    const circleClampEnabled = collaboration === undefined || circleConfirmed;
+    const [circle, setCircle] = useCircleContainment(nodes, {
+      // Editors recompute the shared circle once they have it; viewers only while there is none.
+      recompute: collaboration === undefined || (writesToProject ? circleConfirmed : !circleConfirmed),
+      onRecompute: (next) => {
+        if (writesToProject) collaborationRef.current?.pushVsumCircle(next);
+      },
+    });
+    const circleRef = useRef(circle);
+    circleRef.current = circle;
+    const circleClampEnabledRef = useRef(circleClampEnabled);
+    circleClampEnabledRef.current = circleClampEnabled;
+
+    // A project from before the circle was shared gets one in its document.
+    useEffect(() => {
+      if (writesToProject) collaboration?.seedVsumCircle();
+    }, [writesToProject, collaboration]);
+    const syncBaseRef = useRef<() => ViewSyncBase>(() => ({ metaModelIds: [], metaModelRelationRequests: null }));
+    const {
+      viewTypes,
+      isLoaded: viewsReady,
+      addViewType,
+      deleteViewType,
+      updateAngle,
+      unlinkNode,
+      updateViewTypeQuery,
+      migrateLegacyViewTypes,
+    } = useViewTypes(vsumId, () => syncBaseRef.current());
+    const viewProblemCounts = useMemo(
+      () => countViewProblems(buildProblems ?? [], viewTypes),
+      [buildProblems, viewTypes],
+    );
     const { getColorForPair } = useEdgeColorMap(userId, vsumId);
 
     // Ref flag: set just before setCircle() in autoLayoutEcoreBoxes so the effect
@@ -414,15 +805,50 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     const handleCloseDetails = useCallback(() => setDetailModel(null), []);
 
-    // Unified delete handler — used by both keyboard Delete and context menu
+    // Delete button of a box: a box in the selection takes all selected boxes along, like the Delete key.
     const handleRequestDelete = useCallback((nodeId: string) => {
       if (!editable) return;
-      setPendingDelete({ nodeIds: [], edgeIds: [], fileId: nodeId });
+      const selected = selectedFileIdsRef.current;
+      setPendingDelete({ nodeIds: [], edgeIds: [], fileIds: selected.includes(nodeId) ? selected : [nodeId] });
     }, [editable]);
 
     useEffect(() => {
       if (readOnly) setIsInteractive(false);
     }, [readOnly]);
+
+    // Cmd+scroll zooms around the pointer, like in the UML editor. React Flow only zooms while
+    // it sees Cmd held, which it misses when a model card has the focus (the card stops key events).
+    useEffect(() => {
+      const element = reactFlowWrapper.current;
+      if (!element) return undefined;
+      const handleWheel = (event: WheelEvent) => {
+        const instance = reactFlowInstanceRef.current;
+        const target = event.target as Element | null;
+        if (!event.metaKey || !instance || !target?.closest?.('.react-flow') || target.closest('.nowheel')) return;
+        if (!umlModalOpen && !readOnly && !isInteractive) return; // locked: no zoom, like the other gestures
+        event.preventDefault();
+        event.stopPropagation();
+
+        let unit = 1;
+        if (event.deltaMode === 1) unit = 16;
+        else if (event.deltaMode === 2) unit = element.clientHeight;
+        const delta = Math.max(-12, Math.min(12, event.deltaY * unit));
+        const [minZoom, maxZoom] = umlModalOpen ? [0.45, 2.5] : [0.05, 2];
+        const { x, y, zoom } = instance.getViewport();
+        const nextZoom = Math.max(minZoom, Math.min(maxZoom, zoom * Math.exp(-delta * 0.01)));
+        const rect = element.getBoundingClientRect();
+        const pointerX = event.clientX - rect.left;
+        const pointerY = event.clientY - rect.top;
+        const ratio = nextZoom / zoom;
+        instance.setViewport({
+          x: pointerX - ratio * (pointerX - x),
+          y: pointerY - ratio * (pointerY - y),
+          zoom: nextZoom,
+        });
+      };
+      element.addEventListener('wheel', handleWheel, { capture: true, passive: false });
+      return () => element.removeEventListener('wheel', handleWheel, { capture: true });
+    }, [umlModalOpen, readOnly, isInteractive]);
 
     useEffect(() => {
       setActiveCanvasMode(canvasModeProp);
@@ -438,7 +864,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // Pull stray nodes back inside the circle when Views mode is entered.
     useEffect(() => {
-      if (!circleVisible) return;
+      if (!circleVisible || !circleClampEnabled) return;
       const displaced = clampAllNodesToCircle(nodes, circle);
       if (displaced.size > 0) {
         setNodes(prev => prev.map(n => {
@@ -446,9 +872,9 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           return newPos ? { ...n, position: newPos } : n;
         }));
       }
-      // Intentionally only re-runs when circle visibility toggles.
+      // Intentionally only re-runs when circle visibility toggles or the shared circle is confirmed.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [circleVisible]);
+    }, [circleVisible, circleClampEnabled]);
 
     // ── Edge handles ──────────────────────────────────────────────────────────
 
@@ -464,22 +890,72 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [reactFlowInstance, setEdges]);
 
     const bboxDraggingIdsRef = useRef<Set<string>>(new Set());
+    const nodeDraggingRef = useRef(false);
+    const [isNodeDragging, setIsNodeDragging] = useState(false);
 
-    const onNodesChange = useCallback((changes: any) => {
+    /**
+     * Models' selection lives in selectedFileIds, so React Flow's own select changes for them
+     * are taken out here. While a selection box is drawn they say which models are inside it.
+     */
+    const takeModelSelectChanges = useCallback((changes: any[]): any[] => {
+      const modelIds = new Set(nodesRef.current.filter(n => n.type === 'ecoreFile').map(n => n.id));
+      const selectChanges = changes.filter(c => c.type === 'select' && modelIds.has(c.id));
+      if (selectChanges.length === 0) return changes;
+
+      const box = boxSelectionRef.current;
+      if (box) {
+        for (const c of selectChanges) {
+          if (c.selected) box.inBox.add(c.id);
+          else box.inBox.delete(c.id);
+        }
+        setSelectedFileIds(Array.from(new Set([...box.base, ...box.inBox])));
+      }
+      return changes.filter(c => !selectChanges.includes(c));
+    }, []);
+
+    /** Keeps the history paused while a box is dragged. Returns whether a drag ended with these changes. */
+    const trackNodeDrag = useCallback((changes: any[]): boolean => {
+      const { isDragging, dragEnded } = getNodeDragFlags(changes);
+      if (isDragging) {
+        setHistoryPaused(true);
+        if (!nodeDraggingRef.current) setIsNodeDragging(true);
+        nodeDraggingRef.current = true;
+      }
+      if (dragEnded) {
+        setHistoryPaused(false);
+        nodeDraggingRef.current = false;
+        setIsNodeDragging(false);
+      }
+      return dragEnded;
+    }, [setHistoryPaused]);
+
+    /** Remembers where the boxes are after a drag, and tells the project the reaction layout. */
+    const persistLayoutAfterDrag = useCallback((nextNodes: Node[]) => {
+      const projectId = useProjectStore.getState().activeId;
+      if (!addReactionMode) {
+        persistVsumLayoutFromNodes(projectId, nextNodes);
+        return;
+      }
+      persistReactionLayoutFromNodes(projectId, nextNodes);
+      if (!readOnly) collaborationRef.current?.pushReactionLayout(captureReactionLayout(nextNodes));
+    }, [addReactionMode, readOnly]);
+
+    const onNodesChange = useCallback((allChanges: any) => {
+      handleDeletedMetaModelMoves(allChanges);
+      const changes = takeModelSelectChanges(withoutDeletedElementChanges<any>(allChanges));
+      if (changes.length === 0) return;
       if (readOnly && changes.some(isReadOnlyBlockedNodeChange)) return;
       if (locked && changes.some(isLockedBlockedNodeChange)) return;
 
       const liveNodes = nodesRef.current;
       const clampedChanges = clampNodeChanges(changes, {
-        circleVisible,
+        circleVisible: circleVisible && circleClampEnabled,
         umlModalOpen,
         circle,
         nodes: liveNodes,
       });
 
-      const { isDragging, dragEnded } = getNodeDragFlags(clampedChanges);
-      if (isDragging) setHistoryPaused(true);
-      if (dragEnded) setHistoryPaused(false);
+      const dragEnded = trackNodeDrag(clampedChanges);
 
       const draggingIds = bboxDraggingIdsRef.current;
       syncBboxDraggingIds(clampedChanges, draggingIds);
@@ -505,16 +981,16 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         liveNodes,
         [...clampedChanges, ...extraChanges],
       );
-      const projectId = useProjectStore.getState().activeId;
-      if (addReactionMode) {
-        persistReactionLayoutFromNodes(projectId, nextNodes);
-      } else {
-        persistVsumLayoutFromNodes(projectId, nextNodes);
-      }
+      persistLayoutAfterDrag(nextNodes);
       if (umlModalOpen) setEdges(clearUmlCustomControlPoints);
-    }, [originalOnNodesChange, recalculateEdgeHandles, circle, circleVisible, umlModalOpen, detailModel, setEdges, setHistoryPaused, readOnly, locked, edges, addReactionMode]);
+    }, [handleDeletedMetaModelMoves, originalOnNodesChange, recalculateEdgeHandles, circle, circleVisible, circleClampEnabled, umlModalOpen, detailModel, setEdges, readOnly, locked, edges, takeModelSelectChanges, trackNodeDrag, persistLayoutAfterDrag]);
 
-    const guardedOnEdgesChange = useCallback((changes: any) => {
+    const guardedOnEdgesChange = useCallback((allEdgeChanges: any) => {
+      const allChanges: any[] = withoutDeletedElementChanges<any>(allEdgeChanges);
+      const changes = boxSelectionRef.current
+        ? allChanges.filter((c: any) => c.type !== 'select')
+        : allChanges;
+      if (changes.length === 0) return;
       if (!editable && changes.some(isReadOnlyBlockedEdgeChange)) return;
       onEdgesChange(changes);
     }, [onEdgesChange, editable]);
@@ -595,13 +1071,14 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       readOnly: !editable,
       nodes,
       edges,
-      selectedFileId,
+      selectedFileIds,
       umlModalOpen,
       canUndo,
       canRedo,
       undo,
       redo,
       setPendingDelete,
+      onEscape: clearFileSelection,
     });
 
     // ── Reaction edge creation ────────────────────────────────────────────────
@@ -812,7 +1289,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // ── Reaction code editor ──────────────────────────────────────────────────
 
-    const handleEdgeDoubleClick = useCallback(async (edgeId: string) => {
+    const handleEdgeDoubleClick = useCallback(async (
+      edgeId: string,
+      initialPosition?: CodeEditorState['initialPosition'],
+    ) => {
       const edge = edges.find(e => e.id === edgeId);
       if (!edge) return;
 
@@ -851,6 +1331,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         sourceFileName: getFileName(edge.source),
         targetFileName: getFileName(edge.target),
         reactionFileId,
+        initialPosition,
       });
     }, [edges, nodes]);
 
@@ -858,6 +1339,16 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       const selected = edges.filter(e => e.selected && e.type === 'reactions');
       if (selected.length === 0) return false;
       void handleEdgeDoubleClick(selected[0].id);
+      return true;
+    }, [edges, handleEdgeDoubleClick]);
+
+    const openReactionFileAt = useCallback((
+      reactionFileId: number,
+      position?: CodeEditorState['initialPosition'],
+    ): boolean => {
+      const edge = findReactionEdgeByFileId(edges, reactionFileId);
+      if (!edge) return false;
+      void handleEdgeDoubleClick(edge.id, position);
       return true;
     }, [edges, handleEdgeDoubleClick]);
 
@@ -902,10 +1393,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     const handleDeleteEdge = useCallback(() => {
       if (codeEditorState?.edgeId) {
+        announceDeletion({ nodeIds: [], edgeIds: [codeEditorState.edgeId], fileIds: [] });
         removeEdge(codeEditorState.edgeId);
         setCodeEditorState(null);
       }
-    }, [codeEditorState, removeEdge]);
+    }, [codeEditorState, removeEdge, announceDeletion]);
 
     // ── Imperative surface ────────────────────────────────────────────────────
 
@@ -978,10 +1470,19 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
             storeSnapshot = null;
           }
         }
-        return buildWorkspaceSnapshot(nodes, edges, storeSnapshot);
+        const snapshot = buildWorkspaceSnapshot(nodes, edges, storeSnapshot);
+        return viewsReady ? { ...snapshot, viewRequests: toViewRequests(viewTypes) } : snapshot;
       },
-      [nodes, edges],
+      [nodes, edges, viewsReady, viewTypes],
     );
+
+    syncBaseRef.current = () => {
+      const prepared = prepareSnapshotForSyncSave(getWorkspaceSnapshot());
+      return {
+        metaModelIds: prepared.metaModelIds,
+        metaModelRelationRequests: prepared.metaModelRelationRequests,
+      };
+    };
 
     // ── Drag & drop ───────────────────────────────────────────────────────────
 
@@ -1035,6 +1536,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       });
     }, []);
 
+    const revealEcoreNode = useCallback((nodeId: string) => {
+      revealNodeInViewport(reactFlowInstanceRef.current, nodeId);
+    }, []);
+
     const fitViewToCircle = useCallback((c: Circle) => {
       const inst = reactFlowInstanceRef.current;
       if (!inst || !reactFlowWrapper.current) return;
@@ -1080,9 +1585,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [reactFlowInstance, circle.cx, circle.cy]);
 
     const handleCircleResize = useCallback((newR: number) => {
-      if (!editable) return;
+      if (!editable || !circleClampEnabled) return;
       const newCircle: Circle = { ...circle, r: Math.max(MIN_CIRCLE_RADIUS, newR) };
       setCircle(newCircle);
+      if (writesToProject) collaborationRef.current?.pushVsumCircle(newCircle);
 
       const displaced = clampAllNodesToCircle(nodes, newCircle);
       if (displaced.size > 0) {
@@ -1092,7 +1598,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         }));
       }
       fitViewToCircle(newCircle);
-    }, [editable, circle, setCircle, nodes, setNodes, fitViewToCircle]);
+    }, [editable, circleClampEnabled, writesToProject, circle, setCircle, nodes, setNodes, fitViewToCircle]);
 
     const handleAddViewType = useCallback((
       label: string,
@@ -1102,8 +1608,78 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       viewTypeEditable: boolean,
     ) => {
       if (!editable) return;
-      addViewType({ label, scope, angle, linkedNodeIds, editable: viewTypeEditable });
-    }, [addViewType, editable]);
+      const metamodels = linkedNodeIds.flatMap(nodeId => {
+        const node = nodes.find(n => n.id === nodeId);
+        const ref = node ? metamodelRefFromNode(node) : null;
+        return ref ? [ref] : [];
+      });
+      void addViewType({
+        label,
+        scope,
+        angle,
+        linkedNodeIds,
+        editable: viewTypeEditable,
+        metamodels,
+      }).catch(error => {
+        console.error('Failed to create view type', error);
+      });
+    }, [addViewType, editable, nodes]);
+
+    const openViewTypeEditor = useCallback(async (
+      viewTypeId: string,
+      initialPosition?: NeoJoinEditorState['initialPosition'],
+    ) => {
+      const viewType = viewTypes.find(vt => vt.id === viewTypeId);
+      if (!viewType) return;
+      let initialCode = viewType.query ?? '';
+      if (!initialCode.trim() && typeof viewType.fileId === 'number') {
+        try {
+          initialCode = await apiService.getFile(viewType.fileId);
+        } catch (error) {
+          console.error('Failed to fetch NeoJoin file', error);
+        }
+      }
+      if (!initialCode.trim()) {
+        initialCode = buildNeoJoinSkeleton(viewType.label);
+      }
+      setNeoJoinEditor({
+        isOpen: true,
+        edgeId: viewTypeId,
+        viewTypeId,
+        label: viewType.label,
+        initialCode,
+        fileId: viewType.fileId ?? null,
+        initialPosition,
+      });
+    }, [viewTypes]);
+
+    const handleEditViewQuery = useCallback((viewTypeId: string) => {
+      void openViewTypeEditor(viewTypeId);
+    }, [openViewTypeEditor]);
+
+    const openViewTypeFileAt = useCallback((
+      fileId: number,
+      position?: NeoJoinEditorState['initialPosition'],
+    ): boolean => {
+      const viewType = viewTypes.find(vt => vt.fileId === fileId);
+      if (!viewType) return false;
+      void openViewTypeEditor(viewType.id, position);
+      return true;
+    }, [viewTypes, openViewTypeEditor]);
+
+    const handleSaveNeoJoin = useCallback(async (code: string) => {
+      if (!neoJoinEditor) return;
+      try {
+        const fileId = await persistNeoJoinCode(code, neoJoinEditor.fileId, neoJoinEditor.label);
+        updateViewTypeQuery(neoJoinEditor.viewTypeId, code, fileId);
+        if (typeof fileId === 'number') {
+          setNeoJoinEditor(prev => (prev ? { ...prev, fileId } : prev));
+        }
+      } catch (err) {
+        console.error('Failed to save NeoJoin file', err);
+        throw err;
+      }
+    }, [neoJoinEditor, updateViewTypeQuery]);
 
     // ── Auto-layout ───────────────────────────────────────────────────────────
 
@@ -1124,14 +1700,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         const newCircle = computeInitialCircle(updatedNodes.filter(n => n.type === 'ecoreFile'));
         pendingFitToCircle.current = true;
         setCircle(newCircle);
+        if (writesToProject) collaborationRef.current?.pushVsumCircle(newCircle);
       }, 50);
-    }, [nodes, edges, setNodes, setEdges, setCircle]);
+    }, [nodes, edges, setNodes, setEdges, setCircle, writesToProject]);
 
-    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace });
+    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace, revealEcoreNode });
 
     // ── Ecore file lifecycle ──────────────────────────────────────────────────
 
-    const handleEcoreFileSelect = useCallback((fileName: string) => {
+    const handleEcoreFileSelect = useCallback((fileName: string, options?: { additive?: boolean }) => {
       const ecoreNode = nodes.find(n => n.type === 'ecoreFile' && n.data.fileName === fileName);
       if (!ecoreNode) return;
 
@@ -1170,10 +1747,14 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           );
           return;
         case 'select':
-          setSelectedFileId(action.nodeId);
+          if (options?.additive) {
+            setSelectedFileIds(ids => toggleClassInSelection(ids, action.nodeId));
+            return;
+          }
+          selectOnlyFile(action.nodeId);
           onEcoreFileSelect?.(action.fileName);
       }
-    }, [nodes, onEcoreFileSelect, addReactionMode, reactionSourceId, getColorForPair, commitReactionEdge, onReactionModeEnd, activeCanvasMode, onConstraintNodeFilter, constraintFilterNodeId, editable]);
+    }, [nodes, onEcoreFileSelect, addReactionMode, reactionSourceId, getColorForPair, commitReactionEdge, onReactionModeEnd, activeCanvasMode, onConstraintNodeFilter, constraintFilterNodeId, editable, selectOnlyFile]);
 
     const handleEcoreFileRename = useCallback((id: string, newFileName: string) => {
       if (!editable) return;
@@ -1183,9 +1764,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       onEcoreFileRename?.(id, newFileName);
     }, [editable, setNodes, onEcoreFileRename]);
 
-    // Clear reaction source when mode is toggled off
+    // Clear reaction source when mode is toggled off, and drop circle selection
+    // so the Views overlay does not stay selected across the reaction view.
     useEffect(() => {
-      if (!addReactionMode) setReactionSourceId(null);
+      if (addReactionMode) setCircleSelected(false);
+      else setReactionSourceId(null);
     }, [addReactionMode]);
 
     const ecoreIdentifierKey = useMemo(
@@ -1235,7 +1818,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
       if (ecoreNode) {
         setExpandedFileId(ecoreNode.id);
-        setSelectedFileId(ecoreNode.id);
+        selectOnlyFile(ecoreNode.id);
       }
 
       const data = ecoreNode?.data;
@@ -1244,7 +1827,14 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         metaModelSourceId: typeof data?.metaModelSourceId === 'number' ? data.metaModelSourceId : undefined,
         ecoreFileId: typeof data?.ecoreFileId === 'number' ? data.ecoreFileId : undefined,
       });
-    }, [nodes, onEcoreFileExpand]);
+    }, [nodes, onEcoreFileExpand, selectOnlyFile]);
+
+    const openMetaModelFile = useCallback((fileId: number): boolean => {
+      const node = findMetaModelNodeByFileId(nodes, fileId);
+      if (!node) return false;
+      handleEcoreFileExpand(node.data.fileName, node.data.fileContent ?? '');
+      return true;
+    }, [nodes, handleEcoreFileExpand]);
 
     const updateEcoreFileData = useCallback((
       fileName: string,
@@ -1292,10 +1882,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (!editable && !meta?.fromServerLoad) return;
 
       const ecoreNodes = nodesRef.current.filter(n => n.type === 'ecoreFile');
-      const metaModelId = typeof meta?.metaModelId === 'number' ? meta.metaModelId : undefined;
-      const metaModelSourceId = typeof meta?.metaModelSourceId === 'number'
-        ? meta.metaModelSourceId
-        : metaModelId;
+      const metaModelId = numberOrUndefined(meta?.metaModelId);
+      const metaModelSourceId = numberOrUndefined(meta?.metaModelSourceId) ?? metaModelId;
 
       const alreadyOnCanvas = isMetaModelRowOnCanvas(ecoreNodes, metaModelId);
       if (alreadyOnCanvas) return;
@@ -1309,32 +1897,27 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         nsUri: nsUri ?? undefined,
         fileName,
       };
-      const savedPosition = loadVsumLayoutPosition(
-        useProjectStore.getState().activeId,
-        layoutIdentity,
-      );
+      // A box another user placed goes exactly where they put it, whatever else is there.
+      const exactPosition = meta?.exactPosition === true ? meta.position : undefined;
+      const savedPosition = exactPosition
+        ? undefined
+        : loadVsumLayoutPosition(useProjectStore.getState().activeId, layoutIdentity);
+
+      // A box the user adds goes inside the VSUM circle, so that the circle doesn't have to grow.
+      const positionInCircle = !exactPosition && !meta?.fromServerLoad && circleClampEnabledRef.current
+        ? findFreeEcorePositionInCircle(ecoreNodes, circleRef.current, savedPosition ?? meta?.position)
+        : null;
 
       const newEcoreNode: Node = {
         id: nodeId,
         type: 'ecoreFile',
-        position: findFreeEcorePosition(
-          ecoreNodes,
-          savedPosition ?? meta?.position ?? { x: 60, y: 60 },
-        ),
+        position: exactPosition
+          ? { x: exactPosition.x, y: exactPosition.y }
+          : positionInCircle ?? findFreeEcorePosition(ecoreNodes, savedPosition ?? meta?.position ?? { x: 60, y: 60 }),
         data: {
-          fileName,
-          displayName: meta?.displayName ?? fileName.replace(/\.ecore$/i, ''),
-          version: typeof meta?.version === 'string' ? meta.version : undefined,
-          fileContent,
-          nsUri,
-          description: meta?.description,
-          keywords: meta?.keywords,
-          domain: meta?.domain,
-          createdAt: meta?.createdAt || new Date().toISOString(),
+          ...ecoreNodeDataFromMeta(fileName, fileContent, nsUri, meta),
           metaModelId,
           metaModelSourceId,
-          ecoreFileId: typeof meta?.ecoreFileId === 'number' ? meta.ecoreFileId : undefined,
-          genModelFileId: typeof meta?.genModelFileId === 'number' ? meta.genModelFileId : undefined,
           onExpand: handleEcoreFileExpand,
           onSelect: handleEcoreFileSelect,
           onDelete: onEcoreFileDelete,
@@ -1352,8 +1935,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         layoutIdentity,
         newEcoreNode.position,
       );
-      setSelectedFileId(newEcoreNode.id);
-      onEcoreFileSelect?.(fileName);
+      // A box that arrives from another user doesn't take over the selection of this one.
+      if (!meta?.keepSelection) {
+        selectOnlyFile(newEcoreNode.id);
+        onEcoreFileSelect?.(fileName);
+      }
 
       // If in reaction mode, immediately expand into eobject + boundingBox nodes
       if (addReactionMode && fileContent) {
@@ -1394,7 +1980,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           });
         }
       }
-    }, [addNode, handleEcoreFileExpand, handleEcoreFileSelect, onEcoreFileSelect, onEcoreFileDelete, handleEcoreFileRename, handleRequestDelete, handleShowDetails, editable, addReactionMode, setNodes, setEdges]);
+    }, [addNode, handleEcoreFileExpand, handleEcoreFileSelect, onEcoreFileSelect, onEcoreFileDelete, handleEcoreFileRename, handleRequestDelete, handleShowDetails, editable, addReactionMode, setNodes, setEdges, selectOnlyFile]);
 
     // ── Edge hygiene ──────────────────────────────────────────────────────────
 
@@ -1428,7 +2014,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [setEdges]);
 
     useEdgeControlPointEvents({ reactFlowInstance, updateEdgeControlPoint });
-    useEdgeSelectionEvents({ setEdges, setNodes, setSelectedFileId });
+    useEdgeSelectionEvents({ setEdges, setNodes, setSelectedFileId: selectOnlyFile });
 
     const handleEdgeHandleChange = useCallback((
       edgeId: string,
@@ -1446,6 +2032,41 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           : edge,
       ));
     }, [setEdges, editable]);
+
+    const handleEdgeRouteChange = useCallback((
+      edgeId: string,
+      points: Array<{ x: number; y: number }>,
+    ) => {
+      if (!editable) return;
+      setEdges(prevEdges => prevEdges.map(edge => {
+        if (edge.id !== edgeId) return edge;
+        const saved = edge.data?.savedRoute;
+        if (!saved) return edge;
+        return { ...edge, data: { ...edge.data, savedRoute: { ...saved, points } } };
+      }));
+    }, [setEdges, editable]);
+
+    // Links keep their path: it is only computed for links that have none yet
+    // (new, or their box moved) and is otherwise restored from local storage.
+    useEffect(() => {
+      if (nodeDraggingRef.current || connectionDragState?.isActive || addReactionMode || umlModalOpen) return;
+      if (!edges.some(e => e.type === 'reactions')) return;
+      const projectId = useProjectStore.getState().activeId;
+      const settled = settleReactionRoutes(nodes, edges, loadVsumRoutes(projectId));
+      if (settled !== edges) setEdges(settled);
+    }, [nodes, edges, setEdges, connectionDragState?.isActive, addReactionMode, umlModalOpen]);
+
+    const savedRoutesSignatureRef = useRef('');
+    useEffect(() => {
+      if (!editable || nodeDraggingRef.current || addReactionMode || umlModalOpen) return;
+      const routes = collectVsumRoutes(nodes, edges);
+      if (Object.keys(routes).length === 0) return;
+      const projectId = useProjectStore.getState().activeId;
+      const signature = `${projectId}:${JSON.stringify(routes)}`;
+      if (signature === savedRoutesSignatureRef.current) return;
+      savedRoutesSignatureRef.current = signature;
+      saveVsumRoutes(projectId, { ...loadVsumRoutes(projectId), ...routes });
+    }, [nodes, edges, editable, addReactionMode, umlModalOpen]);
 
     const handleEdgeReorderRequest = useCallback((
       edgeId: string,
@@ -1469,12 +2090,80 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // ── Imperative handle ─────────────────────────────────────────────────────
 
+    // ── Changes of other users ────────────────────────────────────────────────
+
+    const removeEcoreFileBySourceId = useCallback((sourceId: number) => {
+      const before = nodesRef.current;
+      const { nodes: remaining } = removeMetaModelFromCanvas(before, edgesRef.current, sourceId);
+      if (remaining === before) return;
+      const kept = new Set(remaining.map(n => n.id));
+      const removed = new Set(before.filter(n => !kept.has(n.id)).map(n => n.id));
+      setNodes(current => current.filter(n => !removed.has(n.id)));
+      setEdges(current => current.filter(e => !removed.has(e.source) && !removed.has(e.target)));
+      setSelectedFileIds(ids => ids.filter(id => !removed.has(id)));
+      setExpandedFileId(id => (id !== null && removed.has(id) ? null : id));
+      globalThis.setTimeout(() => recalculateEdgeHandles(), 0);
+    }, [setNodes, setEdges, recalculateEdgeHandles]);
+
+    const setEcorePositions = useCallback((positions: ReadonlyMap<number, SharedPosition>) => {
+      setNodes(current => moveMetaModelBoxes(current, positions));
+      globalThis.setTimeout(() => recalculateEdgeHandles(), 100);
+    }, [setNodes, recalculateEdgeHandles]);
+
+    const setVsumCircle = useCallback((next: Circle, confirmed: boolean) => {
+      setCircle(next);
+      setCircleConfirmed(confirmed);
+    }, [setCircle]);
+
+    const upsertReactionRelation = useCallback((relation: {
+      sourceId: number;
+      targetId: number;
+      reactionFileId: number | null;
+    }) => {
+      setEdges(current => upsertReactionEdge(
+        nodesRef.current,
+        current,
+        relation,
+        (sourceNode, targetNode, data) => buildReactionEdge({
+          id: `edge-${sourceNode.id}-${targetNode.id}-${Date.now()}`,
+          sourceNode,
+          targetNode,
+          color: getColorForPair(sourceNode.id, targetNode.id),
+          data: { code: '', ...data },
+        }),
+      ));
+      globalThis.setTimeout(() => recalculateEdgeHandles(), 0);
+    }, [setEdges, getColorForPair, recalculateEdgeHandles]);
+
+    const removeReactionRelation = useCallback((sourceId: number, targetId: number) => {
+      setEdges(current => removeReactionEdge(nodesRef.current, current, sourceId, targetId));
+    }, [setEdges]);
+
+    const setDeletedMetaModels = useCallback((deleted: DeletedMetaModels) => {
+      setShownDeleted(previous => {
+        // A deleted metamodel the user is dragging stays under the pointer.
+        const dragged = new Map(previous.metaModels
+          .filter(model => draggedDeletedRef.current.has(model.sourceId))
+          .map(model => [model.sourceId, model.position]));
+        const placed = placeDeletedMetaModels(
+          deleted.metaModels,
+          previous.metaModels,
+          nodesRef.current.filter(n => n.type === 'ecoreFile'),
+          occupied => findFreeEcorePosition(occupied),
+        );
+        const next = { metaModels: moveDeletedMetaModels(placed, dragged), relations: deleted.relations };
+        shownDeletedRef.current = next;
+        return next;
+      });
+    }, []);
+
     useImperativeHandle(ref, () => ({
       handleToolClick,
       loadDiagramData,
       getNodes: () => nodes,
       getEdges: () => edges,
       getViewport: () => reactFlowInstanceRef.current?.getViewport(),
+      isLocked: () => locked,
       addEcoreFile,
       updateEcoreDisplayName,
       updateEcoreFileData,
@@ -1484,13 +2173,29 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       canUndo,
       canRedo,
       getReactionEdges,
-      getViewTypes: () => viewTypes,
+      getViewTypes: () => linkViewTypesToNodes(
+        viewTypes,
+        nodes.flatMap(node => {
+          if (node.type !== 'ecoreFile') return [];
+          const ref = metamodelRefFromNode(node);
+          return ref ? [ref] : [];
+        }),
+      ),
       getWorkspaceSnapshot,
       autoLayoutEcoreBoxes,
       fitUmlView,
       openSelectedReactionEditor,
+      openReactionFileAt,
+      openMetaModelFile,
+      openViewTypeFileAt,
       establishBaseline,
-    }), [handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, establishBaseline]);
+      removeEcoreFileBySourceId,
+      setEcorePositions,
+      upsertReactionRelation,
+      removeReactionRelation,
+      setVsumCircle,
+      setDeletedMetaModels,
+    }), [setVsumCircle, setDeletedMetaModels, removeEcoreFileBySourceId, setEcorePositions, upsertReactionRelation, removeReactionRelation, openViewTypeFileAt, handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, openReactionFileAt, openMetaModelFile, establishBaseline, locked]);
 
     // ── Render mapping ────────────────────────────────────────────────────────
 
@@ -1503,7 +2208,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           readOnly: !editable,
           locked,
           expandedFileId,
-          selectedFileId,
+          selectedFileIds,
           connectionDragState,
           addReactionMode,
           reactionSourceId,
@@ -1549,9 +2254,24 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       [fineParallelMap],
     );
 
-    const reactionRoutes = useMemo(
-      () => routeAllReactionEdges(nodes, uniqueEdges),
+    // While a box is dragged only cheap routes are computed; the full search runs when it lands.
+    const settledRoutesRef = useRef<ReturnType<typeof routeAllReactionEdges>>(new Map());
+    const reactionRoutes = useMemo(() => {
+      if (isNodeDragging) {
+        return routeReactionEdgesWhileDragging(nodes, uniqueEdges, settledRoutesRef.current);
+      }
+      const routes = routeAllReactionEdges(nodes, uniqueEdges);
+      settledRoutesRef.current = routes;
+      return routes;
+    }, [nodes, uniqueEdges, isNodeDragging]);
+
+    const expandedUmlLayouts = useMemo(
+      () => layoutExpandedUmlEdges(nodes, uniqueEdges),
       [nodes, uniqueEdges],
+    );
+    const resolveExpandedUmlLayout = useCallback(
+      (edge: Edge) => expandedUmlLayouts.get(edge.id),
+      [expandedUmlLayouts],
     );
 
     const resolveReactionRoute = useCallback(
@@ -1572,8 +2292,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       handleEdgeDragEnd,
       handleEdgeHandleChange,
       handleEdgeReorderRequest,
+      handleEdgeRouteChange,
       getFineParallel: resolveFineParallel,
       getReactionRoute: resolveReactionRoute,
+      getExpandedUmlLayout: resolveExpandedUmlLayout,
     }), [
       editable,
       routingStyle,
@@ -1587,8 +2309,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       handleEdgeDragEnd,
       handleEdgeHandleChange,
       handleEdgeReorderRequest,
+      handleEdgeRouteChange,
       resolveFineParallel,
       resolveReactionRoute,
+      resolveExpandedUmlLayout,
     ]);
 
     const mappedEdges = useMemo(
@@ -1596,7 +2320,48 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       [uniqueEdges, edgeMapContext],
     );
 
+    // Deleted metamodels and the relations to them, drawn on top of the canvas's own nodes and edges.
+    // Like the live boxes, they are hidden while the reaction view shows the classes.
+    const deletedNodes = useMemo(
+      () => buildDeletedMetaModelNodes(shownDeleted.metaModels, nodes, {
+        actions: deletedMetaModelActions,
+        hidden: !!addReactionMode,
+      }),
+      [shownDeleted.metaModels, nodes, deletedMetaModelActions, addReactionMode],
+    );
+    const deletedEdges = useMemo(
+      () => buildDeletedRelationEdges(shownDeleted.relations, nodes, deletedNodes),
+      [shownDeleted.relations, nodes, deletedNodes],
+    );
+    const drawnNodes = deletedNodes.length > 0 ? [...mappedNodes, ...deletedNodes] : mappedNodes;
+    const drawnEdges = useMemo(
+      () => (deletedEdges.length > 0 ? [...mappedEdges, ...deletedEdges] : mappedEdges),
+      [mappedEdges, deletedEdges],
+    );
+
     const ecoreNodes = nodes.filter(n => n.type === 'ecoreFile');
+    const linkedViewTypes = linkViewTypesToNodes(
+      viewTypes,
+      ecoreNodes.flatMap(node => {
+        const ref = metamodelRefFromNode(node);
+        return ref ? [ref] : [];
+      }),
+    );
+    const viewMigrationKey = ecoreNodes.map(node => {
+      const ref = metamodelRefFromNode(node);
+      return ref ? `${ref.nodeId}:${ref.sourceId}` : node.id;
+    }).join('|');
+
+    useEffect(() => {
+      if (!viewsReady || ecoreNodes.length === 0) return;
+      const metamodels = ecoreNodes.flatMap(node => {
+        const ref = metamodelRefFromNode(node);
+        return ref ? [ref] : [];
+      });
+      void migrateLegacyViewTypes(metamodels).catch(error => {
+        console.error('Failed to migrate stored view types', error);
+      });
+    }, [viewsReady, viewMigrationKey, ecoreNodes, migrateLegacyViewTypes]);
     const connectionLinePositions = computeConnectionLinePositions(connectionDragState, reactFlowInstance);
     const connectionPreviewPoints = useMemo(() => {
       if (!connectionLinePositions || !connectionDragState?.sourceNodeId || !reactFlowInstance) {
@@ -1634,10 +2399,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       return flowToScreenPoints(flowPoints, reactFlowInstance.getViewport());
     }, [connectionLinePositions, connectionDragState, nodes, reactFlowInstance, reactionRoutes]);
     const umlViewActive = !!umlModalOpen;
-    const interactionsAllowed = umlViewActive || readOnly || isInteractive;
-    // Viewers can reposition nodes to read a large model; they still cannot
-    // create, delete, connect, rename, or save anything.
-    const nodesMovable = umlViewActive || readOnly || (editable && !connectionDragState?.isActive);
+    const { interactionsAllowed, nodesMovable } = interactionFlags({
+      umlViewActive,
+      readOnly,
+      isInteractive,
+      editable,
+      connecting: !!connectionDragState?.isActive,
+    });
+    const { minZoom, maxZoom } = zoomLimits(umlViewActive);
+    const minimapSize = containerSize(reactFlowWrapper.current);
 
     const handleSelectCanvasMode = useCallback((mode: CanvasMode) => {
       setActiveCanvasMode(mode);
@@ -1648,6 +2418,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     return (
       <div
         ref={reactFlowWrapper}
+        onPointerMove={awareness ? handleCursorMove : undefined}
+        onPointerLeave={awareness ? localCursor.leave : undefined}
         style={{
           flexGrow: 1,
           height: '100%',
@@ -1659,13 +2431,14 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       >
         <ReactFlow
           defaultViewport={initialViewport}
-          nodes={mappedNodes}
-          edges={mappedEdges}
+          nodes={drawnNodes}
+          edges={drawnEdges}
           onNodesChange={onNodesChange}
+          {...collaborationFlowProps(collaboration)}
           onEdgesChange={guardedOnEdgesChange}
           onConnect={guardedOnConnect}
           connectionMode={ConnectionMode.Loose}
-          connectionRadius={28}
+          connectionRadius={connectionRadiusFor(addReactionMode)}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -1682,18 +2455,24 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           elementsSelectable={interactionsAllowed}
           edgesUpdatable={false}
           edgesFocusable={interactionsAllowed}
-          panOnDrag={interactionsAllowed}
+          // With the selection box, left-drag selects; the middle button and two-finger scroll pan.
+          panOnDrag={panOnDragFor(boxSelectionEnabled, interactionsAllowed)}
+          selectionOnDrag={boxSelectionEnabled}
+          selectionMode={SelectionMode.Partial}
+          onSelectionStart={handleSelectionStart}
+          onSelectionEnd={handleSelectionEnd}
           panOnScroll={interactionsAllowed}
           zoomOnScroll={interactionsAllowed}
           zoomOnPinch={interactionsAllowed}
-          minZoom={umlViewActive ? 0.45 : 0.05}
-          maxZoom={umlViewActive ? 2.5 : 2}
+          zoomOnDoubleClick={interactionsAllowed}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
           translateExtent={[[-12000, -12000], [12000, 12000]]}
           selectNodesOnDrag={false}
           proOptions={{ hideAttribution: true }}
           onPaneClick={() => {
             setDetailModel(null);
-            setSelectedFileId(null);
+            setSelectedFileIds([]);
             setCircleSelected(false);
             setNodes(nds => nds.map(n => ({ ...n, selected: false })));
             setEdges(eds => eds.map(e => ({ ...e, selected: false })));
@@ -1703,7 +2482,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           }}
         >
           <Background color="var(--v-workspace-dot)" gap={24} size={0.75} />
+          {boxSelectionEnabled && <NoNodesSelectionRect />}
         </ReactFlow>
+
+        <RemoteCursors cursors={remoteCursors} viewport={viewport} />
 
         {circleVisible && !umlModalOpen && (
           <CircleOverlay
@@ -1718,12 +2500,15 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
             onResize={handleCircleResize}
             onResizePreview={handleCircleResizePreview}
             onResizeEnd={() => { }}
-            viewTypes={viewTypes}
+            viewTypes={linkedViewTypes}
             ecoreNodes={ecoreNodes}
             onAddViewType={handleAddViewType}
-            onDeleteViewType={editable ? deleteViewType : () => {}}
-            onUpdateViewTypeAngle={editable ? updateAngle : () => {}}
-            onUnlinkNode={editable ? unlinkNode : () => {}}
+            onDeleteViewType={allowedOrIgnored(editable, deleteViewType)}
+            onEditViewQuery={handleEditViewQuery}
+            onUpdateViewTypeAngle={allowedOrIgnored(editable, updateAngle)}
+            onUnlinkNode={allowedOrIgnored(editable, unlinkNode)}
+            onEditViewType={(id) => { void openViewTypeEditor(id); }}
+            viewProblemCounts={viewProblemCounts}
           />
         )}
 
@@ -1741,8 +2526,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           reactionRoutes={reactionRoutes}
           circle={circleVisible ? circle : undefined}
           viewport={viewport}
-          containerW={reactFlowWrapper.current?.clientWidth ?? 800}
-          containerH={reactFlowWrapper.current?.clientHeight ?? 600}
+          containerW={minimapSize.width}
+          containerH={minimapSize.height}
           width={200}
           height={204}
         />
@@ -1765,12 +2550,45 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
         {isDragOver && <CanvasDropOverlay />}
 
+        {activeCanvasMode === 'views' && (
+          <div
+            role="note"
+            data-testid="views-build-hint"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: 16,
+              transform: 'translateX(-50%)',
+              zIndex: 6,
+              padding: '6px 14px',
+              borderRadius: 999,
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              fontSize: 12,
+              fontWeight: 500,
+              pointerEvents: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Changes to views take effect only after a new build.
+          </div>
+        )}
+
+        <NeoJoinEditorModal
+          state={neoJoinEditor}
+          onClose={() => setNeoJoinEditor(null)}
+          onSave={allowedOrIgnored(!readOnly, handleSaveNeoJoin)}
+          vsumId={vsumId}
+          readOnly={readOnly}
+        />
+
         {codeEditorState && (
           <ReactionEditorModal
             state={codeEditorState}
             onClose={handleCloseCodeEditor}
-            onSave={readOnly ? async () => {} : handleSaveCode}
-            onDelete={editable ? handleDeleteEdge : undefined}
+            onSave={allowedOrIgnored(!readOnly, handleSaveCode)}
+            onDelete={allowedOrNothing(editable, handleDeleteEdge)}
             vsumId={vsumId}
             readOnly={readOnly}
           />
@@ -1786,12 +2604,13 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             if (!pendingDelete) return;
+            announceDeletion(pendingDelete);
             applyPendingCanvasDelete(
               pendingDelete,
               removeEdge,
               removeNode,
               onEcoreFileDelete,
-              () => setSelectedFileId(null),
+              () => setSelectedFileIds([]),
             );
             setPendingDelete(null);
           }}
@@ -1825,12 +2644,29 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
               onDirtyChange={setLowCodeEditorDirty}
               onSaveComplete={() => {
                 setLowCodeEditorDirty(false);
-                if (!readOnly) onSaveChanges?.();
+                if (readOnly) return;
+                // With collaboration, saving means writing into the shared project.
+                if (collaborationRef.current) requestMappingsPush();
+                else onSaveChanges?.();
               }}
-              onDeleteRequest={editable ? () => setConfirmDeleteOpen(true) : undefined}
+              onDeleteRequest={allowedOrNothing(editable, () => setConfirmDeleteOpen(true))}
             />
           </DragablePanel>
         )}
+
+        <ConfirmDialog
+          isOpen={pendingPermanentDelete !== null}
+          title="Delete permanently"
+          message={`Delete "${pendingPermanentDelete?.name ?? ''}" permanently? It is removed from the project together with its relations, for everyone, and can no longer be restored. Connected metamodels stay.`}
+          confirmText="Delete permanently"
+          cancelText="Cancel"
+          variant="danger"
+          onCancel={() => setPendingPermanentDelete(null)}
+          onConfirm={() => {
+            if (pendingPermanentDelete) collaborationRef.current?.deleteModelPermanently(pendingPermanentDelete.sourceId);
+            setPendingPermanentDelete(null);
+          }}
+        />
 
         {/* Confirm delete fine-granular reaction */}
         <ConfirmDialog
@@ -1844,6 +2680,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           onConfirm={() => {
             setConfirmDeleteOpen(false);
             if (!confirmDeleteFineGranularReaction(selectedEdge, edges, removeEdge)) return;
+            requestMappingsPush();
             setLowCodeEditorOpen(false);
             setLowCodeEditorDirty(false);
             useSelectedEdgeStore.getState().clearSelectedEdge();

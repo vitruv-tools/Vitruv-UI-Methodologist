@@ -192,6 +192,34 @@ export function pickMostRestrictiveRole(
   return null;
 }
 
+/**
+ * Like pickMostRestrictiveRole, plus a role inferred from a shared-by contact.
+ * Sharing only rules out OWNER: the caller can still be a MEMBER, so a known
+ * MEMBER or VIEWER role wins and the inferred role (VIEWER) is the fallback.
+ */
+export function pickSharedAwareRole(
+  inferredSharedRole: VsumRole | null,
+  ...knownRoles: Array<VsumRole | null | undefined>
+): VsumRole | null {
+  const known = pickMostRestrictiveRole(...knownRoles);
+  if (!inferredSharedRole) return known;
+  return known === 'MEMBER' || known === 'VIEWER' ? known : inferredSharedRole;
+}
+
+/**
+ * Tells whether a role worked out from the member list may be recorded for a project.
+ *
+ * The member list is only readable by owners, so a viewer or member gets none. Without a
+ * membership, the role is only a guess (stored or navigation default); it must not replace a role
+ * the API already reported, or a viewer would be treated as an owner.
+ */
+export function shouldRecordMemberListRole(
+  memberRole: VsumRole | null | undefined,
+  apiRoleKnown: boolean,
+): boolean {
+  return Boolean(memberRole) || !apiRoleKnown;
+}
+
 /** Effective access role for a project (stored access + optional API role). */
 export function resolveProjectAccessRole(
   projectId: number,
@@ -200,7 +228,7 @@ export function resolveProjectAccessRole(
   const stored = readStoredProjectAccess(projectId);
   const storedRole = resolveVsumAccessRole(stored?.accessRole);
   const inferredViewer: VsumRole | null = stored?.sharedBy ? 'VIEWER' : null;
-  const role = pickMostRestrictiveRole(storedRole, inferredViewer, apiRole ?? null);
+  const role = pickSharedAwareRole(inferredViewer, storedRole, apiRole ?? null);
   if (role) return role;
   if (stored?.sharedBy) return 'VIEWER';
   return 'OWNER';

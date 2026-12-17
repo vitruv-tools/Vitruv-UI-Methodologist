@@ -1,11 +1,11 @@
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SignUp } from '../../../components/auth/SignUp';
 
-const mockSignUp = jest.fn();
+const mockSignUp = vi.fn();
 
-jest.mock('../../../contexts/AuthContext', () => ({
+vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: () => ({
     signUp: mockSignUp,
   }),
@@ -13,15 +13,15 @@ jest.mock('../../../contexts/AuthContext', () => ({
 
 describe('SignUp component', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.useRealTimers();
+    vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('renders all required fields and submit button', () => {
     render(
       <SignUp
-        onSignUpSuccess={jest.fn()}
-        onSwitchToSignIn={jest.fn()}
+        onSignUpSuccess={vi.fn()}
+        onSwitchToSignIn={vi.fn()}
       />,
     );
 
@@ -43,8 +43,8 @@ describe('SignUp component', () => {
   it('shows validation error for too short first name', async () => {
     render(
       <SignUp
-        onSignUpSuccess={jest.fn()}
-        onSwitchToSignIn={jest.fn()}
+        onSignUpSuccess={vi.fn()}
+        onSwitchToSignIn={vi.fn()}
       />,
     );
 
@@ -72,32 +72,31 @@ describe('SignUp component', () => {
   });
 
   it('calls signUp and onSignUpSuccess on valid submit', async () => {
-    jest.useFakeTimers();
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    const onSignUpSuccess = jest.fn();
+    vi.useFakeTimers();
+    const onSignUpSuccess = vi.fn();
     mockSignUp.mockResolvedValueOnce(undefined);
 
     render(
       <SignUp
         onSignUpSuccess={onSignUpSuccess}
-        onSwitchToSignIn={jest.fn()}
+        onSwitchToSignIn={vi.fn()}
       />,
     );
 
-    await user.type(screen.getByLabelText(/First Name \*/i), 'John');
-    await user.type(screen.getByLabelText(/Last Name \*/i), 'Doe');
-    await user.type(screen.getByLabelText(/Username \*/i), 'johndoe');
-    await user.type(screen.getByLabelText(/Email \*/i), 'john@example.com');
-    await user.type(
+    await userEvent.type(screen.getByLabelText(/First Name \*/i), 'John');
+    await userEvent.type(screen.getByLabelText(/Last Name \*/i), 'Doe');
+    await userEvent.type(screen.getByLabelText(/Username \*/i), 'johndoe');
+    await userEvent.type(screen.getByLabelText(/Email \*/i), 'john@example.com');
+    await userEvent.type(
       screen.getByPlaceholderText(/Create a strong password/i),
       'Password1!',
     );
-    await user.type(
+    await userEvent.type(
       screen.getByPlaceholderText(/Confirm your password/i),
       'Password1!',
     );
 
-    await user.click(
+    await userEvent.click(
       screen.getByRole('button', { name: /Create Account/i }),
     );
 
@@ -110,7 +109,7 @@ describe('SignUp component', () => {
     ).toBeInTheDocument();
 
     await act(async () => {
-      jest.advanceTimersByTime(2000);
+      vi.advanceTimersByTime(2000);
     });
 
     expect(onSignUpSuccess).toHaveBeenCalled();
@@ -120,13 +119,13 @@ describe('SignUp component', () => {
 
 describe('SignUp – additional validation and password UI', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.useRealTimers();
+    vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   const renderSignUp = () =>
     render(
-      <SignUp onSignUpSuccess={jest.fn()} onSwitchToSignIn={jest.fn()} />,
+      <SignUp onSignUpSuccess={vi.fn()} onSwitchToSignIn={vi.fn()} />,
     );
 
   it('shows password strength meter when password is entered', async () => {
@@ -200,6 +199,42 @@ describe('SignUp – additional validation and password UI', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the username rule under the field while the username has a space', async () => {
+    renderSignUp();
+    const usernameInput = screen.getByLabelText(/Username \*/i);
+
+    await userEvent.type(usernameInput, 'john doe');
+    expect(
+      screen.getByText('Username can only contain letters, numbers and . _ - @ (no spaces).'),
+    ).toBeInTheDocument();
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'true');
+
+    await userEvent.clear(usernameInput);
+    await userEvent.type(usernameInput, 'john.doe@kit_1-a');
+    expect(screen.queryByText(/Username can only contain/i)).not.toBeInTheDocument();
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('does not submit a username with disallowed characters', async () => {
+    renderSignUp();
+    await userEvent.type(screen.getByLabelText(/First Name \*/i), 'John');
+    await userEvent.type(screen.getByLabelText(/Last Name \*/i), 'Doe');
+    await userEvent.type(screen.getByLabelText(/Username \*/i), 'john#doe');
+    await userEvent.type(screen.getByLabelText(/Email \*/i), 'john@example.com');
+    await userEvent.type(
+      screen.getByPlaceholderText(/Create a strong password/i),
+      'Password1!',
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText(/Confirm your password/i),
+      'Password1!',
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+    expect(await screen.findByText(/Username is invalid/i)).toBeInTheDocument();
+    expect(mockSignUp).not.toHaveBeenCalled();
+  });
+
   it('shows validation error for invalid email', async () => {
     renderSignUp();
     await userEvent.type(screen.getByLabelText(/First Name \*/i), 'John');
@@ -214,7 +249,8 @@ describe('SignUp – additional validation and password UI', () => {
       screen.getByPlaceholderText(/Confirm your password/i),
       'Password1!',
     );
-    await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+    // The browser's own type="email" validation blocks a button click; submit directly to reach the form's validator.
+    fireEvent.submit(screen.getByRole('button', { name: /Create Account/i }).closest('form')!);
     expect(
       await screen.findByText(/Email is invalid/i),
     ).toBeInTheDocument();
@@ -242,7 +278,7 @@ describe('SignUp – additional validation and password UI', () => {
 
   it('shows error from signUp and does not call onSignUpSuccess', async () => {
     mockSignUp.mockRejectedValueOnce(
-      new Error('Username is already used. Please choose another username.'),
+      new Error('Username is already taken. Please choose another username.'),
     );
 
     renderSignUp();
@@ -261,8 +297,9 @@ describe('SignUp – additional validation and password UI', () => {
     await userEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     expect(
-      await screen.findByText(/Username is already used/i),
+      await screen.findByText(/Username is already taken/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/What to do/i)).not.toBeInTheDocument();
   });
 
   it('submit button is disabled when form is incomplete', () => {
