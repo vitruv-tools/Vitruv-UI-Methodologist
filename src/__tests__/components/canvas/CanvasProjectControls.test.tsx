@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CanvasProjectControls, formatVersionLabel } from '../../../components/canvas/CanvasProjectControls';
+import { CANVAS_CHROME_EDGE, CANVAS_PROJECT_CONTROLS_LEFT } from '../../../components/canvas/CanvasSidebarToolbar';
 
 interface MockProjectPickerMenuProps {
   currentProjectName: string;
@@ -458,6 +459,17 @@ describe('CanvasProjectControls layout', () => {
     const lines = within(screen.getByTestId('project-controls')).getAllByRole('separator');
     expect(lines).toHaveLength(2);
     lines.forEach(line => expect(line.tagName).toBe('HR'));
+  });
+
+  it('stays at the left edge when the toolbar is hidden', () => {
+    render(<CanvasProjectControls {...createProps()} />);
+    expect(screen.getByTestId('project-controls').style.left).toBe(`${CANVAS_CHROME_EDGE}px`);
+  });
+
+  it('starts to the right of the toolbar so the tools stay clickable', () => {
+    render(<CanvasProjectControls {...createProps()} avoidSidebar />);
+    expect(screen.getByTestId('project-controls').style.left).toBe(`${CANVAS_PROJECT_CONTROLS_LEFT}px`);
+    expect(CANVAS_PROJECT_CONTROLS_LEFT).toBeGreaterThan(CANVAS_CHROME_EDGE);
   });
 
   it('leaves out the VSUM and Reactions row without a mode switch', () => {

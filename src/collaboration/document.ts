@@ -160,6 +160,23 @@ export interface RelationFields extends SoftDeletable {
   fineGranular: Record<string, unknown>[];
 }
 
+/** Fields of a view (a `Y.Map` in {@link VIEWS}). */
+export interface ViewFields extends SoftDeletable {
+  /** ID of the view in the backend; `null` until the server wrote a new view back. */
+  backendId: number | null;
+  /** Name of the view, unique within the project. */
+  name: string;
+  /**
+   * Description of the view. Stored as a Y.Text so concurrent edits of different characters are
+   * both kept. Read back as a string.
+   */
+  description: string;
+  /** ID of the NeoJoin file that defines the view; `null` until that file exists. */
+  fileStorageId: number | null;
+  /** Library IDs of the metamodels the view uses. The array is replaced as a whole. */
+  metaModelIds: number[];
+}
+
 /** A position on the canvas. */
 export interface Position {
   x: number;

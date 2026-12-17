@@ -342,6 +342,11 @@ async function loadOpenCanvasTab(
   }
 }
 
+/** The tool column is on the modeling and views canvases, not on the full-page overlays. */
+function showsCanvasSidebar(mode: CanvasMode): boolean {
+  return mode !== 'constraints' && mode !== 'metrics';
+}
+
 // ── CanvasPage ────────────────────────────────────────────────────────────────
 
 export const CanvasPage: React.FC = () => {
@@ -1771,6 +1776,7 @@ export const CanvasPage: React.FC = () => {
   }, [activeProjectId, activeInstanceId, loadVsum]);
 
   const canvasProps = canvasCollaborationProps(collaboration, isViewOnly, handleSaveChanges);
+  const sidebarVisible = showsCanvasSidebar(canvasMode);
   const shouldRenderCanvasShell =
     projectLoadState.status === 'loading' ||
     projectLoadState.status === 'hydrating' ||
@@ -1886,8 +1892,8 @@ export const CanvasPage: React.FC = () => {
         onClose={() => handleCanvasModeChange('modeling')}
       />
 
-      {/* Left sidebar toolbar */}
-      {canvasMode !== 'constraints' && canvasMode !== 'metrics' && <CanvasSidebarToolbar
+      {/* Left sidebar toolbar. Hidden on the full-page constraints and metrics views. */}
+      {sidebarVisible && <CanvasSidebarToolbar
         readOnly={isViewOnly}
         addReactionMode={addReactionMode}
         onToggleReactionMode={() => setAddReactionMode(v => !v)}
@@ -1913,6 +1919,7 @@ export const CanvasPage: React.FC = () => {
       />}
 
       <CanvasProjectControls
+        avoidSidebar={sidebarVisible}
         readOnly={isViewOnly}
         sharedByLabel={
           isSharedAccess && displayProjectSharer
