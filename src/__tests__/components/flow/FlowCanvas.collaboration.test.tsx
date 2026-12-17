@@ -1,5 +1,5 @@
 import React, { createRef } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Edge, Node } from 'reactflow';
 import { FlowCanvas } from '../../../components/flow/FlowCanvas';
 
@@ -98,6 +98,15 @@ const reaction = (source: number, target: number, reactionFileId: number | null 
 
 function collaborationMock() {
   const listeners = new Set<(history: { canUndo: boolean; canRedo: boolean }) => void>();
+  let views: {
+    key: string;
+    backendId: number | null;
+    name: string;
+    description: string;
+    fileStorageId: number | null;
+    metaModelIds: number[];
+  }[] = [];
+  const viewListeners = new Set<(next: typeof views) => void>();
   const mock = {
     pushLocalChanges: vi.fn(),
     pushMappings: vi.fn(),
@@ -117,6 +126,18 @@ function collaborationMock() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     }),
+    readViews: vi.fn(() => views),
+    onViewsChange: vi.fn((listener: (next: typeof views) => void) => {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
+    }),
+    addView: vi.fn(),
+    removeView: vi.fn(),
+    /** A view arrived in the shared project, as when someone else created it. */
+    setViews(next: typeof views) {
+      views = next;
+      viewListeners.forEach((listener) => listener(views));
+    },
     /** The shared history changes, e.g. because the user did something. */
     setHistory(canUndo: boolean, canRedo: boolean) {
       mock.state = { canUndo, canRedo };
@@ -364,6 +385,36 @@ describe('the shared VSUM circle', () => {
 
     expect(inside(ref.current.getNodes().find((n: Node) => n.id === 'ecore-4').position, far)).toBe(true);
     expect(collaboration.pushVsumCircle).not.toHaveBeenCalled();
+  });
+});
+
+describe('views on the shared VSUM circle', () => {
+  it('shows a view someone else added without reopening the project', async () => {
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration, vsumId: '9', canvasMode: 'views' });
+    await waitFor(() => expect(ref.current.getViewTypes()).toEqual([]));
+
+    act(() => {
+      collaboration.setViews([{
+        key: '4',
+        backendId: 4,
+        name: 'Wheel',
+        description: '',
+        fileStorageId: 55,
+        metaModelIds: [1],
+      }]);
+    });
+
+    await waitFor(() => {
+      expect(ref.current.getViewTypes()).toEqual([
+        expect.objectContaining({
+          id: '4',
+          label: 'Wheel',
+          metaModelSourceIds: [1],
+          linkedNodeIds: ['ecore-1'],
+        }),
+      ]);
+    });
   });
 });
 

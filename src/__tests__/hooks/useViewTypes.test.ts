@@ -1,6 +1,7 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import type { Mock } from 'vitest';
-import { useViewTypes, type ViewType } from '../../hooks/useViewTypes';
+import { useViewTypes, type SharedViewsApi, type ViewType } from '../../hooks/useViewTypes';
+import type { SharedViewSnapshot } from '../../utils/viewTypeSync';
 import { apiService } from '../../services/api';
 import { legacyViewTypesKey, viewTypeAnglesKey } from '../../utils/viewTypeSync';
 
@@ -227,5 +228,142 @@ describe('useViewTypes', () => {
     });
     expect(apiService.uploadFile).toHaveBeenCalledTimes(1);
     expect(store[legacyViewTypesKey(VSUM)]).toBeUndefined();
+  });
+});
+
+function sharedProject(initial: SharedViewSnapshot[] = []) {
+  let views = initial;
+  const listeners = new Set<(next: SharedViewSnapshot[]) => void>();
+  const api: SharedViewsApi = {
+    read: () => views,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    addView: vi.fn((input) => {
+      const key = `key-${input.fileStorageId}`;
+      views = [...views, {
+        key,
+        backendId: null,
+        name: input.name,
+        description: input.description ?? '',
+        fileStorageId: input.fileStorageId,
+        metaModelIds: [...input.metaModelIds],
+      }];
+      listeners.forEach((listener) => listener(views));
+      return key;
+    }),
+    removeView: vi.fn((key: string) => {
+      views = views.filter((view) => view.key !== key);
+      listeners.forEach((listener) => listener(views));
+    }),
+  };
+  return {
+    api,
+    emit(next: SharedViewSnapshot[]) {
+      views = next;
+      listeners.forEach((listener) => listener(views));
+    },
+  };
+}
+
+describe('useViewTypes with a shared project', () => {
+  beforeEach(() => {
+    store = {};
+    vi.clearAllMocks();
+    (apiService.uploadFile as Mock).mockResolvedValue({ data: 55, message: 'uploaded' });
+  });
+
+  const brakeView: SharedViewSnapshot = {
+    key: '3',
+    backendId: 3,
+    name: 'Brake',
+    description: '',
+    fileStorageId: 15,
+    metaModelIds: [7],
+  };
+
+  it('follows the shared views and does not load them from details', async () => {
+    const shared = sharedProject([brakeView]);
+    const { result } = renderHook(() => useViewTypes(VSUM, undefined, shared.api));
+    await waitFor(() => expect(result.current.isLoaded).toBe(true));
+
+    expect(apiService.getVsumDetails).not.toHaveBeenCalled();
+    expect(result.current.viewTypes).toEqual([
+      expect.objectContaining({ id: '3', label: 'Brake', fileId: 15, metaModelSourceIds: [7] }),
+    ]);
+
+    act(() => {
+      shared.emit([...shared.api.read(), {
+        key: '4',
+        backendId: 4,
+        name: 'Wheel',
+        description: '',
+        fileStorageId: 55,
+        metaModelIds: [8],
+      }]);
+    });
+
+    expect(result.current.viewTypes.map(view => view.label)).toEqual(['Brake', 'Wheel']);
+  });
+
+  it('writes a new view into the shared project and keeps the angle it was given', async () => {
+    const shared = sharedProject([brakeView]);
+    const { result } = renderHook(() => useViewTypes(VSUM, () => ({
+      metaModelIds: [7, 8],
+      metaModelRelationRequests: null,
+    }), shared.api));
+    await waitFor(() => expect(result.current.isLoaded).toBe(true));
+
+    await act(async () => {
+      await result.current.addViewType({
+        label: 'Wheel',
+        scope: 'single',
+        angle: 0.4,
+        linkedNodeIds: ['ecore-8'],
+        editable: true,
+        metamodels: [{ nodeId: 'ecore-8', sourceId: 8, nsUri: 'http://mm/wheel' }],
+      });
+    });
+
+    expect(apiService.syncVsumChanges).not.toHaveBeenCalled();
+    expect(shared.api.addView).toHaveBeenCalledWith({
+      name: 'Wheel',
+      fileStorageId: 55,
+      metaModelIds: [8],
+    });
+    const wheel = result.current.viewTypes.find(view => view.label === 'Wheel');
+    expect(wheel).toEqual(expect.objectContaining({ id: 'key-55', angle: 0.4, editable: true, fileId: 55 }));
+  });
+
+  it('removes a view from the shared project', async () => {
+    const shared = sharedProject([brakeView]);
+    const { result } = renderHook(() => useViewTypes(VSUM, undefined, shared.api));
+    await waitFor(() => expect(result.current.viewTypes).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.deleteViewType('3');
+    });
+
+    expect(apiService.syncVsumChanges).not.toHaveBeenCalled();
+    expect(shared.api.removeView).toHaveBeenCalledWith('3');
+    expect(result.current.viewTypes).toEqual([]);
+  });
+
+  it('keeps a dragged angle when the server fills in the backend id', async () => {
+    const shared = sharedProject([{ ...brakeView, key: 'new-view', backendId: null }]);
+    const { result } = renderHook(() => useViewTypes(VSUM, undefined, shared.api));
+    await waitFor(() => expect(result.current.isLoaded).toBe(true));
+
+    act(() => { result.current.updateAngle('new-view', 2.5); });
+    act(() => {
+      shared.emit([{ ...brakeView, key: 'new-view', backendId: 3 }]);
+    });
+
+    expect(result.current.viewTypes[0]).toEqual(expect.objectContaining({
+      id: 'new-view',
+      backendId: 3,
+      angle: 2.5,
+    }));
   });
 });

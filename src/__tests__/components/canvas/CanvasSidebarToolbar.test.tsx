@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { CanvasSidebarToolbar } from '../../../components/canvas/CanvasSidebarToolbar';
+import { CANVAS_CHROME_EDGE, CANVAS_SIDEBAR_WIDTH, CanvasSidebarToolbar } from '../../../components/canvas/CanvasSidebarToolbar';
 
 const labels = {
   select: 'Select. Move and select elements on the canvas',
@@ -43,6 +43,15 @@ beforeEach(() => {
 });
 
 describe('CanvasSidebarToolbar', () => {
+  it('keeps a column at the left edge, above the project card', () => {
+    render(<CanvasSidebarToolbar {...createProps()} />);
+    const sidebar = screen.getByTestId('canvas-sidebar');
+    expect(sidebar.style.left).toBe(`${CANVAS_CHROME_EDGE}px`);
+    expect(sidebar.style.zIndex).toBe('410');
+    expect(sidebar.style.position).toBe('fixed');
+    expect((sidebar.firstElementChild as HTMLElement).style.width).toBe(`${CANVAS_SIDEBAR_WIDTH}px`);
+  });
+
   it('renders editable controls in order and forwards action clicks', () => {
     const props = createProps();
     render(<CanvasSidebarToolbar {...props} />);

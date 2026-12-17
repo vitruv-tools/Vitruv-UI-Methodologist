@@ -41,7 +41,7 @@ import {
   computeInitialCircle,
   Circle,
 } from '../../hooks/useCircleContainment';
-import { useViewTypes, ViewTypeScope, type ViewSyncBase, type ViewType } from '../../hooks/useViewTypes';
+import { sharedViewsFromCollaboration, useViewTypes, ViewTypeScope, type ViewSyncBase, type ViewType } from '../../hooks/useViewTypes';
 import { pickFocusUmlFlowNodes } from '../../utils/umlClassLayout';
 import { fetchReactionCode, persistReactionCode, resolveReactionFileId } from '../../utils/reactionFile';
 import { buildNeoJoinSkeleton, persistNeoJoinCode } from '../../utils/neoJoinFile';
@@ -779,6 +779,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (writesToProject) collaboration?.seedVsumCircle();
     }, [writesToProject, collaboration]);
     const syncBaseRef = useRef<() => ViewSyncBase>(() => ({ metaModelIds: [], metaModelRelationRequests: null }));
+    const sharedViews = useMemo(() => sharedViewsFromCollaboration(collaboration), [collaboration]);
     const {
       viewTypes,
       isLoaded: viewsReady,
@@ -788,7 +789,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       unlinkNode,
       updateViewTypeQuery,
       migrateLegacyViewTypes,
-    } = useViewTypes(vsumId, () => syncBaseRef.current());
+    } = useViewTypes(vsumId, () => syncBaseRef.current(), sharedViews);
     const viewProblemCounts = useMemo(
       () => countViewProblems(buildProblems ?? [], viewTypes),
       [buildProblems, viewTypes],
@@ -1471,9 +1472,13 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           }
         }
         const snapshot = buildWorkspaceSnapshot(nodes, edges, storeSnapshot);
-        return viewsReady ? { ...snapshot, viewRequests: toViewRequests(viewTypes) } : snapshot;
+        // With collaboration the shared document owns the view list. Sending it here would save a
+        // copy the other people don't have yet, and an empty list would delete their views.
+        return viewsReady && sharedViews === undefined
+          ? { ...snapshot, viewRequests: toViewRequests(viewTypes) }
+          : snapshot;
       },
-      [nodes, edges, viewsReady, viewTypes],
+      [nodes, edges, viewsReady, viewTypes, sharedViews],
     );
 
     syncBaseRef.current = () => {

@@ -8,6 +8,7 @@ import {
   MODELS,
   NOT_DELETED,
   RELATIONS,
+  VIEWS,
   type CopyFields,
   type ModelFields,
   type Position,
@@ -27,6 +28,7 @@ import {
   type ProjectChanges,
   type ProjectState,
 } from './projectState';
+import { readViews as readViewList, sameViews, type ViewInput, type ViewState } from './viewState';
 
 /**
  * Origin of the changes this client makes to the document. The canvas already shows them, so they
@@ -82,7 +84,7 @@ export class ProjectDocument {
   private readonly historyListeners = new Set<(history: UndoHistory) => void>();
 
   constructor(readonly doc: Y.Doc) {
-    this.undoManager = new Y.UndoManager([doc.getMap(MODELS), doc.getMap(RELATIONS), doc.getMap(LAYOUT)], {
+    this.undoManager = new Y.UndoManager([doc.getMap(MODELS), doc.getMap(RELATIONS), doc.getMap(LAYOUT), doc.getMap(VIEWS)], {
       trackedOrigins: new Set([LOCAL_ORIGIN]),
       captureTimeout: MERGE_UNTIL_CLOSED_MS,
     });
@@ -317,6 +319,59 @@ export class ProjectDocument {
       setIfChanged(existing, 'reactionFileId', input.reactionFileId);
       if (input.fineGranular !== undefined && canonicalJson(existing.get('fineGranular')) !== canonicalJson(input.fineGranular)) {
         existing.set('fineGranular', input.fineGranular);
+      }
+    });
+  }
+
+  /** The views the document shows. Soft-deleted ones are left out. */
+  readViews(): ViewState[] {
+    return readViewList(this.doc);
+  }
+
+  /**
+   * Calls the listener when the views change, whoever changed them (also this user, and the server
+   * when it fills in a backend ID). Returns a function that stops listening.
+   */
+  onViewsChange(listener: (views: ViewState[]) => void): () => void {
+    let previous = readViewList(this.doc);
+    const onUpdate = () => {
+      const next = readViewList(this.doc);
+      if (!sameViews(previous, next)) {
+        previous = next;
+        listener(next);
+      }
+    };
+    this.doc.on('update', onUpdate);
+    return () => this.doc.off('update', onUpdate);
+  }
+
+  /**
+   * Adds a view. The NeoJoin file already exists; the server creates the view in the backend and
+   * fills in its ID. Returns the view's key, or `null` if the project isn't loaded yet.
+   */
+  addView(input: ViewInput): string | null {
+    const key = randomUniqueSuffix();
+    this.write('add a view', () => {
+      const view = new Y.Map<unknown>();
+      this.doc.getMap(VIEWS).set(key, view);
+      view.set('backendId', null);
+      view.set('name', input.name);
+      view.set('description', new Y.Text(input.description ?? ''));
+      view.set('fileStorageId', input.fileStorageId);
+      view.set('metaModelIds', [...input.metaModelIds]);
+      view.set('softDeleted', NOT_DELETED.softDeleted);
+      view.set('softDeletedVia', NOT_DELETED.softDeletedVia);
+    });
+    return this.doc.getMap(VIEWS).get(key) instanceof Y.Map ? key : null;
+  }
+
+  /** Deletes a view. The server leaves it out of the next writeback, so the backend deletes it. */
+  removeView(key: string): void {
+    this.write('delete a view', () => {
+      const existing = this.doc.getMap(VIEWS).get(key);
+      if (existing instanceof Y.Map && existing.get('softDeleted') !== true) {
+        existing.set('softDeleted', true);
+        existing.set('softDeletedVia', null);
       }
     });
   }
