@@ -7,11 +7,14 @@ import { MODEL_LIBRARY_PATH, modelLibraryUmlPath } from '../../constants/routes'
 // ── mocks ─────────────────────────────────────────────────────────────────────
 
 vi.mock('../../components/layout/AppSidebar', () => ({
-  AppSidebar: ({ userName, onViewChange }: { userName: string; onViewChange: (view: string) => void }) => (
+  AppSidebar: ({ userName, onViewChange, onLogout }: {
+    userName: string; onViewChange: (view: string) => void; onLogout?: () => void;
+  }) => (
     <nav data-testid="app-sidebar">
       Sidebar for {userName}
       <button type="button" onClick={() => onViewChange('projects')}>Projects</button>
       <button type="button" onClick={() => onViewChange('library')}>Model Library</button>
+      <button type="button" onClick={onLogout}>Log out</button>
     </nav>
   ),
 }));
@@ -39,9 +42,10 @@ vi.mock('../../components/ui/ProfileView', () => ({
   ProfileView: () => <div data-testid="profile-view">Profile</div>,
 }));
 
+const mockLogout = vi.fn();
 vi.mock('../../services/auth', () => ({
   AuthService: {
-    signOut: vi.fn().mockResolvedValue(undefined),
+    logout: () => mockLogout(),
   },
 }));
 
@@ -96,6 +100,12 @@ describe('HomePage', () => {
   it('passes the user display name to sidebar', () => {
     renderHomePage();
     expect(screen.getByText(/Sidebar for Max Oesterle/i)).toBeInTheDocument();
+  });
+
+  it('logs out at Keycloak from the sidebar', () => {
+    renderHomePage();
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
   });
 
   it('calls refreshCurrentUser on mount', () => {

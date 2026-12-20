@@ -1,8 +1,15 @@
 import type { CSSProperties } from 'react';
 
-export const DIAGRAM_TOOLBAR_TOP = 10;
+/**
+ * Space a host keeps free above the diagram's own toolbars, e.g. for a page header that floats
+ * over the diagram. Hosts set it as a CSS custom property on an element around the diagram.
+ */
+export const DIAGRAM_TOP_INSET_VAR = '--uml-diagram-top-inset';
 export const DIAGRAM_TOOLBAR_HEIGHT = 46;
-export const DIAGRAM_HINT_TOP = DIAGRAM_TOOLBAR_TOP + DIAGRAM_TOOLBAR_HEIGHT + 8;
+const TOOLBAR_GAP = 10;
+const HINT_GAP = TOOLBAR_GAP + DIAGRAM_TOOLBAR_HEIGHT + 8;
+export const DIAGRAM_TOOLBAR_TOP = `calc(var(${DIAGRAM_TOP_INSET_VAR}, 0px) + ${TOOLBAR_GAP}px)`;
+export const DIAGRAM_HINT_TOP = `calc(var(${DIAGRAM_TOP_INSET_VAR}, 0px) + ${HINT_GAP}px)`;
 
 /** Dotted workspace background — matches canvas / HomePage grid */
 export const WORKSPACE_DOT_BACKGROUND: CSSProperties = {

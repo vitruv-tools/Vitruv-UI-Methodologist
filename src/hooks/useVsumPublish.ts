@@ -3,6 +3,7 @@ import { apiService } from '../services/api';
 import { buildFailureFromBuildResponse, buildFailureFromError } from '../utils/buildProblems';
 import { waitForVsumBuild } from '../utils/vsumBuildPolling';
 import type { BuildFailure, VsumVersionResponse } from '../types/vsumBuild';
+import type { PublishStatus } from '../collaboration/document';
 
 export const PUBLISH_FAILED_TITLE = 'Publish failed';
 export const PUBLISH_RUNNING_MESSAGE = 'A publish is already running';
@@ -13,12 +14,20 @@ interface UseVsumPublishOptions {
   readonly enabled: boolean;
   readonly onNotify: (message: string, type: 'info' | 'success' | 'error') => void;
   readonly onFailure: (failure: BuildFailure, title: string) => void;
+  /**
+   * The project's publish status shared by the collaboration server, so that every user sees a
+   * publish someone else started and the version it published. `null` without it.
+   */
+  readonly sharedStatus?: PublishStatus | null;
 }
 
 export interface VsumPublish {
   /** Latest published version; null when nothing was published (or it is still loading). */
   readonly latestVersion: VsumVersionResponse | null;
+  /** Whether a publish runs: started here, or by anyone according to {@link UseVsumPublishOptions.sharedStatus}. */
   readonly publishing: boolean;
+  /** Who started the publish that runs, if someone else did; `null` otherwise. */
+  readonly publishingBy: string | null;
   readonly publish: () => Promise<void>;
 }
 
@@ -28,6 +37,7 @@ export function useVsumPublish({
   enabled,
   onNotify,
   onFailure,
+  sharedStatus = null,
 }: UseVsumPublishOptions): VsumPublish {
   const [latest, setLatest] = useState<{ projectId: number; version: VsumVersionResponse | null } | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -48,6 +58,16 @@ export function useVsumPublish({
     if (!enabled || projectId == null) return;
     void refreshLatest(projectId);
   }, [projectId, enabled, refreshLatest]);
+
+  // Someone published a version other than the one shown: show it. Not before the shown version
+  // loaded, which loads the latest one anyway.
+  const sharedLatestNumber = sharedStatus?.latestVersion ?? null;
+  const shownLatest = latest && latest.projectId === projectId ? latest : null;
+  const shownLatestNumber = shownLatest ? shownLatest.version?.number ?? null : undefined;
+  useEffect(() => {
+    if (!enabled || projectId == null || shownLatestNumber === undefined || sharedLatestNumber === null) return;
+    if (sharedLatestNumber !== shownLatestNumber) void refreshLatest(projectId);
+  }, [enabled, projectId, sharedLatestNumber, shownLatestNumber, refreshLatest]);
 
   /** Problems go to the problems dialog; a failure without problems is a plain error message. */
   const reportFailure = useCallback((failure: BuildFailure) => {
@@ -80,6 +100,11 @@ export function useVsumPublish({
     }
   }, [projectId, publishing, reportFailure, onNotify]);
 
-  const latestVersion = latest && latest.projectId === projectId ? latest.version : null;
-  return { latestVersion, publishing, publish };
+  const othersPublishing = sharedStatus?.running === true;
+  return {
+    latestVersion: shownLatest?.version ?? null,
+    publishing: publishing || othersPublishing,
+    publishingBy: !publishing && othersPublishing ? sharedStatus?.startedBy ?? null : null,
+    publish,
+  };
 }

@@ -68,7 +68,8 @@ function openDiagram(props: Parameters<typeof renderDiagram>[0] = {}) {
   const { container, unmount } = renderDiagram({ ref, ...props });
   const model = () => ref.current!.getModel();
   const classIds = () => model().classes.map(classItem => classItem.id);
-  return { container, unmount, ref, model, classIds };
+  const names = () => model().classes.map(classItem => classItem.name);
+  return { container, unmount, ref, model, classIds, names };
 }
 
 /** Copies classes of the Person/Employee model (Employee inherits from Person), then closes that model. */
@@ -90,14 +91,22 @@ describe('pasting copied classes into another model', () => {
     const target = openDiagram({ ecoreContent: REF_ECORE });
     paste();
 
-    expect(target.classIds()).toEqual(['Order', 'LineItem', 'Person', 'Employee']);
-    expect(target.model().classes[2]).toEqual(expect.objectContaining({
+    expect(target.names()).toEqual(['Order', 'LineItem', 'Person', 'Employee']);
+    const pastedPerson = target.model().classes[2];
+    const pastedEmployee = target.model().classes[3];
+    expect(pastedPerson.id).not.toBe('Person');
+    expect(pastedPerson).toEqual(expect.objectContaining({
       name: 'Person',
-      attributes: [expect.objectContaining({ id: 'Person-0', name: 'name', type: 'String' })],
+      attributes: [expect.objectContaining({ name: 'name', type: 'String' })],
     }));
+    expect(pastedPerson.attributes[0].id).not.toBe('Person-0');
     expect(target.model().relationships).toEqual([
       expect.objectContaining({ id: 'rel-order-lines', sourceId: 'Order', targetId: 'LineItem' }),
-      expect.objectContaining({ sourceId: 'Employee', targetId: 'Person', type: 'inheritance' }),
+      expect.objectContaining({
+        sourceId: pastedEmployee.id,
+        targetId: pastedPerson.id,
+        type: 'inheritance',
+      }),
     ]);
     expect(classBox('Person', target.container)).toHaveAttribute('aria-selected', 'true');
     expect(classBox('Employee', target.container)).toHaveAttribute('aria-selected', 'true');
@@ -111,7 +120,7 @@ describe('pasting copied classes into another model', () => {
     const emptyModel = openDiagram({ ecoreContent: EMPTY_ECORE });
     paste();
 
-    expect(emptyModel.classIds()).toEqual(['Person']);
+    expect(emptyModel.names()).toEqual(['Person']);
   });
 
   it('renames pasted classes whose names already exist in the target model', () => {
@@ -120,10 +129,16 @@ describe('pasting copied classes into another model', () => {
     const target = openDiagram({ ecoreContent: SIMPLE_ECORE });
     paste();
 
-    expect(target.classIds()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    expect(target.names()).toEqual(['Person', 'Employee', 'Person_copy', 'Employee_copy']);
+    const personCopy = target.model().classes.find(classItem => classItem.name === 'Person_copy')!;
+    const employeeCopy = target.model().classes.find(classItem => classItem.name === 'Employee_copy')!;
     expect(target.model().relationships).toEqual([
       expect.objectContaining({ id: 'rel-inherit', sourceId: 'Employee', targetId: 'Person' }),
-      expect.objectContaining({ sourceId: 'Employee_copy', targetId: 'Person_copy', type: 'inheritance' }),
+      expect.objectContaining({
+        sourceId: employeeCopy.id,
+        targetId: personCopy.id,
+        type: 'inheritance',
+      }),
     ]);
   });
 
@@ -137,7 +152,7 @@ describe('pasting copied classes into another model', () => {
     switchToEditor(target.container);
     paste();
 
-    expect(target.classIds()).toEqual(['Order', 'LineItem', 'Person', 'Employee']);
+    expect(target.names()).toEqual(['Order', 'LineItem', 'Person', 'Employee']);
     expect(source.model()).toEqual(sourceBefore);
     expect(source.ref.current!.isDirty()).toBe(false);
   });
@@ -194,7 +209,7 @@ describe('pasting copied classes into another model', () => {
     renderDiagram({ ecoreContent: REF_ECORE, interactive: false });
     paste();
 
-    expect(editor.classIds()).toEqual(['Order', 'LineItem', 'Person']);
+    expect(editor.names()).toEqual(['Order', 'LineItem', 'Person']);
   });
 });
 

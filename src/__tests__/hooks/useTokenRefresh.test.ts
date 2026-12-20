@@ -1,6 +1,6 @@
 import type { Mocked } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { useTokenRefresh } from '../../hooks/useTokenRefresh';
+import { REFRESH_BEFORE_EXPIRY_MS, REFRESH_CHECK_INTERVAL_MS, useTokenRefresh } from '../../hooks/useTokenRefresh';
 import { AuthService, AuthResponse } from '../../services/auth';
 
 // Mock AuthService
@@ -25,10 +25,9 @@ const mockAuthResponse: AuthResponse = {
     'not-before-policy': 0,
 };
 
-const FIVE_MINUTES = 5 * 60 * 1000;
-
 const setTokenExpiry = (msFromNow: number) => {
     localStorage.setItem('auth.access_expires_at', String(Date.now() + msFromNow));
+    localStorage.setItem('auth.refresh_token', 'refresh-token');
 };
 
 describe('useTokenRefresh', () => {
@@ -37,120 +36,85 @@ describe('useTokenRefresh', () => {
         vi.useFakeTimers();
         localStorage.clear();
         vi.clearAllMocks();
+        mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
     });
 
     afterEach(() => {
         vi.useRealTimers();
     });
 
-    describe('setup', () => {
-        it('should not set up refresh if user is not authenticated', () => {
-            mockAuthService.isAuthenticated.mockReturnValue(false);
+    describe('background refresh', () => {
+        it('does nothing without a session', () => {
+            renderHook(() => useTokenRefresh());
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS * 3);
+
+            expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
+        });
+
+        it('does nothing without a refresh token', () => {
+            localStorage.setItem('auth.access_expires_at', String(Date.now() + 1000));
 
             renderHook(() => useTokenRefresh());
 
             expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
         });
 
-        it('should not set up refresh if no token expiry is stored', () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            // No localStorage entry set
+        it('refreshes right away when the access token is about to expire', () => {
+            setTokenExpiry(REFRESH_BEFORE_EXPIRY_MS - 1000);
 
             renderHook(() => useTokenRefresh());
 
-            expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('immediate refresh', () => {
-        it('should refresh immediately if token expires in less than 5 minutes', async () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
-            setTokenExpiry(FIVE_MINUTES - 1000); // expires in ~4:59
-
-            renderHook(() => useTokenRefresh());
-
-            await waitFor(() => {
-                expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(1);
-            });
+            expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(1);
         });
 
-        it('should not refresh immediately if token has more than 5 minutes left', () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
-            setTokenExpiry(FIVE_MINUTES + 10000); // expires in ~5:10
+        it('does not refresh a token with enough time left', () => {
+            setTokenExpiry(4 * 60 * 1000);
 
             renderHook(() => useTokenRefresh());
-
-            expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('interval refresh', () => {
-        it('should refresh token after interval if token is about to expire', async () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
-            setTokenExpiry(FIVE_MINUTES + 10000); // not expiring yet
-
-            renderHook(() => useTokenRefresh());
-
-            // Simulate token now about to expire
-            setTokenExpiry(FIVE_MINUTES - 1000);
-
-            act(() => {
-                vi.advanceTimersByTime(60 * 1000);
-            });
-
-            await waitFor(() => {
-                expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(1);
-            });
-        });
-
-        it('should not refresh if token still has plenty of time during interval', () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
-            setTokenExpiry(FIVE_MINUTES + 60000 * 10); // 10 Minuten statt nur wenige Sekunden Puffer
-
-            renderHook(() => useTokenRefresh());
-
-            act(() => {
-                vi.advanceTimersByTime(60 * 1000);
-            });
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS);
 
             expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
         });
 
-        it('should clear interval if refresh fails during interval', async () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockRejectedValue(new Error('Refresh failed'));
-            setTokenExpiry(FIVE_MINUTES - 1000); // about to expire
-
-            const clearIntervalSpy = vi.spyOn(global, 'clearInterval');
+        it('refreshes once the token gets close to its expiry', () => {
+            setTokenExpiry(REFRESH_BEFORE_EXPIRY_MS + REFRESH_CHECK_INTERVAL_MS / 2);
 
             renderHook(() => useTokenRefresh());
+            expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
 
-            act(() => {
-                vi.advanceTimersByTime(60 * 1000);
-            });
-
-            await waitFor(() => {
-                expect(clearIntervalSpy).toHaveBeenCalled();
-            });
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS);
+            expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(1);
         });
-    });
 
-    describe('cleanup', () => {
-        it('should clear interval on unmount', () => {
-            mockAuthService.isAuthenticated.mockReturnValue(true);
-            mockAuthService.refreshToken.mockResolvedValue(mockAuthResponse);
-            setTokenExpiry(FIVE_MINUTES + 10000);
+        it('starts refreshing for a session that begins after mounting', () => {
+            renderHook(() => useTokenRefresh());
+            setTokenExpiry(REFRESH_BEFORE_EXPIRY_MS - 1000);
 
-            const clearIntervalSpy = vi.spyOn(global, 'clearInterval');
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS);
+
+            expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(1);
+        });
+
+        it('logs a failed background refresh and keeps checking', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockAuthService.refreshToken.mockRejectedValueOnce(new Error('boom'));
+            setTokenExpiry(REFRESH_BEFORE_EXPIRY_MS - 1000);
+
+            renderHook(() => useTokenRefresh());
+            await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith('Automatic token refresh failed:', expect.any(Error)));
+
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS);
+            expect(mockAuthService.refreshToken).toHaveBeenCalledTimes(2);
+        });
+
+        it('stops checking on unmount', () => {
             const { unmount } = renderHook(() => useTokenRefresh());
-
             unmount();
+            setTokenExpiry(REFRESH_BEFORE_EXPIRY_MS - 1000);
 
-            expect(clearIntervalSpy).toHaveBeenCalled();
+            vi.advanceTimersByTime(REFRESH_CHECK_INTERVAL_MS * 2);
+
+            expect(mockAuthService.refreshToken).not.toHaveBeenCalled();
         });
     });
 

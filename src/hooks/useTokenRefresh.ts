@@ -1,64 +1,32 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { AuthService } from '../services/auth';
 
+/** Refresh when the access token has less than this left (Keycloak's default lifespan is 5 min). */
+export const REFRESH_BEFORE_EXPIRY_MS = 60 * 1000;
+export const REFRESH_CHECK_INTERVAL_MS = 30 * 1000;
+
+function refreshIfExpiringSoon(): void {
+  const accessExpiresAt = Number.parseInt(localStorage.getItem('auth.access_expires_at') ?? '', 10);
+  if (!Number.isFinite(accessExpiresAt) || !localStorage.getItem('auth.refresh_token')) {
+    return;
+  }
+  if (accessExpiresAt - Date.now() < REFRESH_BEFORE_EXPIRY_MS) {
+    AuthService.refreshToken().catch((error) => {
+      // A background operation: callers that need a token refresh again on demand.
+      console.error('Automatic token refresh failed:', error);
+    });
+  }
+}
+
+/**
+ * Keeps the access token fresh while the app is open, also after signing in without a reload,
+ * so that synchronous readers (WebSockets) get a valid token.
+ */
 export function useTokenRefresh() {
-  const refreshIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
   useEffect(() => {
-    // Set up automatic token refresh
-    const setupTokenRefresh = () => {
-      const accessExpiresAt = localStorage.getItem('auth.access_expires_at');
-      if (!accessExpiresAt) return;
-
-      const expirationTime = Number.parseInt(accessExpiresAt, 10);
-      const now = Date.now();
-      const timeUntilExpiry = expirationTime - now;
-
-      // If token expires in less than 5 minutes, refresh immediately
-      if (timeUntilExpiry < 5 * 60 * 1000) {
-        AuthService.refreshToken().catch((error) => {
-          console.error('Initial token refresh failed:', error);
-          // Don't throw - this is a background operation
-        });
-      }
-
-      // Set up interval to check token every minute
-      refreshIntervalRef.current = setInterval(async () => {
-        const currentExpiresAt = localStorage.getItem('auth.access_expires_at');
-        if (!currentExpiresAt) return;
-
-        const currentExpirationTime = Number.parseInt(currentExpiresAt, 10);
-        const currentTime = Date.now();
-        const currentTimeUntilExpiry = currentExpirationTime - currentTime;
-
-        // Refresh token if it expires in less than 5 minutes
-        if (currentTimeUntilExpiry < 5 * 60 * 1000) {
-          try {
-            await AuthService.refreshToken();
-          } catch (error) {
-            console.error('Automatic token refresh failed:', error);
-            // If refresh fails, clear the interval
-            if (refreshIntervalRef.current) {
-              clearInterval(refreshIntervalRef.current);
-              refreshIntervalRef.current = null;
-            }
-          }
-        }
-      }, 60 * 1000); // Check every minute
-    };
-
-    // Only set up refresh if user is authenticated
-    if (AuthService.isAuthenticated()) {
-      setupTokenRefresh();
-    }
-
-    // Cleanup function
-    return () => {
-      if (refreshIntervalRef.current) {
-        clearInterval(refreshIntervalRef.current);
-        refreshIntervalRef.current = null;
-      }
-    };
+    refreshIfExpiringSoon();
+    const interval = setInterval(refreshIfExpiringSoon, REFRESH_CHECK_INTERVAL_MS);
+    return () => clearInterval(interval);
   }, []);
 
   // Function to manually refresh token
@@ -85,4 +53,4 @@ export function useTokenRefresh() {
     refreshToken,
     getValidToken,
   };
-} 
+}

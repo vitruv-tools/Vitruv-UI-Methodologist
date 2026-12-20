@@ -14,29 +14,9 @@ vi.mock('../../../services/api', () => ({
   },
 }));
 
-vi.mock('../../../hooks/useChangePassword', () => ({
-  useChangePassword: () => ({
-    isOpen: false,
-    open: vi.fn(),
-    close: vi.fn(),
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-    setCurrentPassword: vi.fn(),
-    setNewPassword: vi.fn(),
-    setConfirmPassword: vi.fn(),
-    validation: null,
-    isConfirmValid: true,
-    isChanging: false,
-    error: null,
-    success: false,
-    handleSubmit: vi.fn(),
-    canSubmit: false,
-  }),
-}));
-
-vi.mock('../../../components/ui/BoundChangePasswordModal', () => ({
-  BoundChangePasswordModal: () => null,
+const mockStartPasswordChange = vi.fn();
+vi.mock('../../../services/auth', () => ({
+  startPasswordChange: () => mockStartPasswordChange(),
 }));
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
@@ -186,9 +166,22 @@ describe('ProfileView', () => {
     expect(screen.getByText(/Server error/i)).toBeInTheDocument();
   });
 
-  it('shows Change password button', async () => {
+  it('shows the e-mail status from the signed-in user, not the backend\'s old flag', async () => {
+    render(<ProfileView user={{ ...mockUser, emailVerified: false }} />);
+    await settleUserInfo({ ...profileData, verified: true });
+    expect(screen.getByText('✗ Not verified')).toBeInTheDocument();
+  });
+
+  it('shows a confirmed e-mail address as verified', async () => {
+    render(<ProfileView user={mockUser} />);
+    await settleUserInfo({ ...profileData, verified: false });
+    expect(screen.getByText('✓ Verified')).toBeInTheDocument();
+  });
+
+  it('opens the password change at Keycloak', async () => {
     await renderProfileView();
-    expect(screen.getByText(/Change password/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Change password/i }));
+    expect(mockStartPasswordChange).toHaveBeenCalledTimes(1);
   });
 
   it('shows an appearance control to stay in light or continue in dark', async () => {

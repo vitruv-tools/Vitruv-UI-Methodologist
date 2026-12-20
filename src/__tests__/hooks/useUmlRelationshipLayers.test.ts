@@ -8,6 +8,7 @@ import type {
   UmlDiagramClass,
 } from '../../components/canvas/umlDiagramTypes';
 import { useUmlRelationshipLayers } from '../../hooks/useUmlRelationshipLayers';
+import { buildUmlEdgeRoutes } from '../../utils/umlEdgeRoutes';
 
 vi.mock('../../components/canvas/umlDiagramLayoutGeometry', async () => {
   const actual = await vi.importActual<any>(
@@ -64,6 +65,22 @@ describe('useUmlRelationshipLayers', () => {
     vi.clearAllMocks();
   });
 
+  it('shortens only the end with the composition diamond', () => {
+    const classes = [createClass('A', 0, 0), createClass('B', 0, 400)];
+    const relationships = [{ ...createRelationship('comp', 'A', 'B'), type: 'composition' as const }];
+
+    const { result } = renderHook(() => useUmlRelationshipLayers({
+      parallelRelationships: relationships,
+      classes,
+      offsetX: 0,
+      offsetY: 0,
+    }));
+
+    const [layout] = result.current.edgeLayouts;
+    expect(layout.drawP1).not.toEqual(layout.p1);
+    expect(layout.drawP2).toEqual(layout.p2);
+  });
+
   it('builds endpoint, inset, and bridge layouts while omitting missing endpoints', () => {
     const classes = [
       createClass('A', 0, 0),
@@ -88,7 +105,9 @@ describe('useUmlRelationshipLayers', () => {
       'cross-a',
       'cross-b',
     ]);
-    expect(result.current.edgeLayouts[0].drawP1).not.toEqual(
+    // An association has its arrowhead at the target: only that end is shortened, the line
+    // ends under the arrowhead and the source end runs up to its box.
+    expect(result.current.edgeLayouts[0].drawP1).toEqual(
       result.current.edgeLayouts[0].p1,
     );
     expect(result.current.edgeLayouts[0].drawP2).not.toEqual(
@@ -161,6 +180,52 @@ describe('useUmlRelationshipLayers', () => {
     expect(mockedGetUmlMultiplicityPosition.mock.calls[0][5]).toBe(false);
     expect(mockedGetUmlMultiplicityPosition.mock.calls[1][4]).toBe('end');
     expect(mockedGetUmlMultiplicityPosition.mock.calls[1][5]).toBe(true);
+  });
+
+  it('follows a stored orthogonal route while both classes stay in place', () => {
+    const relationships = [
+      createRelationship('routed', 'A', 'B', { targetMultiplicity: '1' }),
+    ];
+    const classes = [createClass('A', 0, 300), createClass('B', 200, 0)];
+    const rectOf = (id: string) => {
+      const classItem = classes.find(c => c.id === id)!;
+      return { x: classItem.x, y: classItem.y, width: 190, height: 80 };
+    };
+    const route = [{ x: 95, y: 300 }, { x: 95, y: 200 }, { x: 295, y: 200 }, { x: 295, y: 80 }];
+    const edgeRoutes = buildUmlEdgeRoutes(relationships, new Map([['routed', route]]), rectOf);
+
+    const { result, rerender } = renderHook(
+      ({ currentClasses }) => useUmlRelationshipLayers({
+        parallelRelationships: relationships,
+        classes: currentClasses,
+        offsetX: 10,
+        offsetY: 20,
+        edgeRoutes,
+        getBoxHeight: () => 80,
+      }),
+      { initialProps: { currentClasses: classes } },
+    );
+
+    const layout = result.current.edgeLayouts[0];
+    expect(layout.routed).toBe(true);
+    expect(layout.p1).toEqual({ x: 105, y: 320 });
+    expect(layout.p2).toEqual({ x: 305, y: 100 });
+    expect(layout.points).toHaveLength(4);
+    expect(layout.drawP1).toEqual({ x: 105, y: 320 });
+    // The arrowhead (18px) covers the shortened target end.
+    expect(layout.drawP2).toEqual({ x: 305, y: 116 });
+    // The minimap gets the same route, from border to border, with its bends.
+    expect(result.current.minimapEdges[0].points).toEqual([
+      { x: 105, y: 320 }, { x: 105, y: 220 }, { x: 305, y: 220 }, { x: 305, y: 100 },
+    ]);
+    expect(layout.endSegment).toEqual([{ x: 305, y: 220 }, { x: 305, y: 100 }]);
+    // The target multiplicity is placed along the last segment, into the target box.
+    const endCall = mockedGetUmlMultiplicityPosition.mock.calls.find(call => call[4] === 'end')!;
+    expect(endCall.slice(0, 4)).toEqual([305, 220, 305, 100]);
+
+    rerender({ currentClasses: [createClass('A', 40, 300), classes[1]] });
+    expect(result.current.edgeLayouts[0].routed).toBe(false);
+    expect(result.current.edgeLayouts[0].points).toHaveLength(2);
   });
 
   it('tracks focused relationship hover state', () => {

@@ -11,8 +11,10 @@ import {
   readViewTypeAngles,
   toViewRequests,
   viewTypesFromRemote,
+  viewTypesFromShared,
   writeLegacyViewTypes,
   writeViewTypeAngles,
+  type SharedViewSnapshot,
   type ViewType,
   type ViewTypeMetamodelRef,
   type ViewTypeScope,
@@ -25,6 +27,19 @@ export interface ViewSyncBase {
   metaModelRelationRequests: MetaModelRelationRequest[] | null;
 }
 
+/**
+ * The views of the shared project. While this is set, creating and deleting a view is written
+ * into it, and the circle follows it, instead of saving the view list through sync-changes.
+ * A sync-changes from one browser would change the backend without telling the others.
+ */
+export interface SharedViewsApi {
+  read(): SharedViewSnapshot[];
+  subscribe(listener: (views: SharedViewSnapshot[]) => void): () => void;
+  /** Returns the new view's key, or `null` if the project is not ready. */
+  addView(input: { name: string; description?: string; fileStorageId: number; metaModelIds: number[] }): string | null;
+  removeView(key: string): void;
+}
+
 export interface AddViewTypeInput {
   label: string;
   scope: ViewTypeScope;
@@ -35,6 +50,22 @@ export interface AddViewTypeInput {
 }
 
 const emptySyncBase = (): ViewSyncBase => ({ metaModelIds: [], metaModelRelationRequests: null });
+
+/** The shared views of a collaboration session, or nothing when the canvas works on its own. */
+export function sharedViewsFromCollaboration(collaboration: {
+  readViews(): SharedViewSnapshot[];
+  onViewsChange(listener: (views: SharedViewSnapshot[]) => void): () => void;
+  addView(input: { name: string; description?: string; fileStorageId: number; metaModelIds: number[] }): string | null;
+  removeView(key: string): void;
+} | undefined): SharedViewsApi | undefined {
+  if (!collaboration) return undefined;
+  return {
+    read: () => collaboration.readViews(),
+    subscribe: (listener) => collaboration.onViewsChange(listener),
+    addView: (input) => collaboration.addView(input),
+    removeView: (key) => collaboration.removeView(key),
+  };
+}
 
 function generateId() {
   return `vt-${crypto.randomUUID()}`;
@@ -71,6 +102,7 @@ function rememberAngles(vsumId: string, viewTypes: ViewType[]): void {
 export function useViewTypes(
   vsumId: string | undefined,
   getSyncBase: () => ViewSyncBase = emptySyncBase,
+  shared?: SharedViewsApi,
 ) {
   const [viewTypes, setViewTypes] = useState<ViewType[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -79,6 +111,8 @@ export function useViewTypes(
   const getSyncBaseRef = useRef(getSyncBase);
   getSyncBaseRef.current = getSyncBase;
   const migrationInFlight = useRef(false);
+  const sharedRef = useRef(shared);
+  sharedRef.current = shared;
 
   const applyRemote = useCallback((views: VsumView[], previous: ViewType[]) => {
     if (!vsumId) return [] as ViewType[];
@@ -113,6 +147,21 @@ export function useViewTypes(
       setIsLoaded(false);
       return;
     }
+    if (shared) {
+      let cancelled = false;
+      const apply = (views?: SharedViewSnapshot[]) => {
+        if (cancelled) return;
+        const current = views ?? shared.read();
+        setViewTypes(prev => viewTypesFromShared(current, readViewTypeAngles(vsumId), prev));
+        setIsLoaded(true);
+      };
+      apply();
+      const stop = shared.subscribe(apply);
+      return () => {
+        cancelled = true;
+        stop();
+      };
+    }
     let cancelled = false;
     setIsLoaded(false);
     Promise.resolve(apiService.getVsumDetails(vsumId))
@@ -134,7 +183,7 @@ export function useViewTypes(
         }
       });
     return () => { cancelled = true; };
-  }, [applyRemote, vsumId]);
+  }, [applyRemote, shared, vsumId]);
 
   const addViewType = useCallback(async (input: AddViewTypeInput) => {
     if (!vsumId) return;
@@ -146,6 +195,34 @@ export function useViewTypes(
     const importUris = metamodels.map(model => model.nsUri).filter((uri): uri is string => Boolean(uri));
     const query = buildNeoJoinSkeleton(input.label, importUris);
     const fileId = await createNeoJoinFile(query, input.label);
+    const project = sharedRef.current;
+    if (project) {
+      const key = project.addView({
+        name: input.label,
+        fileStorageId: fileId,
+        metaModelIds: metamodels.map(model => model.sourceId),
+      });
+      if (!key) throw new Error('The shared project is not ready for a new view');
+      setViewTypes(prev => {
+        const createdView: ViewType = {
+          id: key,
+          label: input.label,
+          scope: metamodels.length > 1 ? 'multi' : 'single',
+          angle: input.angle,
+          linkedNodeIds: input.linkedNodeIds,
+          metaModelSourceIds: metamodels.map(model => model.sourceId),
+          editable: input.editable,
+          query,
+          fileId,
+        };
+        const next = prev.some(vt => vt.id === key)
+          ? prev.map(vt => vt.id === key ? { ...vt, ...createdView } : vt)
+          : [...prev, createdView];
+        rememberAngles(vsumId, next);
+        return next;
+      });
+      return;
+    }
     const created: ViewType = {
       id: generateId(),
       label: input.label,
@@ -169,6 +246,16 @@ export function useViewTypes(
   }, [isLoaded, syncViewList, vsumId]);
 
   const deleteViewType = useCallback(async (id: string) => {
+    const project = sharedRef.current;
+    if (project) {
+      project.removeView(id);
+      setViewTypes(prev => {
+        const next = prev.filter(vt => vt.id !== id);
+        if (vsumId) rememberAngles(vsumId, next);
+        return next;
+      });
+      return;
+    }
     const next = viewTypesRef.current.filter(vt => vt.id !== id);
     setViewTypes(next);
     if (vsumId) rememberAngles(vsumId, next);
@@ -227,6 +314,27 @@ export function useViewTypes(
         };
         return created;
       }));
+      const project = sharedRef.current;
+      if (project) {
+        for (const created of uploaded) {
+          if (typeof created.fileId !== 'number') continue;
+          const key = project.addView({
+            name: created.label,
+            fileStorageId: created.fileId,
+            metaModelIds: created.metaModelSourceIds ?? [],
+          });
+          if (!key) continue;
+          setViewTypes(prev => {
+            const next = prev.map(vt => vt.id === key
+              ? { ...vt, angle: created.angle, editable: created.editable, query: created.query }
+              : vt);
+            rememberAngles(vsumId, next);
+            return next;
+          });
+        }
+        writeLegacyViewTypes(vsumId, stillWaiting);
+        return;
+      }
       const next = [...base, ...uploaded];
       setViewTypes(next);
       rememberAngles(vsumId, next);

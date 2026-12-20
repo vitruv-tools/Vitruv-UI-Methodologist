@@ -1,4 +1,3 @@
-import type { Mock } from 'vitest';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -25,7 +24,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
 
 vi.mock('../../../services/auth', () => ({
   AuthService: {
-    signOut: vi.fn(),
+    logout: vi.fn(),
   },
 }));
 
@@ -70,7 +69,6 @@ const renderAccountMenu = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (AuthService.signOut as Mock).mockReturnValue(new Promise<void>(() => undefined));
 });
 
 describe('CanvasAccountMenu', () => {
@@ -123,12 +121,12 @@ describe('CanvasAccountMenu', () => {
     expect(screen.queryByRole('dialog', { name: 'Profile' })).not.toBeInTheDocument();
   });
 
-  it('keeps the logout label and invokes AuthService.signOut', () => {
+  it('keeps the logout label and signs out at Keycloak', () => {
     renderAccountMenu();
 
     fireEvent.click(screen.getByRole('button', { name: 'My account' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
 
-    expect(AuthService.signOut).toHaveBeenCalledTimes(1);
+    expect(AuthService.logout).toHaveBeenCalledTimes(1);
   });
 });

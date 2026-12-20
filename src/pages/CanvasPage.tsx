@@ -59,6 +59,7 @@ import {
   type CanvasUmlPanelLoadErrorMessage,
 } from '../hooks/useCanvasUmlPanels';
 import { UnsavedTabCloseDialog } from '../components/canvas/UnsavedTabCloseDialog';
+import { ProductTour } from '../components/tour/ProductTour';
 import { CanvasTabSession, OpenCanvasTab } from '../types/canvasTab';
 import { createCanvasTabInstanceId } from '../utils/canvasTabId';
 import {
@@ -98,7 +99,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
-import { canvasCollaborationProps, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -234,8 +235,8 @@ async function syncVsumApiRole(
 
 interface HydrateCanvasWorkspaceParams {
   details: VsumDetails;
-  forInstanceId?: string;
-  activeInstanceId: string | null;
+  /** True once this load no longer matters, e.g. because the page was left. */
+  isStale: () => boolean;
   flowCanvasRef: React.RefObject<{
     getNodes?: () => Node[];
     getEdges?: () => Edge[];
@@ -251,11 +252,22 @@ interface HydrateCanvasWorkspaceParams {
   setPublicLibraryModels: React.Dispatch<React.SetStateAction<DrawerModel[]>>;
 }
 
+/**
+ * Whether a hydration should stop: its tab is no longer the active one, or the page was left.
+ * Reads the refs on every check, since both can change while the files load.
+ */
+function hydrationStaleCheck(
+  forInstanceId: string | undefined,
+  activeInstanceIdRef: React.RefObject<string | null>,
+  pageMountedRef: React.RefObject<boolean>,
+): () => boolean {
+  return () => !pageMountedRef.current || isStaleTabLoad(forInstanceId, activeInstanceIdRef.current);
+}
+
 async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Promise<boolean> {
   const {
     details,
-    forInstanceId,
-    activeInstanceId,
+    isStale,
     flowCanvasRef,
     canvasMode,
     setConstraintsNodes,
@@ -265,14 +277,12 @@ async function hydrateCanvasWorkspace(params: HydrateCanvasWorkspaceParams): Pro
     setMyLibraryModels,
     setPublicLibraryModels,
   } = params;
-  const isStale = () => isStaleTabLoad(forInstanceId, activeInstanceId);
-
   const { myModels, publicModels } = await fetchLibraryDrawerModels();
   setMyLibraryModels(myModels);
   setPublicLibraryModels(publicModels);
   if (isStale()) return false;
 
-  await dispatchWorkspaceMetaModels(details.metaModels || []);
+  await dispatchWorkspaceMetaModels(details.metaModels || [], isStale);
   if (isStale()) return false;
 
   await waitForMetaModelsOnCanvas(
@@ -330,6 +340,11 @@ async function loadOpenCanvasTab(
       loadingTabRef.current = null;
     }
   }
+}
+
+/** The tool column is on the modeling and views canvases, not on the full-page overlays. */
+function showsCanvasSidebar(mode: CanvasMode): boolean {
+  return mode !== 'constraints' && mode !== 'metrics';
 }
 
 // ── CanvasPage ────────────────────────────────────────────────────────────────
@@ -449,6 +464,14 @@ export const CanvasPage: React.FC = () => {
   openTabsRef.current = openTabs;
   const activeInstanceIdRef = useRef(activeInstanceId);
   activeInstanceIdRef.current = activeInstanceId;
+  /** False once the page was left, so a project still loading stops adding boxes. */
+  const pageMountedRef = useRef(true);
+  useEffect(() => {
+    pageMountedRef.current = true;
+    return () => {
+      pageMountedRef.current = false;
+    };
+  }, []);
   const loadingTabRef = useRef<string | null>(null);
   /** Tab the tab-switch effect last restored or loaded. */
   const shownInstanceIdRef = useRef<string | null>(null);
@@ -555,11 +578,12 @@ export const CanvasPage: React.FC = () => {
     });
   }, [validationProblems, canvasBuildProblems]);
 
-  const { latestVersion, publishing, publish } = useVsumPublish({
+  const { latestVersion, publishing, publishingBy, publish } = useVsumPublish({
     projectId: activeProjectId,
     enabled: effectiveVsumRole != null,
     onNotify: showPopup,
     onFailure: showBuildFailure,
+    sharedStatus: sharedPublishStatus(collaboration),
   });
   // The version label is only a button while there is a published version.
   const openLatestVersion = useCallback(() => openPublishedVersion(activeProjectId), [activeProjectId]);
@@ -1181,8 +1205,7 @@ export const CanvasPage: React.FC = () => {
 
       const hydrated = await hydrateCanvasWorkspace({
         details,
-        forInstanceId,
-        activeInstanceId: activeInstanceIdRef.current,
+        isStale: hydrationStaleCheck(forInstanceId, activeInstanceIdRef, pageMountedRef),
         flowCanvasRef,
         canvasMode: canvasModeRef.current,
         setConstraintsNodes,
@@ -1753,6 +1776,7 @@ export const CanvasPage: React.FC = () => {
   }, [activeProjectId, activeInstanceId, loadVsum]);
 
   const canvasProps = canvasCollaborationProps(collaboration, isViewOnly, handleSaveChanges);
+  const sidebarVisible = showsCanvasSidebar(canvasMode);
   const shouldRenderCanvasShell =
     projectLoadState.status === 'loading' ||
     projectLoadState.status === 'hydrating' ||
@@ -1868,8 +1892,8 @@ export const CanvasPage: React.FC = () => {
         onClose={() => handleCanvasModeChange('modeling')}
       />
 
-      {/* Left sidebar toolbar */}
-      {canvasMode !== 'constraints' && canvasMode !== 'metrics' && <CanvasSidebarToolbar
+      {/* Left sidebar toolbar. Hidden on the full-page constraints and metrics views. */}
+      {sidebarVisible && <CanvasSidebarToolbar
         readOnly={isViewOnly}
         addReactionMode={addReactionMode}
         onToggleReactionMode={() => setAddReactionMode(v => !v)}
@@ -1895,6 +1919,7 @@ export const CanvasPage: React.FC = () => {
       />}
 
       <CanvasProjectControls
+        avoidSidebar={sidebarVisible}
         readOnly={isViewOnly}
         sharedByLabel={
           isSharedAccess && displayProjectSharer
@@ -1923,6 +1948,7 @@ export const CanvasPage: React.FC = () => {
         onShowValidationProblems={() => setShowValidationProblems(true)}
         onPublish={() => { void publish(); }}
         publishing={publishing}
+        publishingBy={publishingBy}
         latestVersionLabel={formatVersionLabel(latestVersion)}
         onOpenLatestVersion={openLatestVersion}
       />
@@ -1986,6 +2012,16 @@ export const CanvasPage: React.FC = () => {
         onClose={() => setShowValidationProblems(false)}
         onOpenProblem={handleOpenBuildProblem}
       />
+
+      {/* First-visit tour of the project page; hidden while Constraints or Metrics cover the canvas. */}
+      {shownState.status === 'ready' && (
+        <ProductTour
+          key={isViewOnly ? 'viewer' : 'editor'}
+          readOnly={isViewOnly}
+          autoStart={canvasMode === 'modeling'}
+          suspended={canvasMode === 'constraints' || canvasMode === 'metrics'}
+        />
+      )}
 
       {/* Popup notification */}
       {popup && (

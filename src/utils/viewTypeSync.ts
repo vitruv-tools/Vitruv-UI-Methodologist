@@ -135,6 +135,52 @@ export function viewTypeFromRemote(
   };
 }
 
+/** A view as the shared project document has it. */
+export interface SharedViewSnapshot {
+  key: string;
+  backendId: number | null;
+  name: string;
+  description: string;
+  fileStorageId: number | null;
+  metaModelIds: number[];
+}
+
+/**
+ * View types from the shared document. The angle stays on this machine. A view that was just
+ * created keeps the query and the angle it was given, matched by its key, file or name.
+ */
+export function viewTypesFromShared(
+  views: SharedViewSnapshot[],
+  angles: Record<string, number>,
+  previous: ViewType[] = [],
+): ViewType[] {
+  return views.map((view, index) => {
+    const match = previous.find(vt =>
+      vt.id === view.key
+      || (view.backendId != null && (vt.backendId === view.backendId || vt.id === String(view.backendId)))
+      || (view.fileStorageId != null && vt.fileId === view.fileStorageId)
+      || (view.name.trim() !== '' && vt.label === view.name.trim()));
+    const angle = angles[view.key]
+      ?? (view.backendId != null ? angles[String(view.backendId)] : undefined)
+      ?? (match ? angles[match.id] : undefined)
+      ?? match?.angle
+      ?? defaultViewAngle(index);
+    return {
+      id: view.key,
+      backendId: view.backendId,
+      label: view.name.trim() || match?.label || `View ${view.key}`,
+      scope: scopeForSourceIds(view.metaModelIds, match?.scope),
+      angle,
+      linkedNodeIds: match?.linkedNodeIds ?? [],
+      metaModelSourceIds: view.metaModelIds,
+      editable: match?.editable ?? false,
+      query: match?.query,
+      fileId: view.fileStorageId,
+      ...(match?.fileName ? { fileName: match.fileName } : {}),
+    };
+  });
+}
+
 export function viewTypesFromRemote(views: VsumView[], angles: Record<string, number>, previous: ViewType[] = []): ViewType[] {
   return views.map((view, index) => {
     const match = previous.find(vt =>

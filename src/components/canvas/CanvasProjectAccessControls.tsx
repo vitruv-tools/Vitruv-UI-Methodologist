@@ -168,7 +168,7 @@ export const CanvasProjectAccessControls: React.FC<CanvasProjectAccessControlsPr
   const closeMembersPanel = useCallback(() => setShowAccounts(false), []);
 
   return (
-    <div ref={wrapRef} style={{ ...rightPillStyle, padding: '0 10px', gap: 0, position: 'absolute' }}>
+    <div ref={wrapRef} data-tour="people" style={{ ...rightPillStyle, padding: '0 10px', gap: 0, position: 'absolute' }}>
       <CollaboratorStackButton
         members={stackAvatars.map(member => ({
           id: member.id,
@@ -250,6 +250,7 @@ const ShareBtn: React.FC<{ onClick: () => void }> = ({ onClick }) => {
     <button
       type="button"
       title="Share project — add viewers or members"
+      data-tour="share"
       onClick={onClick}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}

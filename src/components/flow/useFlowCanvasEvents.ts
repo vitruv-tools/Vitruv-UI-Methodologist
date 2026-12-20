@@ -95,24 +95,33 @@ export function useEdgeControlPointEvents({
 interface WorkspaceLayoutEventOptions {
   autoLayoutEcoreBoxes: () => void;
   fitEcoreWorkspace: () => void;
+  /** Pans the canvas to the metamodel box with this node id. */
+  revealEcoreNode?: (nodeId: string) => void;
 }
 
 /** Toolbar buttons outside this subtree trigger layout via window events. */
 export function useWorkspaceLayoutEvents({
   autoLayoutEcoreBoxes,
   fitEcoreWorkspace,
+  revealEcoreNode,
 }: WorkspaceLayoutEventOptions): void {
   useEffect(() => {
     const handleAutoLayout = () => autoLayoutEcoreBoxes();
     const handleFitEcore = () => fitEcoreWorkspace();
+    const handleReveal = (event: Event) => {
+      const nodeId = (event as CustomEvent<{ nodeId?: string }>).detail?.nodeId;
+      if (nodeId) revealEcoreNode?.(nodeId);
+    };
 
     globalThis.addEventListener('vitruv.autoLayoutWorkspace', handleAutoLayout as EventListener);
     globalThis.addEventListener('vitruv.fitEcoreWorkspace', handleFitEcore as EventListener);
+    globalThis.addEventListener('vitruv.revealEcoreNode', handleReveal);
     return () => {
+      globalThis.removeEventListener('vitruv.revealEcoreNode', handleReveal);
       globalThis.removeEventListener('vitruv.autoLayoutWorkspace', handleAutoLayout as EventListener);
       globalThis.removeEventListener('vitruv.fitEcoreWorkspace', handleFitEcore as EventListener);
     };
-  }, [autoLayoutEcoreBoxes, fitEcoreWorkspace]);
+  }, [autoLayoutEcoreBoxes, fitEcoreWorkspace, revealEcoreNode]);
 }
 
 interface ReactionEdgeCreationEventOptions {
