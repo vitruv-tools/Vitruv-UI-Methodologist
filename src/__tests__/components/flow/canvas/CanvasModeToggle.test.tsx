@@ -9,14 +9,13 @@ describe('CanvasModeToggle', () => {
       <CanvasModeToggle
         activeCanvasMode="modeling"
         onSelectMode={onSelectMode}
-        readOnly={false}
         {...props}
       />,
     );
     return { onSelectMode };
   };
 
-  it('offers all four modes when editing is allowed', () => {
+  it('offers all four modes', () => {
     setup();
 
     expect(screen.getByRole('button', { name: /modeling/i })).toBeInTheDocument();
@@ -25,13 +24,12 @@ describe('CanvasModeToggle', () => {
     expect(screen.getByRole('button', { name: /metrics/i })).toBeInTheDocument();
   });
 
-  it('hides Constraints for read-only viewers', () => {
-    setup({ readOnly: true });
+  it('reports Constraints as the selected mode', () => {
+    const { onSelectMode } = setup();
 
-    expect(screen.queryByRole('button', { name: /constraints/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /modeling/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /views/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /metrics/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /constraints/i }));
+
+    expect(onSelectMode).toHaveBeenCalledWith('constraints');
   });
 
   it('reports the selected mode', () => {

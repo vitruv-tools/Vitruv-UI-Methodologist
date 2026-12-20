@@ -34,7 +34,6 @@ describe('useCanvasModeState', () => {
 
     const { result } = renderHook(() => useCanvasModeState({
       projectId: 7,
-      isViewOnly: false,
       getCanvasNodes: () => [],
     }));
 
@@ -47,7 +46,6 @@ describe('useCanvasModeState', () => {
     const getCanvasNodes = vi.fn(() => canvasNodes);
     const { result } = renderHook(() => useCanvasModeState({
       projectId: 7,
-      isViewOnly: false,
       getCanvasNodes,
     }));
 
@@ -64,7 +62,6 @@ describe('useCanvasModeState', () => {
   it('clears highlight and filter state when switching back to modeling', () => {
     const { result } = renderHook(() => useCanvasModeState({
       projectId: 7,
-      isViewOnly: false,
       getCanvasNodes: () => canvasNodes,
     }));
 
@@ -83,39 +80,6 @@ describe('useCanvasModeState', () => {
     expect(mockWriteStoredCanvasMode).toHaveBeenCalledWith(7, 'modeling');
   });
 
-  it('prevents view-only users from switching to constraints', () => {
-    const getCanvasNodes = vi.fn(() => canvasNodes);
-    const { result } = renderHook(() => useCanvasModeState({
-      projectId: 7,
-      isViewOnly: true,
-      getCanvasNodes,
-    }));
-    mockWriteStoredCanvasMode.mockClear();
-
-    act(() => {
-      result.current.handleCanvasModeChange('constraints');
-    });
-
-    expect(result.current.canvasMode).toBe('modeling');
-    expect(result.current.canvasModeRef.current).toBe('modeling');
-    expect(getCanvasNodes).not.toHaveBeenCalled();
-    expect(mockWriteStoredCanvasMode).not.toHaveBeenCalled();
-  });
-
-  it('coerces stored constraints mode for a view-only project', () => {
-    mockReadStoredCanvasMode.mockReturnValue('constraints');
-
-    const { result } = renderHook(() => useCanvasModeState({
-      projectId: 7,
-      isViewOnly: true,
-      getCanvasNodes: () => [],
-    }));
-
-    expect(result.current.canvasMode).toBe('modeling');
-    expect(result.current.canvasModeRef.current).toBe('modeling');
-    expect(mockWriteStoredCanvasMode).toHaveBeenCalledWith(7, 'modeling');
-  });
-
   it('loads the stored mode when the project changes', () => {
     mockReadStoredCanvasMode.mockImplementation(projectId => (
       projectId === 8 ? 'constraints' : 'modeling'
@@ -124,7 +88,6 @@ describe('useCanvasModeState', () => {
     const { result, rerender } = renderHook(
       ({ projectId }) => useCanvasModeState({
         projectId,
-        isViewOnly: false,
         getCanvasNodes,
       }),
       { initialProps: { projectId: 7 } },
@@ -141,7 +104,6 @@ describe('useCanvasModeState', () => {
     mockReadStoredCanvasMode.mockReturnValue('views');
     const { result } = renderHook(() => useCanvasModeState({
       projectId: 7,
-      isViewOnly: false,
       getCanvasNodes: () => canvasNodes,
     }));
 
@@ -166,7 +128,6 @@ describe('useCanvasModeState', () => {
     const getViewTypes = vi.fn(() => viewTypes);
     const { result } = renderHook(() => useCanvasModeState({
       projectId: 7,
-      isViewOnly: false,
       getCanvasNodes,
       getCanvasEdges,
       getViewTypes,

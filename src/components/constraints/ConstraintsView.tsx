@@ -598,7 +598,7 @@ function autoOpenedRule(prev: ConstraintRule | null, ruleSets: RuleSet[]): Const
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () => void; onDelete: () => void }> = ({ rule, selected, onClick, onDelete }) => {
+const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () => void; onDelete?: () => void }> = ({ rule, selected, onClick, onDelete }) => {
   const [hov, setHov] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -642,41 +642,43 @@ const RuleRow: React.FC<{ rule: ConstraintRule; selected: boolean; onClick: () =
           {rule.name}
         </span>
       </button>
-      <div ref={menuRef} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)' }}>
-        <button type="button"
-          onClick={e => { e.stopPropagation(); setMenuOpen(o => !o); }}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: T.muted, borderRadius: 4, display: 'flex', alignItems: 'center' }}
-          title="Options"
-        >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
-        </button>
-        {menuOpen && (
-          <div
-            style={{
-              position: 'absolute', right: 0, top: '100%', zIndex: 50,
-              background: T.surface, border: `1px solid ${T.border}`,
-              borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
-              minWidth: 140, padding: '4px 0',
-            }}
+      {onDelete && (
+        <div ref={menuRef} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)' }}>
+          <button type="button"
+            onClick={e => { e.stopPropagation(); setMenuOpen(o => !o); }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: T.muted, borderRadius: 4, display: 'flex', alignItems: 'center' }}
+            title="Options"
           >
-            <button type="button"
-              onClick={() => { setMenuOpen(false); onDelete(); }}
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+          </button>
+          {menuOpen && (
+            <div
               style={{
-                display: 'flex', alignItems: 'center', gap: 8,
-                width: '100%', padding: '8px 14px', background: 'none', border: 'none',
-                cursor: 'pointer', fontSize: 13, color: '#dc2626', textAlign: 'left',
+                position: 'absolute', right: 0, top: '100%', zIndex: 50,
+                background: T.surface, border: `1px solid ${T.border}`,
+                borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+                minWidth: 140, padding: '4px 0',
               }}
-              onMouseEnter={e => (e.currentTarget.style.background = '#fef2f2')}
-              onMouseLeave={e => (e.currentTarget.style.background = 'none')}
             >
-              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="3,6 5,6 21,6"/><path d="M19,6l-1,14a2,2,0,0,1-2,2H8a2,2,0,0,1-2-2L5,6"/><path d="M10,11v6"/><path d="M14,11v6"/><path d="M9,6V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/>
-              </svg>
-              Delete
-            </button>
-          </div>
-        )}
-      </div>
+              <button type="button"
+                onClick={() => { setMenuOpen(false); onDelete(); }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 8,
+                  width: '100%', padding: '8px 14px', background: 'none', border: 'none',
+                  cursor: 'pointer', fontSize: 13, color: '#dc2626', textAlign: 'left',
+                }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#fef2f2')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'none')}
+              >
+                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="3,6 5,6 21,6"/><path d="M19,6l-1,14a2,2,0,0,1-2,2H8a2,2,0,0,1-2-2L5,6"/><path d="M10,11v6"/><path d="M14,11v6"/><path d="M9,6V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/>
+                </svg>
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -688,8 +690,10 @@ interface RuleSetSectionProps {
   onRuleClick: (rule: ConstraintRule) => void;
   onRuleSetClick: (ruleSet: RuleSet) => void;
   onToggleCollapse: (id: string) => void;
-  onAddRule: (ruleSetId: string) => void;
-  onDeleteRule: (ruleId: string) => void;
+  /** Omitted when the rule sets are read-only. */
+  onAddRule?: (ruleSetId: string) => void;
+  /** Omitted when the rule sets are read-only. */
+  onDeleteRule?: (ruleId: string) => void;
 }
 
 const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId, selectedRuleSetId, onRuleClick, onRuleSetClick, onToggleCollapse, onAddRule, onDeleteRule }) => {
@@ -734,17 +738,19 @@ const RuleSetSection: React.FC<RuleSetSectionProps> = ({ ruleSet, selectedRuleId
       {!ruleSet.collapsed && (
         <div>
           {ruleSet.rules.map(rule => (
-            <RuleRow key={rule.id} rule={rule} selected={selectedRuleId === rule.id} onClick={() => onRuleClick(rule)} onDelete={() => onDeleteRule(rule.id)} />
+            <RuleRow key={rule.id} rule={rule} selected={selectedRuleId === rule.id} onClick={() => onRuleClick(rule)} onDelete={onDeleteRule ? () => onDeleteRule(rule.id) : undefined} />
           ))}
-          <button type="button"
-            onClick={() => onAddRule(ruleSet.id)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px 6px 28px', cursor: 'pointer', color: T.muted, fontSize: 12, background: 'none', border: 'none', width: '100%', textAlign: 'left' }}
-            onMouseEnter={e => (e.currentTarget.style.color = '#049484')}
-            onMouseLeave={e => (e.currentTarget.style.color = T.muted)}
-          >
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Add rule
-          </button>
+          {onAddRule && (
+            <button type="button"
+              onClick={() => onAddRule(ruleSet.id)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px 6px 28px', cursor: 'pointer', color: T.muted, fontSize: 12, background: 'none', border: 'none', width: '100%', textAlign: 'left' }}
+              onMouseEnter={e => (e.currentTarget.style.color = '#049484')}
+              onMouseLeave={e => (e.currentTarget.style.color = T.muted)}
+            >
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Add rule
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -804,6 +810,8 @@ interface EditorPanelProps {
   vsumId?: number;
   onHighlightNode?: (nodeId: string | null) => void;
   canvasNodes: Node[];
+  /** Shows the rule without letting the user change or save it. */
+  readOnly?: boolean;
 }
 
 
@@ -815,7 +823,8 @@ const ContextClassPicker: React.FC<{
   value: string;
   options: MetaClass[];
   onChange: (contextType: string) => void;
-}> = ({ value, options, onChange }) => {
+  disabled?: boolean;
+}> = ({ value, options, onChange, disabled = false }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -858,7 +867,8 @@ const ContextClassPicker: React.FC<{
   return (
     <div ref={containerRef} style={{ position: 'relative' }}>
       <button type="button"
-        style={{ ...inputBase, display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none' }}
+        style={{ ...inputBase, display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none', cursor: disabled ? 'default' : 'pointer' }}
+        disabled={disabled}
         onClick={() => { setOpen(o => !o); setQuery(''); }}
       >
         <span style={{ color: value ? T.text : T.muted }}>{value || 'Select context class…'}</span>
@@ -981,7 +991,7 @@ const SaveChangesButton: React.FC<{ onSave: () => void }> = ({ onSave }) => {
 
 // ── Inline Editor Panel ───────────────────────────────────────────────────────
 
-const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, metaClasses, onClose, onSave, vsumId, onHighlightNode, canvasNodes }) => {
+const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, metaClasses, onClose, onSave, vsumId, onHighlightNode, canvasNodes, readOnly = false }) => {
   const { height, onHandleMouseDown } = useResizablePanel();
   const { leftWidth, rightWidth, bodyRef, onLeftHandleMouseDown, onRightHandleMouseDown } = useResizableColumns();
   const [draft, setDraft] = useState<ConstraintRule>({ ...rule });
@@ -1080,6 +1090,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
         monarchGrammar={vitruvOCLMonarch}
         languageConfig={vitruvOCLLanguageConfig}
         title={draft.name}
+        readOnly={readOnly}
       />
 
       <div style={{
@@ -1113,7 +1124,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
         {/* Header — top-padding accounts for the 6px resize handle */}
         <div style={{ display: 'flex', alignItems: 'center', padding: '10px 16px 10px 16px', paddingTop: 12, borderBottom: `1px solid ${T.borderSubtle}`, flexShrink: 0 }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: T.text, flex: 1 }}>
-            Editing: {draft.name}
+            {readOnly ? 'Viewing' : 'Editing'}: {draft.name}
           </span>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.muted, padding: 4, borderRadius: 4, display: 'flex', alignItems: 'center' }}>
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -1133,6 +1144,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                   value={oclGetContextType(draft.oclDefinition)}
                   options={metaClasses}
                   onChange={handleContextTypeChange}
+                  disabled={readOnly}
                 />
               </div>
             </div>
@@ -1146,6 +1158,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                 id="ep-inv-name"
                 value={draft.name}
                 onChange={e => handleNameChange(e.target.value)}
+                readOnly={readOnly}
                 placeholder="InvariantName"
                 style={{ width: '100%', border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 8px', fontSize: 12.5, outline: 'none', boxSizing: 'border-box', color: T.text, fontFamily: 'monospace', background: T.inputBg }}
               />
@@ -1158,7 +1171,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                 {SEVERITY_OPTIONS.map(opt => {
                   const active = draft.severity === opt.value;
                   return (
-                    <button type="button" key={opt.value} onClick={() => handleSeverityChange(opt.value)} style={{ padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${active ? opt.color : T.border}`, background: active ? opt.bg : T.surface, color: active ? opt.color : T.muted, transition: 'all 0.12s' }}>
+                    <button type="button" key={opt.value} onClick={() => handleSeverityChange(opt.value)} disabled={readOnly} style={{ padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 600, cursor: readOnly ? 'default' : 'pointer', border: `1.5px solid ${active ? opt.color : T.border}`, background: active ? opt.bg : T.surface, color: active ? opt.color : T.muted, transition: 'all 0.12s' }}>
                       {opt.label}
                     </button>
                   );
@@ -1173,13 +1186,13 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
             {/* Message */}
             <div>
               <label htmlFor="ep-message" style={{ fontSize: 11, fontWeight: 600, color: T.muted, display: 'block', marginBottom: 4 }}>Message</label>
-              <textarea id="ep-message" value={draft.description} onChange={e => handleDescriptionChange(e.target.value)} rows={3} style={{ width: '100%', border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, resize: 'none', outline: 'none', boxSizing: 'border-box', color: T.secondary, lineHeight: 1.5, background: T.inputBg }} />
+              <textarea id="ep-message" value={draft.description} onChange={e => handleDescriptionChange(e.target.value)} readOnly={readOnly} rows={3} style={{ width: '100%', border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, resize: 'none', outline: 'none', boxSizing: 'border-box', color: T.secondary, lineHeight: 1.5, background: T.inputBg }} />
             </div>
 
             {/* Rule Set */}
             <div>
               <label htmlFor="ep-rule-set" style={{ fontSize: 11, fontWeight: 600, color: T.muted, display: 'block', marginBottom: 4 }}>Rule Set</label>
-              <select id="ep-rule-set" value={draft.ruleSetId} onChange={e => setDraft(d => ({ ...d, ruleSetId: e.target.value }))} style={{ width: '100%', border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 8px', fontSize: 12.5, background: T.inputBg, color: T.text, outline: 'none', boxSizing: 'border-box' }}>
+              <select id="ep-rule-set" value={draft.ruleSetId} onChange={e => setDraft(d => ({ ...d, ruleSetId: e.target.value }))} disabled={readOnly} style={{ width: '100%', border: `1px solid ${T.border}`, borderRadius: 6, padding: '6px 8px', fontSize: 12.5, background: T.inputBg, color: T.text, outline: 'none', boxSizing: 'border-box' }}>
                 {ruleSets.map(rs => <option key={rs.id} value={rs.id}>{rs.name}</option>)}
               </select>
             </div>
@@ -1225,7 +1238,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
                 onMount={(ed, m) => { handleVitruvOCLMount(ed, m); lspOnMount(ed, m); }}
                 language={vitruvOCLLanguageId}
                 theme={monacoTheme}
-                options={{ minimap: { enabled: false }, fontSize: 13, lineNumbers: 'on', scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, padding: { top: 8, bottom: 8 }, folding: false, lineDecorationsWidth: 0, renderLineHighlight: 'line', overviewRulerLanes: 0 }}
+                options={{ readOnly, domReadOnly: readOnly, minimap: { enabled: false }, fontSize: 13, lineNumbers: 'on', scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, padding: { top: 8, bottom: 8 }, folding: false, lineDecorationsWidth: 0, renderLineHighlight: 'line', overviewRulerLanes: 0 }}
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', padding: '6px 12px', background: T.mutedBg, borderTop: `1px solid ${T.borderSubtle}`, flexShrink: 0, gap: 8 }}>
@@ -1269,7 +1282,7 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
               <span style={{ fontSize: 11, color: T.muted }}>Linked Reactions</span>
               <span style={{ fontSize: 11, color: T.secondary, fontWeight: 500 }}>{draft.linkedReactions ?? 0}</span>
             </div>
-            <SaveChangesButton onSave={() => onSave(draft)} />
+            {!readOnly && <SaveChangesButton onSave={() => onSave(draft)} />}
             <button type="button" onClick={() => setFullEditorOpen(true)} style={{ width: '100%', marginTop: 6, padding: '7px 0', background: 'transparent', color: '#049484', border: '1px solid #049484', borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15,3 21,3 21,9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               Open in Full Editor
@@ -1522,7 +1535,9 @@ const RuleSetPanel: React.FC<{
   onClose: () => void;
   onSave: (updated: RuleSet) => void;
   onDelete?: () => void;
-}> = ({ ruleSet, onClose, onSave, onDelete }) => {
+  /** Shows the rule set without letting the user change or save it. */
+  readOnly?: boolean;
+}> = ({ ruleSet, onClose, onSave, onDelete, readOnly = false }) => {
   const [draft, setDraft] = useState({ name: ruleSet.name, color: ruleSet.color, description: ruleSet.description });
 
   useEffect(() => {
@@ -1580,7 +1595,7 @@ const RuleSetPanel: React.FC<{
         {/* Name */}
         <div>
           <label htmlFor="rsp-name" style={labelStyle}>Name</label>
-          <input id="rsp-name" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} style={inputBase} />
+          <input id="rsp-name" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} readOnly={readOnly} style={inputBase} />
         </div>
 
         {/* Description */}
@@ -1590,6 +1605,7 @@ const RuleSetPanel: React.FC<{
             id="rsp-description"
             value={draft.description}
             onChange={e => setDraft(d => ({ ...d, description: e.target.value }))}
+            readOnly={readOnly}
             rows={2}
             style={{ ...inputBase, resize: 'none', lineHeight: 1.5 }}
             placeholder="Optional description…"
@@ -1604,8 +1620,9 @@ const RuleSetPanel: React.FC<{
               <button type="button"
                 key={c}
                 onClick={() => setDraft(d => ({ ...d, color: c }))}
+                disabled={readOnly}
                 style={{
-                  width: 22, height: 22, borderRadius: 5, background: c, border: 'none', cursor: 'pointer',
+                  width: 22, height: 22, borderRadius: 5, background: c, border: 'none', cursor: readOnly ? 'default' : 'pointer',
                   outline: draft.color === c ? `2.5px solid ${c}` : 'none',
                   outlineOffset: 2,
                   boxShadow: draft.color === c ? '0 0 0 1.5px #fff inset' : 'none',
@@ -1615,30 +1632,32 @@ const RuleSetPanel: React.FC<{
                 onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
               />
             ))}
-            <input id="rsp-color" type="color" value={draft.color} onChange={e => setDraft(d => ({ ...d, color: e.target.value }))} title="Custom color"
+            <input id="rsp-color" type="color" value={draft.color} onChange={e => setDraft(d => ({ ...d, color: e.target.value }))} disabled={readOnly} title="Custom color"
               style={{ width: 22, height: 22, borderRadius: 5, border: '1.5px solid #e2e8f0', cursor: 'pointer', padding: 1, background: 'none' }} />
           </div>
         </div>
       </div>
 
       {/* Footer with Save */}
-      <div style={{ padding: '10px 16px', borderTop: '1px solid #f1f5f9', flexShrink: 0, display: 'flex', justifyContent: 'flex-end' }}>
-        <button type="button"
-          onClick={handleSave}
-          disabled={saving}
-          style={{
-            padding: '7px 20px', background: saving ? '#7fc4bc' : '#049484', color: '#fff',
-            border: 'none', borderRadius: 7, fontSize: 13, fontWeight: 600,
-            cursor: saving ? 'default' : 'pointer', fontFamily: APP_FONT,
-            display: 'flex', alignItems: 'center', gap: 7, transition: 'background 0.2s',
-          }}
-          onMouseEnter={e => { if (!saving) e.currentTarget.style.background = '#037368'; }}
-          onMouseLeave={e => { if (!saving) e.currentTarget.style.background = '#049484'; }}
-        >
-          {saving && <SpinnerIcon />}
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-      </div>
+      {!readOnly && (
+        <div style={{ padding: '10px 16px', borderTop: '1px solid #f1f5f9', flexShrink: 0, display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="button"
+            onClick={handleSave}
+            disabled={saving}
+            style={{
+              padding: '7px 20px', background: saving ? '#7fc4bc' : '#049484', color: '#fff',
+              border: 'none', borderRadius: 7, fontSize: 13, fontWeight: 600,
+              cursor: saving ? 'default' : 'pointer', fontFamily: APP_FONT,
+              display: 'flex', alignItems: 'center', gap: 7, transition: 'background 0.2s',
+            }}
+            onMouseEnter={e => { if (!saving) e.currentTarget.style.background = '#037368'; }}
+            onMouseLeave={e => { if (!saving) e.currentTarget.style.background = '#049484'; }}
+          >
+            {saving && <SpinnerIcon />}
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -1652,9 +1671,9 @@ interface LeftPanelProps {
   onRuleClick: (rule: ConstraintRule) => void;
   onRuleSetClick: (ruleSet: RuleSet) => void;
   onToggleCollapse: (id: string) => void;
-  onAddRule: (ruleSetId: string) => void;
-  onDeleteRule: (ruleId: string) => void;
-  onAddSet: () => void;
+  onAddRule?: (ruleSetId: string) => void;
+  onDeleteRule?: (ruleId: string) => void;
+  onAddSet?: () => void;
   searchQuery: string;
   onSearch: (q: string) => void;
   filterMetamodel?: string | null;
@@ -1696,15 +1715,17 @@ const LeftPanel: React.FC<LeftPanelProps> = ({
       <div style={{ padding: '14px 14px 10px', borderBottom: `1px solid ${T.borderSubtle}`, flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
           <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Constraint Sets</span>
-          <button type="button"
-            onClick={onAddSet}
-            style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: '#049484', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 500, padding: '3px 6px', borderRadius: 5 }}
-            onMouseEnter={e => (e.currentTarget.style.background = T.primarySoft)}
-            onMouseLeave={e => (e.currentTarget.style.background = 'none')}
-          >
-            <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            New Set
-          </button>
+          {onAddSet && (
+            <button type="button"
+              onClick={onAddSet}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: '#049484', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 500, padding: '3px 6px', borderRadius: 5 }}
+              onMouseEnter={e => (e.currentTarget.style.background = T.primarySoft)}
+              onMouseLeave={e => (e.currentTarget.style.background = 'none')}
+            >
+              <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              New Set
+            </button>
+          )}
         </div>
         <div style={{ position: 'relative' }}>
           <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--v-text-muted)" strokeWidth="2.5" strokeLinecap="round" style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)' }}>
@@ -1767,6 +1788,11 @@ export interface ConstraintsViewProps {
   onHighlightNode?: (nodeId: string | null) => void;
   filterNodeId?: string | null;
   visible?: boolean;
+  /**
+   * Shows the project's rule sets without letting the user add, edit or delete rules or rule sets
+   * (e.g. for viewers). Nothing is sent to the backend.
+   */
+  readOnly?: boolean;
 }
 
 /** Finds the canvas node ID whose Ecore metamodel matches the given context prefix (e.g. "pfand"). */
@@ -1780,7 +1806,7 @@ function findNodeIdForMetamodel(canvasNodes: Node[], metamodel: string): string 
   return null;
 }
 
-export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId, visible = true }) => {
+export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId, visible = true, readOnly = false }) => {
   const vsumId = _vsumId ? Number(_vsumId) : null;
   const [hasBeenVisible, setHasBeenVisible] = useState(visible);
   const ruleEditorRef = useRef<HTMLElement>(null);
@@ -1866,9 +1892,10 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
 
   // Without saved rule sets, show the predefined ones for the meta models on the canvas, or one
   // blank set when the project has no template. Until the user changes something they follow the
-  // canvas, which can arrive after the lookup or change.
+  // canvas, which can arrive after the lookup or change. Read-only users cannot save them, so they
+  // see only the saved rule sets.
   useEffect(() => {
-    if (savedRuleSets !== 'none' || userChangedRef.current) return;
+    if (readOnly || savedRuleSets !== 'none' || userChangedRef.current) return;
     const cleared = vsumId != null && hasClearedRuleSets(String(vsumId));
     const defaults = offeredRuleSets(canvasNodes, vsumId, cleared);
     const key = defaults.map(rs => rs.id).join(',');
@@ -1884,7 +1911,7 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     if (!selectionLockedRef.current) {
       setSelectedRule(prev => autoOpenedRule(prev, next));
     }
-  }, [savedRuleSets, canvasNodes, vsumId]);
+  }, [readOnly, savedRuleSets, canvasNodes, vsumId]);
 
   useEffect(() => {
     if (vsumId == null) return;
@@ -2064,9 +2091,9 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
           onRuleClick={handleRuleClick}
           onRuleSetClick={handleRuleSetClick}
           onToggleCollapse={handleToggleCollapse}
-          onAddRule={handleAddRule}
-          onDeleteRule={handleDeleteRule}
-          onAddSet={handleAddSet}
+          onAddRule={readOnly ? undefined : handleAddRule}
+          onDeleteRule={readOnly ? undefined : handleDeleteRule}
+          onAddSet={readOnly ? undefined : handleAddSet}
           searchQuery={searchQuery}
           onSearch={setSearchQuery}
           filterMetamodel={filterMetamodel}
@@ -2094,6 +2121,7 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
             vsumId={vsumId ?? undefined}
             onHighlightNode={onHighlightNode}
             canvasNodes={canvasNodes}
+            readOnly={readOnly}
           />
         </section>
       )}
@@ -2103,7 +2131,8 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
             ruleSet={selectedRuleSet}
             onClose={() => { lockSelection(); setSelectedRuleSet(null); }}
             onSave={handleSaveRuleSet}
-            onDelete={() => handleDeleteRuleSet(selectedRuleSet.id)}
+            onDelete={readOnly ? undefined : () => handleDeleteRuleSet(selectedRuleSet.id)}
+            readOnly={readOnly}
           />
         </section>
       )}
