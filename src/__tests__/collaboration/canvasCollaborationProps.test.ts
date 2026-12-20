@@ -1,4 +1,4 @@
-import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState } from '../../collaboration/canvasCollaborationProps';
 
 const sync = { pushLocalChanges: vi.fn() } as never;
 const state = (overrides: object) => ({ enabled: true, connection: null, sync, holding: false, unavailable: false, ...overrides }) as never;
@@ -48,5 +48,16 @@ describe('sharedPublishStatus', () => {
   it('gives none without a connection, or while it is not synced', () => {
     expect(sharedPublishStatus(state({ connection: null }))).toBeNull();
     expect(sharedPublishStatus(state({ connection: { synced: false, publish } }))).toBeNull();
+  });
+});
+
+describe('sharedRuleSets', () => {
+  it('gives whether the connection is synced and the revision of the rule sets', () => {
+    expect(sharedRuleSets(state({ connection: { synced: true, ruleSetsRevision: 2 } }))).toEqual({ synced: true, revision: 2 });
+    expect(sharedRuleSets(state({ connection: { synced: false, ruleSetsRevision: null } }))).toEqual({ synced: false, revision: null });
+  });
+
+  it('gives none without a connection', () => {
+    expect(sharedRuleSets(state({ connection: null }))).toBeNull();
   });
 });
