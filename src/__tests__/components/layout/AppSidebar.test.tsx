@@ -3,25 +3,13 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { AppSidebar } from '../../../components/layout/AppSidebar';
 
 // Mock hooks that have side effects
-vi.mock('../../../hooks/useChangePassword', () => ({
-  useChangePassword: () => ({
-    isOpen: false, open: vi.fn(), close: vi.fn(),
-    currentPassword: '',
-    newPassword: '', confirmPassword: '',
-    setCurrentPassword: vi.fn(),
-    setNewPassword: vi.fn(), setConfirmPassword: vi.fn(),
-    validation: null, isConfirmValid: true,
-    isChanging: false, error: null, success: false,
-    handleSubmit: vi.fn(), canSubmit: false,
-  }),
+const mockStartPasswordChange = vi.fn();
+vi.mock('../../../services/auth', () => ({
+  startPasswordChange: () => mockStartPasswordChange(),
 }));
 
 vi.mock('../../../hooks/useDismissOnOutsideClick', () => ({
   useDismissOnOutsideClick: vi.fn(),
-}));
-
-vi.mock('../../../components/ui/BoundChangePasswordModal', () => ({
-  BoundChangePasswordModal: () => null,
 }));
 
 const defaultProps = {
@@ -96,6 +84,14 @@ describe('AppSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: /Max Oesterle/i }));
     fireEvent.click(screen.getByText('User Profile'));
     expect(onViewChange).toHaveBeenCalledWith('profile');
+  });
+
+  it('opens the password change at Keycloak from the menu', () => {
+    render(<AppSidebar {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /Max Oesterle/i }));
+    fireEvent.click(screen.getByText('Change Password'));
+    expect(mockStartPasswordChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Change Password')).not.toBeInTheDocument();
   });
 
   it('calls onLogout when Log out is clicked', () => {

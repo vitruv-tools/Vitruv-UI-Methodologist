@@ -41,7 +41,7 @@ import {
   computeInitialCircle,
   Circle,
 } from '../../hooks/useCircleContainment';
-import { useViewTypes, ViewTypeScope, type ViewSyncBase, type ViewType } from '../../hooks/useViewTypes';
+import { sharedViewsFromCollaboration, useViewTypes, ViewTypeScope, type ViewSyncBase, type ViewType } from '../../hooks/useViewTypes';
 import { pickFocusUmlFlowNodes } from '../../utils/umlClassLayout';
 import { fetchReactionCode, persistReactionCode, resolveReactionFileId } from '../../utils/reactionFile';
 import { buildNeoJoinSkeleton, persistNeoJoinCode } from '../../utils/neoJoinFile';
@@ -58,6 +58,7 @@ import { RemoteCursors } from './canvas/RemoteCursors';
 import { useLocalCursor, useRemoteCursors } from '../../collaboration/useCursorPresence';
 import type { Awareness } from 'y-protocols/awareness';
 import { CanvasModeToggle } from './canvas/CanvasModeToggle';
+import { revealNodeInViewport } from './flowCanvasReveal';
 import { NoNodesSelectionRect } from './canvas/NoNodesSelectionRect';
 import { toggleClassInSelection } from '../canvas/umlClassSelection';
 import { ModelDetailOverlay } from './canvas/ModelDetailOverlay';
@@ -778,6 +779,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (writesToProject) collaboration?.seedVsumCircle();
     }, [writesToProject, collaboration]);
     const syncBaseRef = useRef<() => ViewSyncBase>(() => ({ metaModelIds: [], metaModelRelationRequests: null }));
+    const sharedViews = useMemo(() => sharedViewsFromCollaboration(collaboration), [collaboration]);
     const {
       viewTypes,
       isLoaded: viewsReady,
@@ -787,7 +789,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       unlinkNode,
       updateViewTypeQuery,
       migrateLegacyViewTypes,
-    } = useViewTypes(vsumId, () => syncBaseRef.current());
+    } = useViewTypes(vsumId, () => syncBaseRef.current(), sharedViews);
     const viewProblemCounts = useMemo(
       () => countViewProblems(buildProblems ?? [], viewTypes),
       [buildProblems, viewTypes],
@@ -1463,9 +1465,13 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           }
         }
         const snapshot = buildWorkspaceSnapshot(nodes, edges, storeSnapshot);
-        return viewsReady ? { ...snapshot, viewRequests: toViewRequests(viewTypes) } : snapshot;
+        // With collaboration the shared document owns the view list. Sending it here would save a
+        // copy the other people don't have yet, and an empty list would delete their views.
+        return viewsReady && sharedViews === undefined
+          ? { ...snapshot, viewRequests: toViewRequests(viewTypes) }
+          : snapshot;
       },
-      [nodes, edges, viewsReady, viewTypes],
+      [nodes, edges, viewsReady, viewTypes, sharedViews],
     );
 
     syncBaseRef.current = () => {
@@ -1526,6 +1532,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         duration: 250,
         nodes: ecoreOnly,
       });
+    }, []);
+
+    const revealEcoreNode = useCallback((nodeId: string) => {
+      revealNodeInViewport(reactFlowInstanceRef.current, nodeId);
     }, []);
 
     const fitViewToCircle = useCallback((c: Circle) => {
@@ -1692,7 +1702,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       }, 50);
     }, [nodes, edges, setNodes, setEdges, setCircle, writesToProject]);
 
-    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace });
+    useWorkspaceLayoutEvents({ autoLayoutEcoreBoxes, fitEcoreWorkspace, revealEcoreNode });
 
     // ── Ecore file lifecycle ──────────────────────────────────────────────────
 

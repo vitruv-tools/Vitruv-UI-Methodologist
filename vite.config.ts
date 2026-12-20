@@ -8,11 +8,6 @@ export default defineConfig(({ mode }) => {
   // settings stay unchanged. Values come from .env, .env.[mode], .env.local and the shell.
   const env = loadEnv(mode, process.cwd(), 'REACT_APP_');
 
-  // Proxy Keycloak token requests in local dev to avoid browser CORS blocks
-  // when exchanging the authorization code from fast login.
-  const keycloakBase = (env.REACT_APP_KEYCLOAK_BASE_URL || env.REACT_APP_API_BASE_URL || '').replace(/\/$/, '');
-  const keycloakProxy = { target: keycloakBase, changeOrigin: true, secure: true };
-
   return {
     plugins: [react()],
     // The source reads process.env.REACT_APP_* (CRA style). Inline those values at build
@@ -29,9 +24,6 @@ export default defineConfig(({ mode }) => {
           },
     server: {
       port: 3000,
-      proxy: keycloakBase
-        ? { '/realms': keycloakProxy, '/auth/realms': keycloakProxy }
-        : undefined,
     },
     preview: {
       port: 3000,

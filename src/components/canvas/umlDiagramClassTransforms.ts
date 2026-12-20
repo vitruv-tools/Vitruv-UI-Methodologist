@@ -5,10 +5,10 @@ import {
   normalizeOperationReturnType,
   type UMLAttribute,
   type UMLOperation,
-  type UMLRelationship,
   type UMLVisibility,
 } from '../../utils/ecoreToUml';
 import type { UmlDiagramClass } from './umlDiagramTypes';
+import { sanitizeUmlClassId } from '../../utils/umlLayoutStorage';
 
 export function nextUniqueClassName(
   existingNames: Iterable<string>,
@@ -24,58 +24,21 @@ export function nextUniqueClassName(
   return candidate;
 }
 
-function remapAttributeIds(
-  attributes: readonly UMLAttribute[],
-  classId: string,
-): UMLAttribute[] {
-  return attributes.map((attribute, index) => ({
-    ...attribute,
-    id: `${classId}-${index}`,
-  }));
-}
-
-function remapOperationIds(
-  operations: readonly UMLOperation[],
-  classId: string,
-): UMLOperation[] {
-  return operations.map((operation, index) => ({
-    ...operation,
-    id: `${classId}-op-${index}`,
-  }));
-}
-
-export function renameClassInList(
+/**
+ * Whether another class already has `name` (also when both give the same class id), or a type of
+ * the file that is not a class (`reservedNames`) does. Names are compared case-insensitively.
+ */
+export function isClassNameTaken(
   classes: readonly UmlDiagramClass[],
-  oldId: string,
-  newId: string,
-  trimmedName: string,
-): UmlDiagramClass[] {
-  return classes.map(classItem => {
-    if (classItem.id !== oldId) return classItem;
-    return {
-      ...classItem,
-      id: newId,
-      name: trimmedName,
-      attributes: remapAttributeIds(classItem.attributes, newId),
-      operations: remapOperationIds(classItem.operations, newId),
-    };
-  });
-}
-
-export function renameClassInRelationships(
-  relationships: readonly UMLRelationship[],
-  oldId: string,
-  newId: string,
-): UMLRelationship[] {
-  return relationships.map(relationship => ({
-    ...relationship,
-    sourceId: relationship.sourceId === oldId
-      ? newId
-      : relationship.sourceId,
-    targetId: relationship.targetId === oldId
-      ? newId
-      : relationship.targetId,
-  }));
+  name: string,
+  exceptClassId: string | null,
+  reservedNames: readonly string[] = [],
+): boolean {
+  const lower = name.toLowerCase();
+  const id = sanitizeUmlClassId(name);
+  return classes.some(classItem => classItem.id !== exceptClassId
+    && (classItem.name.toLowerCase() === lower || classItem.id === id))
+    || reservedNames.some(reserved => reserved.toLowerCase() === lower);
 }
 
 export function updateClassById(

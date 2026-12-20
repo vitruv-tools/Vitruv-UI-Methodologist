@@ -19,3 +19,13 @@ function isEClassElement(el: Element): boolean {
 export function collectClassElements(xmlDoc: Document): Element[] {
   return Array.from(xmlDoc.querySelectorAll('eClassifiers')).filter(isEClassElement);
 }
+
+/** Names of the enums, data types and other classifiers of a file that are not classes. */
+export function collectNonClassClassifierNames(ecoreContent: string): string[] {
+  const xmlDoc = parseEcoreDocument(ecoreContent);
+  if (!xmlDoc) return [];
+  return Array.from(xmlDoc.querySelectorAll('eClassifiers'))
+    .filter(el => !isEClassElement(el))
+    .map(el => el.getAttribute('name') ?? '')
+    .filter(Boolean);
+}

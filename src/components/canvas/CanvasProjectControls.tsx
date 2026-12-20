@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CANVAS_CHROME_EDGE, CANVAS_PROJECT_CONTROLS_LEFT } from './CanvasSidebarToolbar';
 import { ProjectPickerMenu } from './ProjectPickerMenu';
 import { VsumLineStyleMenu } from './VsumLineStyleMenu';
 
@@ -28,11 +29,19 @@ interface CanvasProjectControlsProps {
   onShowValidationProblems?: () => void;
   /** Publish button; shown to owners and members only (hidden when `readOnly`). */
   onPublish?: () => void;
+  /** Whether a publish of the project is running, started by this user or another one. */
   publishing?: boolean;
+  /** Who started the running publish, if known: shown as "‹name› is publishing…", also to viewers. */
+  publishingBy?: string | null;
   /** Label of the latest published version, e.g. "v4 · 5 Nov"; "Not published yet" when null. */
   latestVersionLabel?: string | null;
   /** Opens the latest published version read-only; the label is a button only with a version. */
   onOpenLatestVersion?: () => void;
+  /**
+   * The left toolbar is on screen. The card then starts to its right, so the tools stay clickable.
+   * Without the toolbar (constraints, metrics) the card keeps the left edge.
+   */
+  avoidSidebar?: boolean;
 }
 
 /** "v4 · 5 Nov" for a published version, or null without one. */
@@ -56,6 +65,10 @@ const PROJECT_CONTROLS_ROW_HEIGHT = 44;
  */
 export const CANVAS_OVERLAY_TOP = PROJECT_CONTROLS_TOP * 2 + PROJECT_CONTROLS_ROW_HEIGHT * 3 + 2;
 
+function publishingLabel(publishingBy: string | null): string {
+  return publishingBy ? `${publishingBy} is publishing…` : 'Publishing…';
+}
+
 const latestVersionStyle: React.CSSProperties = {
   marginLeft: 6,
   fontSize: 11,
@@ -64,10 +77,14 @@ const latestVersionStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
+function projectControlsLeft(avoidSidebar: boolean): number {
+  return avoidSidebar ? CANVAS_PROJECT_CONTROLS_LEFT : CANVAS_CHROME_EDGE;
+}
+
 const projectControlsStyle: React.CSSProperties = {
   position: 'absolute',
   top: PROJECT_CONTROLS_TOP,
-  left: 14,
+  left: CANVAS_CHROME_EDGE,
   borderRadius: 8,
   zIndex: 400,
   background: 'var(--v-chrome-bg)',
@@ -203,10 +220,15 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
   onShowValidationProblems,
   onPublish,
   publishing = false,
+  publishingBy = null,
   latestVersionLabel,
   onOpenLatestVersion,
+  avoidSidebar = false,
 }) => (
-  <div data-testid="project-controls" style={projectControlsStyle}>
+  <div
+    data-testid="project-controls"
+    style={{ ...projectControlsStyle, left: projectControlsLeft(avoidSidebar) }}
+  >
     <div data-testid="project-controls-row-name" style={projectControlsRowStyle}>
       <button
         type="button"
@@ -372,10 +394,15 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
         )
       )}
 
+      {readOnly && publishing && publishingBy && (
+        <output style={latestVersionStyle}>{publishingLabel(publishingBy)}</output>
+      )}
+
       {!readOnly && onPublish && (
         <button
           type="button"
           onClick={onPublish}
+          data-tour="publish"
           disabled={publishing}
           aria-busy={publishing}
           title="Build the current state and publish it as the next version"
@@ -395,7 +422,7 @@ export const CanvasProjectControls: React.FC<CanvasProjectControlsProps> = ({
             fontFamily: 'inherit',
           }}
         >
-          {publishing ? 'Publishing…' : 'Publish'}
+          {publishing ? publishingLabel(publishingBy) : 'Publish'}
         </button>
       )}
     </div>

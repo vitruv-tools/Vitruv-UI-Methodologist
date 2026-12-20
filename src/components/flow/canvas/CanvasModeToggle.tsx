@@ -73,6 +73,7 @@ export const CanvasModeToggle: React.FC<CanvasModeToggleProps> = ({
       }}
     >
       <div
+        data-tour="mode-toggle"
         style={{
           display: 'flex',
           alignItems: 'center',

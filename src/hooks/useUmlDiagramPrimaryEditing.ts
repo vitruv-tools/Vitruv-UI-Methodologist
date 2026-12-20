@@ -7,11 +7,10 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  isClassNameTaken,
   nextUniqueClassName,
   removeAttributeFromClass,
   removeOperationFromClass,
-  renameClassInList,
-  renameClassInRelationships,
   updateClassAttribute,
   updateClassById,
   updateClassOperation,
@@ -30,11 +29,10 @@ import {
   nextUniqueOperationName,
   normalizeAttributeTypeDisplay,
   normalizeOperationReturnType,
+  UML_NEW_CLASS_ORIGIN,
 } from '../utils/ecoreToUml';
-import {
-  sanitizeUmlClassId,
-  type UmlViewport,
-} from '../utils/umlLayoutStorage';
+import { createUmlElementId } from '../utils/umlIds';
+import type { UmlViewport } from '../utils/umlLayoutStorage';
 
 export interface UseUmlDiagramPrimaryEditingOptions {
   classes: UmlDiagramClass[];
@@ -50,6 +48,10 @@ export interface UseUmlDiagramPrimaryEditingOptions {
   getCurrentLayoutOffset: () => { offsetX: number; offsetY: number };
   /** Currently selected classes; dragging one of them moves all of them. */
   getSelectedClassIds?: () => string[];
+  /** Names of the file's enums and data types, which a class must not take. */
+  reservedClassNames?: readonly string[];
+  /** Called instead of renaming when the new class name is already taken. */
+  onClassNameRejected?: (name: string) => void;
 }
 
 export interface UseUmlDiagramPrimaryEditingResult {
@@ -92,8 +94,9 @@ export interface UseUmlDiagramPrimaryEditingResult {
       'name' | 'isAbstract' | 'isInterface' | 'documentation'
     >>,
   ) => void;
-  getInheritanceParentId: (classId: string) => string | null;
-  setInheritanceParent: (classId: string, parentId: string | null) => void;
+  getInheritanceParentIds: (classId: string) => string[];
+  addInheritanceParent: (classId: string, parentId: string) => void;
+  removeInheritanceParent: (classId: string, parentId: string) => void;
   beginClassDrag: () => void;
   moveClass: (classId: string, x: number, y: number) => void;
   finishClassDrag: () => void;
@@ -104,6 +107,8 @@ export interface UseUmlDiagramPrimaryEditingResult {
     patch: Partial<UMLRelationship>,
   ) => void;
 }
+
+const NO_RESERVED_NAMES: readonly string[] = [];
 
 export function useUmlDiagramPrimaryEditing(
   {
@@ -119,6 +124,8 @@ export function useUmlDiagramPrimaryEditing(
     getCurrentViewport,
     getCurrentLayoutOffset,
     getSelectedClassIds,
+    reservedClassNames = NO_RESERVED_NAMES,
+    onClassNameRejected,
   }: UseUmlDiagramPrimaryEditingOptions,
 ): UseUmlDiagramPrimaryEditingResult {
   const [edit, setEdit] = useState<UmlDiagramEditState | null>(null);
@@ -138,33 +145,19 @@ export function useUmlDiagramPrimaryEditing(
       setEdit(null);
       return;
     }
+    if (isClassNameTaken(classesRef.current, trimmed, classId, reservedClassNames)) {
+      setEdit(null);
+      onClassNameRejected?.(trimmed);
+      return;
+    }
     recordChange();
-    const newId = sanitizeUmlClassId(trimmed);
-    setClasses(previousClasses => renameClassInList(
+    setClasses(previousClasses => updateClassById(
       previousClasses,
       classId,
-      newId,
-      trimmed,
-    ));
-    setRelationships(previousRelationships => renameClassInRelationships(
-      previousRelationships,
-      classId,
-      newId,
-    ));
-    setSelectedClassId(previousId => (
-      previousId === classId ? newId : previousId
-    ));
-    setConnectSourceId(previousId => (
-      previousId === classId ? newId : previousId
+      classItem => ({ ...classItem, name: trimmed }),
     ));
     setEdit(null);
-  }, [
-    recordChange,
-    setClasses,
-    setConnectSourceId,
-    setRelationships,
-    setSelectedClassId,
-  ]);
+  }, [onClassNameRejected, recordChange, reservedClassNames, setClasses]);
 
   const saveAttribute = useCallback((
     classId: string,
@@ -322,7 +315,7 @@ export function useUmlDiagramPrimaryEditing(
       classItem?.attributes.map(attribute => attribute.name) ?? [],
     );
     const newAttribute: UMLAttribute = {
-      id: `${classId}-${Date.now()}`,
+      id: createUmlElementId(),
       name: uniqueName,
       type: 'String',
       visibility: '+',
@@ -356,7 +349,7 @@ export function useUmlDiagramPrimaryEditing(
       classItem?.operations.map(operation => operation.name) ?? [],
     );
     const newOperation: UMLOperation = {
-      id: `${classId}-op-${Date.now()}`,
+      id: createUmlElementId(),
       name: uniqueName,
       returnType: 'Void',
       visibility: '+',
@@ -452,13 +445,15 @@ export function useUmlDiagramPrimaryEditing(
         - 72;
     }
 
-    const name = nextUniqueClassName(
-      classesRef.current.map(classItem => classItem.name),
-    );
-    const id = sanitizeUmlClassId(name);
+    const name = nextUniqueClassName([
+      ...classesRef.current.map(classItem => classItem.name),
+      ...reservedClassNames,
+    ]);
+    const id = createUmlElementId();
     const newClass: UmlDiagramClass = {
       id,
       name,
+      originId: UML_NEW_CLASS_ORIGIN,
       isAbstract: false,
       isInterface: false,
       attributes: [],
@@ -475,6 +470,7 @@ export function useUmlDiagramPrimaryEditing(
     recordChange,
     setClasses,
     setSelectedClassId,
+    reservedClassNames,
   ]);
 
   const updateClass = useCallback((
@@ -484,68 +480,73 @@ export function useUmlDiagramPrimaryEditing(
       'name' | 'isAbstract' | 'isInterface' | 'documentation'
     >>,
   ) => {
-    recordChange();
-    if (patch.name !== undefined) {
-      const trimmed = patch.name.trim();
-      if (!trimmed) return;
-      const newId = sanitizeUmlClassId(trimmed);
-      setClasses(previousClasses => renameClassInList(
-        previousClasses,
-        classId,
-        newId,
-        trimmed,
-      ));
-      setRelationships(previousRelationships => renameClassInRelationships(
-        previousRelationships,
-        classId,
-        newId,
-      ));
-      setSelectedClassId(previousId => (
-        previousId === classId ? newId : previousId
-      ));
-      setConnectSourceId(previousId => (
-        previousId === classId ? newId : previousId
-      ));
+    const requestedName = patch.name?.trim();
+    if (requestedName
+      && isClassNameTaken(classesRef.current, requestedName, classId, reservedClassNames)) {
+      onClassNameRejected?.(requestedName);
       return;
+    }
+    recordChange();
+    const nextPatch = { ...patch };
+    if (nextPatch.name !== undefined) {
+      const trimmed = nextPatch.name.trim();
+      if (!trimmed) return;
+      nextPatch.name = trimmed;
     }
     setClasses(previousClasses => updateClassById(
       previousClasses,
       classId,
-      classItem => ({ ...classItem, ...patch }),
+      classItem => ({ ...classItem, ...nextPatch }),
     ));
-  }, [
-    recordChange,
-    setClasses,
-    setConnectSourceId,
-    setRelationships,
-    setSelectedClassId,
-  ]);
+  }, [onClassNameRejected, recordChange, reservedClassNames, setClasses]);
 
-  const getInheritanceParentId = useCallback((classId: string) => (
-    relationshipsRef.current.find(relationship => (
-      relationship.type === 'inheritance'
-        && relationship.sourceId === classId
-    ))?.targetId ?? null
-  ), []);
-
-  const setInheritanceParent = useCallback((
-    classId: string,
-    parentId: string | null,
-  ) => {
-    recordChange();
-    setRelationships(previousRelationships => {
-      const filtered = previousRelationships.filter(relationship => !(
+  const getInheritanceParentIds = useCallback((classId: string) => (
+    relationshipsRef.current
+      .filter(relationship => (
         relationship.type === 'inheritance'
           && relationship.sourceId === classId
-      ));
-      if (!parentId || parentId === classId) return filtered;
-      return [...filtered, {
-        id: `rel-${Date.now()}`,
-        sourceId: classId,
-        targetId: parentId,
-        type: 'inheritance',
-      }];
-    });
+      ))
+      .map(relationship => relationship.targetId)
+  ), []);
+
+  const addInheritanceParent = useCallback((
+    classId: string,
+    parentId: string,
+  ) => {
+    if (!parentId || parentId === classId) return;
+    const alreadyParent = relationshipsRef.current.some(relationship => (
+      relationship.type === 'inheritance'
+        && relationship.sourceId === classId
+        && relationship.targetId === parentId
+    ));
+    if (alreadyParent) return;
+    recordChange();
+    setRelationships(previousRelationships => [...previousRelationships, {
+      id: createUmlElementId(),
+      sourceId: classId,
+      targetId: parentId,
+      type: 'inheritance',
+    }]);
+  }, [recordChange, setRelationships]);
+
+  const removeInheritanceParent = useCallback((
+    classId: string,
+    parentId: string,
+  ) => {
+    const exists = relationshipsRef.current.some(relationship => (
+      relationship.type === 'inheritance'
+        && relationship.sourceId === classId
+        && relationship.targetId === parentId
+    ));
+    if (!exists) return;
+    recordChange();
+    setRelationships(previousRelationships => previousRelationships.filter(
+      relationship => !(
+        relationship.type === 'inheritance'
+          && relationship.sourceId === classId
+          && relationship.targetId === parentId
+      ),
+    ));
   }, [recordChange, setRelationships]);
 
   const beginClassDrag = useCallback(() => {
@@ -616,7 +617,7 @@ export function useUmlDiagramPrimaryEditing(
     ));
     if (exists) return false;
     recordChange();
-    const relationshipId = `rel-${Date.now()}`;
+    const relationshipId = createUmlElementId();
     setRelationships(previousRelationships => [...previousRelationships, {
       id: relationshipId,
       sourceId,
@@ -676,8 +677,9 @@ export function useUmlDiagramPrimaryEditing(
     deleteClass,
     deleteClasses,
     updateClass,
-    getInheritanceParentId,
-    setInheritanceParent,
+    getInheritanceParentIds,
+    addInheritanceParent,
+    removeInheritanceParent,
     beginClassDrag,
     moveClass,
     finishClassDrag,

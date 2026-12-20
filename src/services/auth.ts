@@ -1,54 +1,27 @@
-import { config } from '../config/environment';
 import {
-  fastLoginConstants,
-  getFastLoginAuthorizationUrl as buildFastLoginAuthorizationUrl,
-  getFastLoginTokenUrl,
-  getSavedFastLoginRedirectUri,
-  FAST_LOGIN_REDIRECT_STORAGE_KEY,
-  getFastLoginRedirectUri,
-  type FastLoginIdp,
-} from '../config/fastLogin';
+  getAuthorizationEndpoint,
+  getEndSessionEndpoint,
+  getKeycloakClientId,
+  getLoginRedirectUri,
+  getPostLogoutRedirectUri,
+  getRegistrationEndpoint,
+  getTokenEndpoint,
+  LOGIN_PATH,
+  type KeycloakIdp,
+} from '../config/keycloak';
+import { createCodeChallenge, createRandomString } from './pkce';
 
+/** Keycloak's token endpoint response. */
 export interface AuthResponse {
   access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  refresh_expires_in: number;
-  token_type: string;
-  session_state: string;
-  scope: string;
-  'not-before-policy': number;
-}
-
-export interface SignInCredentials {
-  username: string;
-  password: string;
-}
-
-export interface SignUpCredentials {
-  email: string;
-  roleType: string;
-  username: string;
-  firstName: string;
-  lastName: string;
-  password: string;
-}
-
-export interface SignUpResponse {
-  data: any;
-  message: string;
-  access_token?: string;
   refresh_token?: string;
-  expires_in?: number;
+  id_token?: string;
+  expires_in: number;
   refresh_expires_in?: number;
   token_type?: string;
   session_state?: string;
   scope?: string;
   'not-before-policy'?: number;
-}
-
-export interface RefreshTokenRequest {
-  refreshToken: string;
 }
 
 export interface User {
@@ -62,456 +35,440 @@ export interface User {
   scope?: string;
 }
 
-export interface ForgotPasswordRequest {
-  email: string;
+export interface LoginOptions {
+  /** Skip Keycloak's login form and go straight to this identity provider. */
+  idpHint?: KeycloakIdp;
+  /** Open Keycloak's sign-up page instead of the login page. */
+  register?: boolean;
+  /** An application-initiated action, e.g. letting the user set a new password. */
+  action?: 'UPDATE_PASSWORD';
+  /** Path in this app to return to after signing in. */
+  returnTo?: string;
+  /** Marks a sign-in started again after Keycloak expired the first one, so it happens once. */
+  retry?: boolean;
 }
 
-export interface ForgotPasswordResponse {
-  data: any;
-  message: string;
+/** What the browser keeps between sending the user to Keycloak and the callback. */
+interface PendingLogin {
+  state: string;
+  codeVerifier: string;
+  redirectUri: string;
+  returnTo: string;
+  createdAt: number;
+  retried?: boolean;
+}
+
+export interface CompletedLogin {
+  tokens: AuthResponse;
+  returnTo: string;
+}
+
+/**
+ * Pending logins are kept in localStorage under this prefix plus their `state`. localStorage is
+ * shared by the tabs of a browser, so a sign-in that Keycloak finishes in another tab, e.g. the
+ * one the e-mail verification link opened, can still redeem its code; a response whose state
+ * this browser never created still matches nothing.
+ */
+export const PENDING_LOGIN_PREFIX = 'auth.pending_login.';
+
+/** How long a sign-in at Keycloak may take, confirming the e-mail address included. */
+const PENDING_LOGIN_TTL_MS = 60 * 60 * 1000;
+
+/** The callback's state belongs to no sign-in started in this browser, or it was used already. */
+export class UnknownLoginResponseError extends Error {}
+
+/**
+ * Keycloak ended this sign-in because it was finished in another tab
+ * (`error=temporarily_unavailable`, `error_description=authentication_expired`).
+ * Signing in again succeeds at once through Keycloak's session.
+ */
+export class ExpiredLoginError extends Error {
+  constructor(readonly returnTo: string, readonly retried: boolean) {
+    super('The sign-in expired because it was finished in another tab. Please sign in again.');
+  }
+}
+
+const TOKEN_STORAGE_KEYS = [
+  'auth.access_token',
+  'auth.refresh_token',
+  'auth.id_token',
+  'auth.expires_in',
+  'auth.refresh_expires_in',
+  'auth.token_type',
+  'auth.session_state',
+  'auth.scope',
+  'auth.not_before_policy',
+  'auth.access_expires_at',
+  'auth.refresh_expires_at',
+  'auth.user',
+] as const;
+
+/** An access token this close to its expiry counts as expired, so it doesn't run out in flight. */
+const ACCESS_TOKEN_EXPIRY_MARGIN_MS = 10 * 1000;
+
+/**
+ * A path in this app, or `/` if the value could lead anywhere else (absolute URLs,
+ * protocol-relative `//host` and `/\host`) or back to the sign-in pages.
+ */
+export function toSafeReturnPath(value: string | null | undefined): string {
+  if (!value?.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+    return '/';
+  }
+  if (value === LOGIN_PATH || value.startsWith(`${LOGIN_PATH}/`) || value.startsWith(`${LOGIN_PATH}?`)) {
+    return '/';
+  }
+  return value;
+}
+
+function parsePendingLogin(stored: string | null): PendingLogin | null {
+  if (!stored) return null;
+  try {
+    const parsed = JSON.parse(stored);
+    if (typeof parsed?.state !== 'string' || typeof parsed?.codeVerifier !== 'string'
+      || typeof parsed?.redirectUri !== 'string' || typeof parsed?.createdAt !== 'number') {
+      return null;
+    }
+    return { ...parsed, returnTo: toSafeReturnPath(parsed.returnTo) };
+  } catch {
+    return null;
+  }
+}
+
+function isExpired(pending: PendingLogin | null, now: number): boolean {
+  return !pending || now - pending.createdAt > PENDING_LOGIN_TTL_MS;
+}
+
+function removeExpiredPendingLogins(now: number): void {
+  const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+    .filter((key): key is string => !!key?.startsWith(PENDING_LOGIN_PREFIX));
+  for (const key of keys) {
+    if (isExpired(parsePendingLogin(localStorage.getItem(key)), now)) {
+      localStorage.removeItem(key);
+    }
+  }
+}
+
+function savePendingLogin(pending: PendingLogin): void {
+  removeExpiredPendingLogins(pending.createdAt);
+  localStorage.setItem(`${PENDING_LOGIN_PREFIX}${pending.state}`, JSON.stringify(pending));
+}
+
+/** The pending login with this state, removed from storage: a state and its code verifier are single-use. */
+function takePendingLogin(state: string | null): PendingLogin | null {
+  if (!state) return null;
+  const key = `${PENDING_LOGIN_PREFIX}${state}`;
+  const pending = parsePendingLogin(localStorage.getItem(key));
+  localStorage.removeItem(key);
+  return isExpired(pending, Date.now()) ? null : pending;
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    // ignore
+  }
+  try {
+    const parsed = JSON.parse(text);
+    return parsed?.error_description || parsed?.error || parsed?.message || text;
+  } catch {
+    return text;
+  }
 }
 
 export class AuthService {
-  private static readonly API_BASE_URL = config.apiBaseUrl;
-  private static readonly LOCAL_API_BASE_URL = config.apiBaseUrl;
-  private static readonly CLIENT_ID = 'exit-normal-customer-mobile-app';
-  private static readonly GRANT_TYPE = 'password';
+  private static refreshInFlight: Promise<AuthResponse | null> | null = null;
 
-  private static async extractErrorMessage(response: Response): Promise<string> {
-    let errorText = '';
-    try {
-      errorText = await response.text();
-    } catch { }
-    
-    let errorMessage = errorText;
-    try {
-      const parsed = JSON.parse(errorText);
-      errorMessage = parsed?.message || parsed?.error || parsed?.error_description || errorText;
-      
-      // Log detailed error information for debugging
-      console.error('API Error Details:', {
-        status: response.status,
-        statusText: response.statusText,
-        parsed,
-        rawText: errorText
-      });
-    } catch { }
-    
-    return errorMessage || response.statusText || 'Request failed';
-  }
+  /**
+   * The Keycloak address to send the browser to for signing in, signing up or an
+   * application-initiated action. Remembers `state` and the PKCE code verifier for the callback.
+   */
+  static async createAuthorizationUrl(options: LoginOptions = {}): Promise<string> {
+    const state = createRandomString();
+    const codeVerifier = createRandomString();
+    const codeChallenge = await createCodeChallenge(codeVerifier);
+    const redirectUri = getLoginRedirectUri();
 
-  private static isDuplicateFieldError(
-    normalizedError: string,
-    field: 'username' | 'email'
-  ): boolean {
-    const duplicateKeywords = ['already', 'exists', 'used', 'taken', 'duplicate'];
-    return normalizedError.includes(field) &&
-      duplicateKeywords.some((keyword) => normalizedError.includes(keyword));
-  }
-
-  private static getSignUpErrorMessage(status: number, errorMessage: string): string {
-    if (status === 409) {
-      return 'This username or email is already registered. Please use a different one or sign in instead.';
-    }
-    if (status === 500) {
-      return 'Server error occurred. Please try again later or contact support if the problem persists.';
-    }
-    if (status === 400) {
-      return errorMessage || 'Invalid registration data. Please check your information and try again.';
-    }
-    return errorMessage;
-  }
-
-  private static storeAuthTokens(tokenData: any): void {
-    if (!tokenData.access_token) {
-      console.warn('No authentication tokens found in sign-up response. User may need to sign in separately.');
-      return;
-    }
-
-    localStorage.setItem('auth.access_token', tokenData.access_token);
-    
-    if (tokenData.refresh_token) {
-      localStorage.setItem('auth.refresh_token', tokenData.refresh_token);
-    }
-    if (tokenData.expires_in) {
-      localStorage.setItem('auth.expires_in', tokenData.expires_in.toString());
-      const accessExpiresAt = Date.now() + (tokenData.expires_in * 1000);
-      localStorage.setItem('auth.access_expires_at', accessExpiresAt.toString());
-    }
-    if (tokenData.refresh_expires_in) {
-      localStorage.setItem('auth.refresh_expires_in', tokenData.refresh_expires_in.toString());
-      const refreshExpiresAt = Date.now() + (tokenData.refresh_expires_in * 1000);
-      localStorage.setItem('auth.refresh_expires_at', refreshExpiresAt.toString());
-    }
-    if (tokenData.token_type) {
-      localStorage.setItem('auth.token_type', tokenData.token_type);
-    }
-    if (tokenData.session_state) {
-      localStorage.setItem('auth.session_state', tokenData.session_state);
-    }
-    if (tokenData.scope) {
-      localStorage.setItem('auth.scope', tokenData.scope);
-    }
-    if (tokenData['not-before-policy'] !== undefined) {
-      localStorage.setItem('auth.not_before_policy', tokenData['not-before-policy'].toString());
-    }
-    
-    console.log('Sign-up tokens stored successfully');
-  }
-
-  private static hasStoredAuthToken(): boolean {
-    return !!localStorage.getItem('auth.access_token');
-  }
-
-  private static async autoSignInAfterSignUp(credentials: SignUpCredentials): Promise<void> {
-    // Some backends create the user without returning tokens on sign-up.
-    // In that case, sign in immediately so OTP endpoints can be called.
-    if (this.hasStoredAuthToken()) {
-      return;
-    }
-
-    try {
-      await this.signIn({
-        username: credentials.username,
-        password: credentials.password,
-      });
-      return;
-    } catch (usernameSignInError) {
-      console.warn('Auto sign-in with username failed after sign-up:', usernameSignInError);
-    }
-
-    try {
-      await this.signIn({
-        username: credentials.email,
-        password: credentials.password,
-      });
-    } catch (emailSignInError) {
-      console.warn('Auto sign-in with email failed after sign-up:', emailSignInError);
-      // Keep sign-up successful but signal to UI that sign-in is required.
-      throw new Error('Account created, but sign-in is required before email verification. Please sign in and continue.');
-    }
-  }
-
-  static async signUp(credentials: SignUpCredentials): Promise<SignUpResponse> {
-    console.log('Sign up request payload:', {
-      ...credentials,
-      password: '[REDACTED]',
-      passwordLength: credentials.password.length,
-      usernameLength: credentials.username.length,
-      emailValid: credentials.email.includes('@')
+    savePendingLogin({
+      state,
+      codeVerifier,
+      redirectUri,
+      returnTo: toSafeReturnPath(options.returnTo),
+      createdAt: Date.now(),
+      ...(options.retry ? { retried: true } : {}),
     });
 
-    try {
-      const response = await fetch(`${this.LOCAL_API_BASE_URL}/api/v1/users/sign-up`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(credentials),
-      });
-
-      console.log('Sign up response status:', response.status, response.statusText);
-
-      if (!response.ok) {
-        const errorMessage = await this.extractErrorMessage(response);
-        console.error('Sign up failed:', {
-          status: response.status,
-          statusText: response.statusText,
-          errorMessage,
-          url: `${this.LOCAL_API_BASE_URL}/api/v1/users/sign-up`,
-          requestData: {
-            username: credentials.username,
-            email: credentials.email,
-            roleType: credentials.roleType,
-            hasFirstName: !!credentials.firstName,
-            hasLastName: !!credentials.lastName
-          }
-        });
-
-        const normalizedError = errorMessage.toLowerCase();
-        if (this.isDuplicateFieldError(normalizedError, 'username')) {
-          throw new Error('Username is already used. Please choose another username.');
-        }
-        if (this.isDuplicateFieldError(normalizedError, 'email')) {
-          throw new Error('Email is already used. Please use another email or sign in.');
-        }
-        throw new Error(this.getSignUpErrorMessage(response.status, errorMessage));
-      }
-
-      const responseData: SignUpResponse = await response.json();
-      console.log('Sign up successful, storing tokens...');
-      const tokenData = responseData.access_token ? responseData : (responseData.data || {});
-      this.storeAuthTokens(tokenData);
-      await this.autoSignInAfterSignUp(credentials);
-      
-      return responseData;
-    } catch (error: any) {
-      // Catch network errors or JSON parsing errors
-      console.error('Sign up request failed:', {
-        error: error.message,
-        errorType: error.name,
-        credentials: {
-          username: credentials.username,
-          email: credentials.email,
-          roleType: credentials.roleType
-        }
-      });
-      
-      // Re-throw the error if it's already been processed
-      if (error.message && error.message !== 'Failed to fetch') {
-        throw error;
-      }
-      
-      // Network error
-      throw new Error('Network error: Unable to connect to the server. Please check your connection and try again.');
-    }
-  }
-
-  static async forgotPassword(request: ForgotPasswordRequest): Promise<ForgotPasswordResponse> {
-    console.log('Forgot password request for email:', request.email);
-
-    const response = await fetch(`${this.LOCAL_API_BASE_URL}/api/v1/users/forgot-password`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(request),
-    });
-
-    console.log('Forgot password response status:', response.status, response.statusText);
-
-    if (!response.ok) {
-      const errorMessage = await this.extractErrorMessage(response);
-      console.error('Forgot password failed:', {
-        status: response.status,
-        statusText: response.statusText,
-        errorMessage,
-        url: `${this.LOCAL_API_BASE_URL}/api/v1/users/forgot-password`
-      });
-      throw new Error(errorMessage);
-    }
-
-    const responseData: ForgotPasswordResponse = await response.json();
-    console.log('Forgot password request successful:', responseData.message);
-    
-    return responseData;
-  }
-
-  static getFastLoginCallbackUri(): string {
-    return getFastLoginRedirectUri();
-  }
-
-  static getFastLoginAuthorizationUrl(idpHint?: FastLoginIdp): string {
-    return buildFastLoginAuthorizationUrl(idpHint);
-  }
-
-  static async exchangeFastLoginCode(code: string): Promise<AuthResponse> {
-    const savedRedirectUri = getSavedFastLoginRedirectUri();
-    const redirectUri = savedRedirectUri || getFastLoginRedirectUri();
-
-    const body = new URLSearchParams({
-      grant_type: 'authorization_code',
-      client_id: fastLoginConstants.clientId,
-      code,
+    const params = new URLSearchParams({
+      client_id: getKeycloakClientId(),
+      response_type: 'code',
+      scope: 'openid',
       redirect_uri: redirectUri,
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+    });
+    if (options.idpHint) {
+      params.set('kc_idp_hint', options.idpHint);
+    }
+    if (options.action) {
+      params.set('kc_action', options.action);
+    }
+
+    const endpoint = options.register ? getRegistrationEndpoint() : getAuthorizationEndpoint();
+    return `${endpoint}?${params.toString()}`;
+  }
+
+  /** Sends the browser to Keycloak's login page (or sign-up page, or action). */
+  static async login(options: LoginOptions = {}): Promise<void> {
+    globalThis.location.assign(await this.createAuthorizationUrl(options));
+  }
+
+  /** Sends the browser to Keycloak to set a new password, then back to `returnTo` (default: here). */
+  static async changePassword(returnTo?: string): Promise<void> {
+    const { pathname, search, hash } = globalThis.location;
+    await this.login({ action: 'UPDATE_PASSWORD', returnTo: returnTo ?? `${pathname}${search}${hash}` });
+  }
+
+  /**
+   * Finishes signing in on the callback page: checks `state` against the pending logins and
+   * exchanges the code, with the PKCE code verifier, for tokens.
+   *
+   * @param search the callback's query string, e.g. `?code=...&state=...`
+   * @throws UnknownLoginResponseError if the state matches no pending login of this browser
+   * @throws ExpiredLoginError if Keycloak expired the sign-in because another tab finished it
+   */
+  static async completeLogin(search: string): Promise<CompletedLogin> {
+    const params = new URLSearchParams(search);
+    const error = params.get('error');
+    const expired = error === 'temporarily_unavailable' && params.get('error_description') === 'authentication_expired';
+    const pending = takePendingLogin(params.get('state'));
+    // Checked first, so that only Keycloak's answers to our own requests show their text.
+    if (!pending) {
+      // Two tabs share one sign-in, and the other tab has used it: the session it creates lets
+      // this tab sign in again at once.
+      if (expired) {
+        throw new ExpiredLoginError('/', false);
+      }
+      throw new UnknownLoginResponseError(
+        'This sign-in response does not belong to a sign-in started in this browser. Please sign in again.',
+      );
+    }
+
+    if (error) {
+      if (expired) {
+        throw new ExpiredLoginError(pending.returnTo, pending.retried === true);
+      }
+      throw new Error(params.get('error_description') || error);
+    }
+
+    const code = params.get('code')?.trim();
+    if (!code) {
+      throw new Error('The sign-in response has no authorization code. Please sign in again.');
+    }
+
+    const response = await fetch(getTokenEndpoint(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: getKeycloakClientId(),
+        code,
+        redirect_uri: pending.redirectUri,
+        code_verifier: pending.codeVerifier,
+      }).toString(),
     });
 
-    const response = await fetch(
-      getFastLoginTokenUrl(),
-      {
+    if (!response.ok) {
+      const message = await readErrorMessage(response);
+      throw new Error(message || 'Signing in failed. Please try again.');
+    }
+
+    const tokens: AuthResponse = await response.json();
+    // A new session: nothing of an earlier one (its cached user, its ID token) may remain.
+    this.clearStoredSession();
+    this.storeTokens(tokens);
+    return { tokens, returnTo: pending.returnTo };
+  }
+
+  private static clearStoredSession(): void {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  }
+
+  private static storeTokens(tokens: AuthResponse): void {
+    const now = Date.now();
+    localStorage.setItem('auth.access_token', tokens.access_token);
+    localStorage.setItem('auth.expires_in', String(tokens.expires_in));
+    localStorage.setItem('auth.access_expires_at', String(now + tokens.expires_in * 1000));
+
+    if (tokens.refresh_token) {
+      localStorage.setItem('auth.refresh_token', tokens.refresh_token);
+    }
+    if (tokens.refresh_expires_in) {
+      localStorage.setItem('auth.refresh_expires_in', String(tokens.refresh_expires_in));
+      localStorage.setItem('auth.refresh_expires_at', String(now + tokens.refresh_expires_in * 1000));
+    }
+    // A refresh response may leave out the ID token; keep the one from signing in then.
+    if (tokens.id_token) {
+      localStorage.setItem('auth.id_token', tokens.id_token);
+    }
+    if (tokens.token_type) {
+      localStorage.setItem('auth.token_type', tokens.token_type);
+    }
+    if (tokens.session_state) {
+      localStorage.setItem('auth.session_state', tokens.session_state);
+    }
+    if (tokens.scope) {
+      localStorage.setItem('auth.scope', tokens.scope);
+    }
+    if (tokens['not-before-policy'] !== undefined) {
+      localStorage.setItem('auth.not_before_policy', String(tokens['not-before-policy']));
+    }
+  }
+
+  /**
+   * Gets a new access token at Keycloak's token endpoint. Concurrent callers share one request.
+   * Returns null if there is no usable refresh token, Keycloak refuses it (then the session is
+   * cleared) or Keycloak can't be reached (then the tokens are kept for the next attempt).
+   */
+  static refreshToken(): Promise<AuthResponse | null> {
+    this.refreshInFlight ??= this.requestNewTokens().finally(() => {
+      this.refreshInFlight = null;
+    });
+    return this.refreshInFlight;
+  }
+
+  private static async requestNewTokens(): Promise<AuthResponse | null> {
+    const refreshToken = localStorage.getItem('auth.refresh_token');
+    if (!refreshToken) {
+      return null;
+    }
+
+    const refreshExpiresAt = Number.parseInt(localStorage.getItem('auth.refresh_expires_at') ?? '', 10);
+    if (Number.isFinite(refreshExpiresAt) && Date.now() >= refreshExpiresAt) {
+      this.signOut();
+      return null;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(getTokenEndpoint(), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: body.toString(),
-      },
-    );
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: getKeycloakClientId(),
+          refresh_token: refreshToken,
+        }).toString(),
+      });
+    } catch (error) {
+      console.error('Failed to refresh token: Keycloak is not reachable', error);
+      return null;
+    }
 
     if (!response.ok) {
-      const errorMessage = await this.extractErrorMessage(response);
-      throw new Error(errorMessage || 'Fast login token exchange failed.');
+      console.error('Failed to refresh token:', response.status, await readErrorMessage(response));
+      // 400 invalid_grant: the session ended or the token was revoked, so signing in again is
+      // the only way on. Other statuses (e.g. 503 while Keycloak restarts) may pass.
+      // Only if it refused the current session, not one another tab has replaced meanwhile.
+      if ((response.status === 400 || response.status === 401)
+        && localStorage.getItem('auth.refresh_token') === refreshToken) {
+        this.signOut();
+      }
+      return null;
     }
 
-    const data: AuthResponse = await response.json();
-
-    localStorage.setItem('auth.access_token', data.access_token);
-    if (data.refresh_token) {
-      localStorage.setItem('auth.refresh_token', data.refresh_token);
+    const tokens: AuthResponse = await response.json();
+    // The user may have signed out while the request was under way.
+    if (localStorage.getItem('auth.refresh_token') !== refreshToken) {
+      return null;
     }
-    localStorage.setItem('auth.expires_in', data.expires_in.toString());
-    localStorage.setItem('auth.refresh_expires_in', data.refresh_expires_in.toString());
-    localStorage.setItem('auth.token_type', data.token_type);
-    localStorage.setItem('auth.session_state', data.session_state);
-    localStorage.setItem('auth.scope', data.scope);
-    localStorage.setItem('auth.not_before_policy', data['not-before-policy'].toString());
+    this.storeTokens(tokens);
+    return tokens;
+  }
 
-    const accessExpiresAt = Date.now() + (data.expires_in * 1000);
-    const refreshExpiresAt = Date.now() + (data.refresh_expires_in * 1000);
-    localStorage.setItem('auth.access_expires_at', accessExpiresAt.toString());
-    localStorage.setItem('auth.refresh_expires_at', refreshExpiresAt.toString());
-
+  /** Forgets the session in this browser only; Keycloak's session stays. */
+  static signOut(): void {
+    this.clearStoredSession();
     try {
-      sessionStorage.removeItem(FAST_LOGIN_REDIRECT_STORAGE_KEY);
+      globalThis.dispatchEvent(new Event('auth:signout'));
     } catch {
       // ignore
     }
-    return data;
   }
 
-  static async signIn(credentials: SignInCredentials): Promise<AuthResponse> {
-    const response = await fetch(`${this.LOCAL_API_BASE_URL}/api/v1/users/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(credentials),
-    });
+  /** Signs out of this app and of Keycloak, then returns to the sign-in page. */
+  static logout(): void {
+    const idToken = localStorage.getItem('auth.id_token');
+    this.signOut();
 
-    if (!response.ok) {
-      let errorText = '';
-      try {
-        errorText = await response.text();
-      } catch { }
-      let errorMessage = errorText;
-      try {
-        const parsed = JSON.parse(errorText);
-        errorMessage = parsed?.message || parsed?.error || errorText;
-      } catch { }
-      const fallback = response.statusText || 'Request failed';
-      throw new Error(errorMessage || fallback);
+    const fields: Record<string, string> = {
+      client_id: getKeycloakClientId(),
+      post_logout_redirect_uri: getPostLogoutRedirectUri(),
+    };
+    // With the ID token Keycloak signs out without asking the user to confirm.
+    if (idToken) {
+      fields.id_token_hint = idToken;
     }
 
-    const data: AuthResponse = await response.json();
-
-    localStorage.setItem('auth.access_token', data.access_token);
-    localStorage.setItem('auth.refresh_token', data.refresh_token);
-    localStorage.setItem('auth.expires_in', data.expires_in.toString());
-    localStorage.setItem('auth.refresh_expires_in', data.refresh_expires_in.toString());
-    localStorage.setItem('auth.token_type', data.token_type);
-    localStorage.setItem('auth.session_state', data.session_state);
-    localStorage.setItem('auth.scope', data.scope);
-    localStorage.setItem('auth.not_before_policy', data['not-before-policy'].toString());
-
-    const accessExpiresAt = Date.now() + (data.expires_in * 1000);
-    const refreshExpiresAt = Date.now() + (data.refresh_expires_in * 1000);
-    localStorage.setItem('auth.access_expires_at', accessExpiresAt.toString());
-    localStorage.setItem('auth.refresh_expires_at', refreshExpiresAt.toString());
-
-    return data;
+    // POSTed rather than put in the URL, so the ID token stays out of the browser history and
+    // the proxy's access logs.
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = getEndSessionEndpoint();
+    form.style.display = 'none';
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
   }
 
-  static async refreshToken(): Promise<AuthResponse | null> {
+  private static isAccessTokenValid(now: number): boolean {
+    const accessToken = localStorage.getItem('auth.access_token');
+    const accessExpiresAt = Number.parseInt(localStorage.getItem('auth.access_expires_at') ?? '', 10);
+    return !!accessToken && Number.isFinite(accessExpiresAt) && now < accessExpiresAt;
+  }
+
+  private static isRefreshTokenValid(now: number): boolean {
     const refreshToken = localStorage.getItem('auth.refresh_token');
-    const refreshExpiresAt = localStorage.getItem('auth.refresh_expires_at');
-
-    if (!refreshToken || !refreshExpiresAt) {
-      return null;
-    }
-
-    const now = Date.now();
-    const refreshExpiry = Number.parseInt(refreshExpiresAt, 10);
-    if (Number.isFinite(refreshExpiry) && now >= refreshExpiry) {
-      this.signOut();
-      return null;
-    }
-
-    try {
-      const requestBody: RefreshTokenRequest = { refreshToken };
-
-      const response = await fetch(`${this.LOCAL_API_BASE_URL}/api/v1/users/access-token/by-refresh-token`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data: AuthResponse = await response.json();
-
-      localStorage.setItem('auth.access_token', data.access_token);
-      localStorage.setItem('auth.refresh_token', data.refresh_token);
-      localStorage.setItem('auth.expires_in', data.expires_in.toString());
-      localStorage.setItem('auth.refresh_expires_in', data.refresh_expires_in.toString());
-      localStorage.setItem('auth.token_type', data.token_type);
-      localStorage.setItem('auth.session_state', data.session_state);
-      localStorage.setItem('auth.scope', data.scope);
-      localStorage.setItem('auth.not_before_policy', data['not-before-policy'].toString());
-
-      const accessExpiresAt = Date.now() + data.expires_in * 1000;
-      const newRefreshExpiresAt = Date.now() + data.refresh_expires_in * 1000;
-      localStorage.setItem('auth.access_expires_at', accessExpiresAt.toString());
-      localStorage.setItem('auth.refresh_expires_at', newRefreshExpiresAt.toString());
-
-      return data;
-    } catch (error) {
-      console.error('Failed to refresh token:', error);
-      this.signOut();
-      return null;
-    }
-  }
-
-  static signOut(): void {
-    localStorage.removeItem('auth.access_token');
-    localStorage.removeItem('auth.refresh_token');
-    localStorage.removeItem('auth.expires_in');
-    localStorage.removeItem('auth.refresh_expires_in');
-    localStorage.removeItem('auth.token_type');
-    localStorage.removeItem('auth.session_state');
-    localStorage.removeItem('auth.scope');
-    localStorage.removeItem('auth.not_before_policy');
-    localStorage.removeItem('auth.access_expires_at');
-    localStorage.removeItem('auth.refresh_expires_at');
-    localStorage.removeItem('auth.user');
-    try {
-      globalThis.dispatchEvent(new Event('auth:signout'));
-    } catch { }
+    const refreshExpiresAt = Number.parseInt(localStorage.getItem('auth.refresh_expires_at') ?? '', 10);
+    return !!refreshToken && Number.isFinite(refreshExpiresAt) && now < refreshExpiresAt;
   }
 
   static isAuthenticated(): boolean {
     const now = Date.now();
-    const accessToken = localStorage.getItem('auth.access_token');
-    const accessExpiresAt = localStorage.getItem('auth.access_expires_at');
-    const refreshToken = localStorage.getItem('auth.refresh_token');
-    const refreshExpiresAt = localStorage.getItem('auth.refresh_expires_at');
-
-    const accessValid = !!accessToken && !!accessExpiresAt && now < Number.parseInt(accessExpiresAt, 10);
-    const refreshValid = !!refreshToken && !!refreshExpiresAt && now < Number.parseInt(refreshExpiresAt, 10);
-
-    return accessValid || refreshValid;
+    return this.isAccessTokenValid(now) || this.isRefreshTokenValid(now);
   }
 
+  /** An access token that is still valid for a moment, refreshed first if needed. */
   static async ensureValidToken(): Promise<string | null> {
     const now = Date.now();
-    const accessToken = localStorage.getItem('auth.access_token');
-    const accessExpiresAt = localStorage.getItem('auth.access_expires_at');
-    const refreshToken = localStorage.getItem('auth.refresh_token');
-    const refreshExpiresAt = localStorage.getItem('auth.refresh_expires_at');
-
-    const accessValid = !!accessToken && !!accessExpiresAt && now < Number.parseInt(accessExpiresAt, 10);
-    if (accessValid) {
-      return accessToken;
+    if (this.isAccessTokenValid(now + ACCESS_TOKEN_EXPIRY_MARGIN_MS)) {
+      return localStorage.getItem('auth.access_token');
     }
 
-    const refreshValid = !!refreshToken && !!refreshExpiresAt && now < Number.parseInt(refreshExpiresAt, 10);
-    if (!refreshValid) {
-      this.signOut();
-      return null;
-    }
-
-    try {
-      const refreshResult = await this.refreshToken();
-      if (refreshResult?.access_token) {
-        return refreshResult.access_token;
+    if (!this.isRefreshTokenValid(now)) {
+      if (!this.isAccessTokenValid(now)) {
+        this.signOut();
+        return null;
       }
-    } catch (error) {
-      console.error('Failed to refresh token:', error);
+      // No way to refresh, but the token still works for a few seconds.
+      return localStorage.getItem('auth.access_token');
     }
-    this.signOut();
-    return null;
+
+    const tokens = await this.refreshToken();
+    if (tokens) {
+      return tokens.access_token;
+    }
+    // Another tab may have refreshed meanwhile, or the current token still has a few seconds.
+    return this.isAccessTokenValid(Date.now()) ? localStorage.getItem('auth.access_token') : null;
   }
 
   static getAccessToken(): string | null {
@@ -537,6 +494,11 @@ export class AuthService {
   static setCurrentUser(user: User): void {
     localStorage.setItem('auth.user', JSON.stringify(user));
   }
+}
 
-  // Removed unused legacy signIn method
+/** Opens Keycloak's page for a new password from a click handler; it returns to this page after. */
+export function startPasswordChange(): void {
+  AuthService.changePassword().catch((error: unknown) => {
+    console.error('Unable to open the password change:', error);
+  });
 }

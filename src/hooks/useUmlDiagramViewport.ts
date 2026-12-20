@@ -7,8 +7,10 @@ import {
   type RefObject,
 } from 'react';
 import {
+  getUmlClassBoxHeight,
   getUmlDiagramLayoutMetrics,
   UML_DIAGRAM_CANVAS_PADDING,
+  type UmlClassBoxHeightFn,
   type UmlDiagramLayoutMetrics,
 } from '../components/canvas/umlDiagramLayoutGeometry';
 import type { UmlDiagramClass } from '../components/canvas/umlDiagramTypes';
@@ -23,7 +25,8 @@ import {
 } from '../utils/umlLayoutStorage';
 
 const MAX_ZOOM = 3;
-const MIN_ZOOM = 0.35;
+/** Low enough to see large diagrams as a whole, where boxes only show names or shapes. */
+const MIN_ZOOM = 0.1;
 const TOOLBAR_ZOOM_FACTOR = 1.3;
 /** Zoom change per wheel pixel; a trackpad pinch sends many small deltas. */
 const WHEEL_ZOOM_SENSITIVITY = 0.01;
@@ -47,6 +50,8 @@ export interface UseUmlDiagramViewportOptions {
   isPanTarget: (target: EventTarget | null) => boolean;
   /** Return false for areas that scroll themselves (e.g. edit panels). Defaults to everywhere. */
   isWheelTarget?: (target: EventTarget | null) => boolean;
+  /** Height of a class box as shown; defaults to the full box with all members. */
+  getBoxHeight?: UmlClassBoxHeightFn;
 }
 
 /** Wheel delta in pixels; Shift+wheel on a mouse scrolls horizontally. */
@@ -63,6 +68,16 @@ function getWheelDeltaPx(
   return { deltaX, deltaY };
 }
 
+/** Axis-aligned rectangle in class coordinates. */
+export interface UmlDiagramRect {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const FIT_VIEW_MAX_SCALE = 1.15;
+
 export interface UseUmlDiagramViewportResult {
   containerRef: RefObject<HTMLElement | null>;
   vx: number;
@@ -73,6 +88,10 @@ export interface UseUmlDiagramViewportResult {
   zoomIn: () => void;
   zoomOut: () => void;
   fitToView: () => void;
+  /**
+   * Zoom and pan so the rectangle (in class coordinates) fills the view, at most `maxScale`.
+   */
+  zoomToRect: (rect: UmlDiagramRect, maxScale?: number) => void;
   clientToDiagram: (clientX: number, clientY: number) => { x: number; y: number };
   handleMinimapPan: (x: number, y: number) => void;
   /** Save class positions together with the viewport (only on explicit save). */
@@ -97,6 +116,7 @@ export function useUmlDiagramViewport({
   isPanBlocked,
   isPanTarget,
   isWheelTarget,
+  getBoxHeight = getUmlClassBoxHeight,
 }: UseUmlDiagramViewportOptions): UseUmlDiagramViewportResult {
   const [vx, setVx] = useState(0);
   const [vy, setVy] = useState(0);
@@ -217,17 +237,17 @@ export function useUmlDiagramViewport({
         : null;
       if (savedOffset) {
         layoutOffsetRef.current = savedOffset;
-        return getUmlDiagramLayoutMetrics(allClasses, savedOffset);
+        return getUmlDiagramLayoutMetrics(allClasses, savedOffset, getBoxHeight);
       }
-      const initial = getUmlDiagramLayoutMetrics(allClasses);
+      const initial = getUmlDiagramLayoutMetrics(allClasses, null, getBoxHeight);
       layoutOffsetRef.current = {
         offsetX: initial.offsetX,
         offsetY: initial.offsetY,
       };
       return initial;
     }
-    return getUmlDiagramLayoutMetrics(allClasses, layoutOffsetRef.current);
-  }, [allClasses, fileName, layoutScopeId]);
+    return getUmlDiagramLayoutMetrics(allClasses, layoutOffsetRef.current, getBoxHeight);
+  }, [allClasses, fileName, layoutScopeId, getBoxHeight]);
 
   const getCurrentLayoutOffset = useCallback(() => (
     layoutOffsetRef.current ?? {
@@ -268,14 +288,14 @@ export function useUmlDiagramViewport({
     applyZoom(1 / TOOLBAR_ZOOM_FACTOR);
   }, [applyZoom]);
 
-  const fitToView = useCallback(() => {
+  const zoomToRect = useCallback((rect: UmlDiagramRect, maxScale = FIT_VIEW_MAX_SCALE) => {
     const element = containerRef.current;
-    if (!element || allClasses.length === 0) return;
+    if (!element) return;
     const focus = {
-      minX: layout.minX - FIT_VIEW_PADDING,
-      minY: layout.minY - FIT_VIEW_PADDING,
-      maxX: layout.maxX + FIT_VIEW_PADDING,
-      maxY: layout.maxY + FIT_VIEW_PADDING,
+      minX: rect.minX - FIT_VIEW_PADDING,
+      minY: rect.minY - FIT_VIEW_PADDING,
+      maxX: rect.maxX + FIT_VIEW_PADDING,
+      maxY: rect.maxY + FIT_VIEW_PADDING,
     };
     const contentWidth = focus.maxX - focus.minX;
     const contentHeight = focus.maxY - focus.minY;
@@ -283,7 +303,7 @@ export function useUmlDiagramViewport({
     const scale = Math.min(
       (clientWidth - FIT_VIEW_PADDING * 2) / Math.max(contentWidth, 1),
       (clientHeight - FIT_VIEW_PADDING * 2) / Math.max(contentHeight, 1),
-      1.15,
+      maxScale,
     );
     const displayedMinX = focus.minX + layout.offsetX;
     const displayedMinY = focus.minY + layout.offsetY;
@@ -296,7 +316,12 @@ export function useUmlDiagramViewport({
     setVy(nextY);
     setVscale(scale);
     scheduleViewportSave();
-  }, [allClasses.length, layout, scheduleViewportSave]);
+  }, [layout.offsetX, layout.offsetY, scheduleViewportSave]);
+
+  const fitToView = useCallback(() => {
+    if (allClasses.length === 0) return;
+    zoomToRect(layout);
+  }, [allClasses.length, layout, zoomToRect]);
 
   fitToViewRef.current = fitToView;
 
@@ -442,6 +467,7 @@ export function useUmlDiagramViewport({
     zoomIn,
     zoomOut,
     fitToView,
+    zoomToRect,
     clientToDiagram,
     handleMinimapPan,
     persistLayout,

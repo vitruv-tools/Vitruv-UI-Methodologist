@@ -115,6 +115,12 @@ describe('FloatingUMLPanel', () => {
     expect(screen.getByRole('button', { name: /Switch to (dark|light) mode/ })).toBeInTheDocument();
   });
 
+  it('keeps the diagram toolbars below the page toolbar', () => {
+    render(<FloatingUMLPanel {...defaultProps} />);
+    const area = screen.getByTestId('uml-diagram').parentElement!;
+    expect(area.style.getPropertyValue('--uml-diagram-top-inset')).toBe('56px');
+  });
+
   it('renders as a fullscreen page overlay', () => {
     render(<FloatingUMLPanel {...defaultProps} />);
     expect(screen.getByTestId('uml-fullscreen-page')).toBeInTheDocument();

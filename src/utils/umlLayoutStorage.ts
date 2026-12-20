@@ -17,9 +17,17 @@ export interface UmlLayoutOffset {
   offsetY: number;
 }
 
-/** Stable id segment for a UML class (matches ecoreToUml / layout map keys). */
+/** Storage-safe form of a class name. Layout keys use this, not the class element id. */
 export function sanitizeUmlClassId(className: string): string {
   return className.replace(/\W/g, '_');
+}
+
+/**
+ * Key for a class position in localStorage.
+ * Element ids change every time an ecore is opened, so positions follow the class name.
+ */
+export function umlClassLayoutKey(classItem: { id: string; name?: string }): string {
+  return classItem.name ? sanitizeUmlClassId(classItem.name) : classItem.id;
 }
 
 export function umlClassNodeId(className: string): string {
@@ -90,11 +98,11 @@ export function positionsFromFlowNodes(nodes: Node[]): UmlPositionMap {
 }
 
 export function positionsFromUmlClasses(
-  classes: Array<{ id: string; x: number; y: number }>,
+  classes: Array<{ id: string; name?: string; x: number; y: number }>,
 ): UmlPositionMap {
   const posMap: UmlPositionMap = {};
   classes.forEach(c => {
-    posMap[c.id] = { x: c.x, y: c.y };
+    posMap[umlClassLayoutKey(c)] = { x: c.x, y: c.y };
   });
   return posMap;
 }
@@ -133,7 +141,7 @@ export function loadUmlLayoutOffset(scopeId: string, fileName: string): UmlLayou
 }
 
 export function buildUmlLayoutPayload(
-  classes: Array<{ id: string; x: number; y: number }>,
+  classes: Array<{ id: string; name?: string; x: number; y: number }>,
   viewport?: UmlViewport | null,
   offset?: UmlLayoutOffset | null,
 ): UmlPositionMap {
@@ -206,8 +214,7 @@ export function applyLayoutToUmlClasses<T extends { id: string; name?: string; x
   const posMap = loadUmlLayout(scopeId, fileName);
   if (!posMap) return classes;
   return classes.map(c => {
-    const saved = posMap[c.id]
-      ?? (c.name ? posMap[sanitizeUmlClassId(c.name)] : undefined);
+    const saved = posMap[umlClassLayoutKey(c)] ?? posMap[c.id];
     return saved ? { ...c, x: saved.x, y: saved.y } : c;
   });
 }

@@ -115,6 +115,7 @@ const connection = (changes: Partial<NonNullable<CollaborationState['connection'
   status: 'connected' as const,
   synced: true,
   writebackError: null,
+  publish: null,
   project: {} as any,
   generation: 0,
   lostChanges: false,
@@ -248,6 +249,45 @@ describe('with live collaboration', () => {
     await waitForProject('Project A');
 
     expect(screen.getByRole('status')).toHaveTextContent('View name "V" is not unique');
+  });
+
+  it('shows who is publishing and disables Publish, also for users who did not start it', async () => {
+    collaboration.current = live({ publish: { running: true, startedBy: 'Ada Lovelace', latestVersion: 3 } });
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    expect(screen.getByRole('button', { name: 'Ada Lovelace is publishing…' })).toBeDisabled();
+  });
+
+  it('shows the new version once someone published it, without a reload', async () => {
+    (apiService.getLatestVsumVersion as Mock)
+      .mockResolvedValueOnce({ number: 3, buildId: 99 })
+      .mockResolvedValueOnce({ number: 4, buildId: 100 });
+    collaboration.current = live({ publish: { running: true, startedBy: 'Ada Lovelace', latestVersion: 3 } });
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent(/^v3/));
+
+    collaboration.current = live({ publish: { running: false, startedBy: null, latestVersion: 4 } });
+    rerender(<CanvasPage />);
+
+    await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent(/^v4/));
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
+  });
+
+  it('does not load the latest version again while the shared status names the version shown', async () => {
+    (apiService.getLatestVsumVersion as Mock).mockResolvedValue({ number: 3, buildId: 99 });
+    collaboration.current = live({ publish: { running: false, startedBy: null, latestVersion: 3 } });
+    const { rerender } = render(<CanvasPage />);
+    await waitForProject('Project A');
+    await waitFor(() => expect(screen.getByTestId('latest-version')).toHaveTextContent(/^v3/));
+    const loads = (apiService.getLatestVsumVersion as Mock).mock.calls.length;
+
+    collaboration.current = live({ publish: { running: false, startedBy: null, latestVersion: 3 }, writebackError: 'x' });
+    rerender(<CanvasPage />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect((apiService.getLatestVsumVersion as Mock).mock.calls.length).toBe(loads);
   });
 
   it('asks to reload the page if the project cannot be kept in sync', async () => {

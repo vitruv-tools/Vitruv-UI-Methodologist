@@ -1,9 +1,8 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthPage, FastLoginCallback, KeycloakRedirect } from './components/auth';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { LoginCallback, LoginPage } from './components/auth';
 import { HomePage } from './pages/HomePage';
 import { EditorTest } from './pages/EditorTest';
-import { OtpVerificationPage } from './pages/OtpVerificationPage';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 // useAuth is used in ProtectedRoute
 import { CanvasPage } from './pages/CanvasPage';
@@ -12,7 +11,8 @@ import { MODEL_LIBRARY_PATH } from './constants/routes';
 import './App.css';
 
 function ProtectedRoute({ children }: Readonly<{ children: React.ReactNode }>) {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -30,12 +30,8 @@ function ProtectedRoute({ children }: Readonly<{ children: React.ReactNode }>) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-
-  // Only users with explicit verified status can access protected pages
-  if (user?.emailVerified !== true) {
-    return <Navigate to="/verify-otp" replace state={{ autoResend: true }} />;
+    // After signing in, the user comes back to this page.
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   return <>{children}</>;
@@ -47,10 +43,11 @@ function App() {
     <Router>
       <AuthProvider>
         <Routes>
-          <Route path="/login" element={<AuthPage />} />
-          <Route path="/auth" element={<KeycloakRedirect />} />
-          <Route path="/login/callback" element={<FastLoginCallback />} />
-          <Route path="/verify-otp" element={<OtpVerificationPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login/callback" element={<LoginCallback />} />
+          {/* Old addresses of the sign-in pages */}
+          <Route path="/auth" element={<Navigate to="/login" replace />} />
+          <Route path="/verify-otp" element={<Navigate to="/" replace />} />
           <Route path="/" element={
             <ProtectedRoute>
               <HomePage />

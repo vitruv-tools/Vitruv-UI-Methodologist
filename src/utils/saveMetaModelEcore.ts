@@ -173,8 +173,8 @@ export async function saveMetaModelEcore(
   params: SaveMetaModelEcoreParams,
 ): Promise<SaveMetaModelEcoreResult> {
   const { metaModelId, ecoreFileId, modelName, model, originalEcore, metaModelMetadata } = params;
-  const ecoreContent = umlToEcore(model, originalEcore);
   const baseName = modelName.replace(/\.ecore$/i, '').trim() || 'model';
+  const ecoreContent = umlToEcore(model, originalEcore, { fileName: `${baseName}.ecore` });
 
   try {
     await overwriteEcoreInPlace(ecoreFileId, ecoreContent, baseName);

@@ -13,6 +13,7 @@ vi.mock('../../../components/canvas/UMLDiagram', async () => {
     UMLDiagram: forwardRef((_props: any, ref: any) => {
       useImperativeHandle(ref, () => ({
         flushLayout: vi.fn(),
+        fitToView: vi.fn(),
         reloadLayout: mockReloadLayout,
         isDirty: mockIsDirty,
         save: mockSave,
