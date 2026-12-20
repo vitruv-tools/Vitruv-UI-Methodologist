@@ -15,6 +15,10 @@ export interface UmlDiagramClass {
   operations: UMLOperation[];
   x: number;
   y: number;
+  /** Containing (sub-)packages, outermost first; see `UMLClass.packagePath`. */
+  packagePath?: string[];
+  /** Id the class had in its loaded file; see `UMLClass.originId`. */
+  originId?: string;
 }
 
 interface UmlClassNameEditState {

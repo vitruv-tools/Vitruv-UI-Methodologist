@@ -1,6 +1,7 @@
 import { computeInitialCircle } from '../hooks/useCircleContainment';
 import type { Position, VsumCircle } from './document';
 import type { ProjectDocument, UndoHistory } from './projectDocument';
+import type { ViewInput, ViewState } from './viewState';
 import {
   diffProjectState,
   isSameDeletedState,
@@ -307,6 +308,31 @@ export class CanvasSync {
     this.known = this.project.read();
   }
 
+  /** The views the shared project shows. */
+  readViews(): ViewState[] {
+    return this.project.readViews();
+  }
+
+  /** Calls the listener when the views change. Returns a function that stops listening. */
+  onViewsChange(listener: (views: ViewState[]) => void): () => void {
+    return this.project.onViewsChange(listener);
+  }
+
+  /**
+   * Adds a view to the shared project, so everyone who has it open sees it. Returns the view's
+   * key, or `null` while changes of other users are still being applied.
+   */
+  addView(input: ViewInput): string | null {
+    if (this.stopped || this.known === undefined) return null;
+    return this.project.addView(input);
+  }
+
+  /** Deletes a view from the shared project. */
+  removeView(key: string): void {
+    if (this.stopped || this.known === undefined) return;
+    this.project.removeView(key);
+  }
+
   /** The user deleted a relation from the canvas. */
   removeRelation(sourceId: number, targetId: number): void {
     if (this.known === undefined) {
@@ -494,6 +520,10 @@ export type CanvasCollaboration = Pick<
   | 'seedVsumCircle'
   | 'removeModels'
   | 'removeRelation'
+  | 'readViews'
+  | 'onViewsChange'
+  | 'addView'
+  | 'removeView'
   | 'restoreModel'
   | 'deleteModelPermanently'
   | 'moveDeletedModels'

@@ -96,16 +96,16 @@ describe('ecoreToUml – layout with many classes', () => {
 
 // ── relationship id sequence is stable ────────────────────────────────────────
 
-describe('ecoreToUml – relationship id stability', () => {
-  it('assigns rel-0, rel-1 to the first two relationships', () => {
+describe('ecoreToUml – relationship ids', () => {
+  it('gives each relationship its own id', () => {
     const xml = wrap(
       eClass('A') +
       eClass('B', '', 'eSuperTypes="#//A"') +
       eClass('C', '', 'eSuperTypes="#//A"'),
     );
     const { relationships } = ecoreToUml(xml);
-    expect(relationships[0].id).toBe('rel-0');
-    expect(relationships[1].id).toBe('rel-1');
+    expect(new Set(relationships.map(relationship => relationship.id)).size).toBe(2);
+    expect(relationships[0].id).not.toBe('rel-0');
   });
 });
 
@@ -153,11 +153,13 @@ describe('ecoreToUml – mixed model', () => {
     expect(car.attributes).toHaveLength(0); // EReference is not an attribute
 
     // inheritance: Car → Vehicle
+    const vehicle = classes.find(c => c.name === 'Vehicle')!;
+    const engine = classes.find(c => c.name === 'Engine')!;
     const inheritance = relationships.find(r => r.type === 'inheritance');
-    expect(inheritance).toMatchObject({ sourceId: 'Car', targetId: 'Vehicle' });
+    expect(inheritance).toMatchObject({ sourceId: car.id, targetId: vehicle.id });
 
     // composition: Car → Engine
     const composition = relationships.find(r => r.type === 'composition');
-    expect(composition).toMatchObject({ sourceId: 'Car', targetId: 'Engine', label: 'engine' });
+    expect(composition).toMatchObject({ sourceId: car.id, targetId: engine.id, label: 'engine' });
   });
 });

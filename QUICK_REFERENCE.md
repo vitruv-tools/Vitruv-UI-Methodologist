@@ -41,10 +41,19 @@ npm install
 npm start
 ```
 
+Signing in needs the shared Keycloak of the VitruvAuthService repository: run
+`docker compose -f compose.yaml -f compose.local.yaml up -d` there (Keycloak at
+`http://localhost:7668`, Mailpit at `http://localhost:8025`). See
+[AUTHENTICATION.md](./docs/AUTHENTICATION.md).
+
 ## Environment Variables
 
 - `REACT_APP_API_BASE_URL` - Backend API base URL
 - `REACT_APP_ENV` - Environment identifier (local, staging, production)
+- `REACT_APP_KEYCLOAK_URL` - Keycloak's public URL with its path, no trailing slash (locally
+  `http://localhost:7668`; default: `REACT_APP_API_BASE_URL` + `/auth`)
+- `REACT_APP_KEYCLOAK_REALM`, `REACT_APP_KEYCLOAK_CLIENT_ID` - Optional, default `methodologist` and
+  `methodologist-frontend`
 
 ## Using Configuration in Code
 
@@ -91,7 +100,7 @@ Check which environment file is active:
 
 ## Documentation
 
-- **[ENVIRONMENT_SETUP.md](./ENVIRONMENT_SETUP.md)** - Complete setup guide
-- **[ENVIRONMENT_MIGRATION.md](./ENVIRONMENT_MIGRATION.md)** - Migration summary
-- **[AUTHENTICATION.md](./AUTHENTICATION.md)** - Authentication documentation
+- **[ENVIRONMENT_SETUP.md](./docs/ENVIRONMENT_SETUP.md)** - Complete setup guide
+- **[ENVIRONMENT_MIGRATION.md](./docs/ENVIRONMENT_MIGRATION.md)** - Migration summary
+- **[AUTHENTICATION.md](./docs/AUTHENTICATION.md)** - Authentication documentation
 - **[README.md](./README.md)** - General project documentation

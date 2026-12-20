@@ -1,7 +1,6 @@
 import React, { useRef } from 'react';
-import { BoundChangePasswordModal } from '../ui/BoundChangePasswordModal';
 import { ThemeToggle } from '../ui/ThemeToggle';
-import { useChangePassword } from '../../hooks/useChangePassword';
+import { startPasswordChange } from '../../services/auth';
 import { useDismissOnOutsideClick } from '../../hooks/useDismissOnOutsideClick';
 import { getUserInitials } from '../../utils/userInitials';
 import { USER_PROFILE_DESCRIPTION, USER_PROFILE_LABEL } from '../../constants/accountLabels';
@@ -216,8 +215,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [userHovered, setUserHovered] = React.useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const changePassword = useChangePassword();
-
   useDismissOnOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
 
   let userCardBackground = 'transparent';
@@ -328,7 +325,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
             {/* Account actions */}
             <MenuItem icon={<UserIcon />} label={USER_PROFILE_LABEL} sublabel={USER_PROFILE_DESCRIPTION} onClick={() => { setMenuOpen(false); onViewChange('profile'); }} />
-            <MenuItem icon={<LockIcon />} label="Change Password" onClick={() => { setMenuOpen(false); changePassword.open(); }} />
+            <MenuItem icon={<LockIcon />} label="Change Password" onClick={() => { setMenuOpen(false); startPasswordChange(); }} />
 
             <MenuDivider />
 
@@ -378,7 +375,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         </div>
       </div>
 
-      <BoundChangePasswordModal controller={changePassword} />
     </aside>
   );
 };

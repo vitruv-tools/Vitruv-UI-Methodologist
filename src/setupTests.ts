@@ -11,6 +11,15 @@ import { resetThemeStore } from './theme/theme';
 // Jest (CRA) applied the node-module manual mocks in src/__mocks__ automatically; Vitest needs them registered.
 vi.mock('reactflow', () => import('./__mocks__/reactflow'));
 
+// The ELK layout engine is large and CPU-heavy. A UML diagram without saved positions lays itself
+// out on load, so running the real engine in every diagram test slows the whole parallel run until
+// unrelated tests time out. By default classes keep their positions; tests of the layout itself
+// call vi.unmock('…/utils/umlElkLayout') or mock it with their own results.
+vi.mock('./utils/umlElkLayout', async importOriginal => ({
+  ...(await importOriginal<typeof import('./utils/umlElkLayout')>()),
+  computeUmlElkLayout: () => Promise.resolve({ positions: new Map(), routes: new Map(), groups: [] }),
+}));
+
 // Testing Library's waitFor only advances fake timers when it finds a global `jest`.
 (globalThis as any).jest = { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) };
 

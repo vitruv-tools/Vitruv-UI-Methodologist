@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CanvasProjectControls, formatVersionLabel } from '../../../components/canvas/CanvasProjectControls';
+import { CANVAS_CHROME_EDGE, CANVAS_PROJECT_CONTROLS_LEFT } from '../../../components/canvas/CanvasSidebarToolbar';
 
 interface MockProjectPickerMenuProps {
   currentProjectName: string;
@@ -87,6 +88,19 @@ describe('CanvasProjectControls publish', () => {
 
     expect(screen.getByRole('button', { name: 'Publishing…' })).toBeDisabled();
     expect(screen.getByTestId('latest-version')).toHaveTextContent('Not published yet');
+  });
+
+  it('says who is publishing and disables Publish while someone else publishes', () => {
+    render(<CanvasProjectControls {...createProps()} onPublish={vi.fn()} publishing publishingBy="Ada Lovelace" latestVersionLabel={null} />);
+
+    expect(screen.getByRole('button', { name: 'Ada Lovelace is publishing…' })).toBeDisabled();
+  });
+
+  it('tells viewers who is publishing, although they cannot publish', () => {
+    render(<CanvasProjectControls {...createProps()} readOnly onPublish={vi.fn()} publishing publishingBy="Ada Lovelace" latestVersionLabel={null} />);
+
+    expect(screen.queryByRole('button', { name: /publish/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Ada Lovelace is publishing…')).toBeInTheDocument();
   });
 
   it('opens the published version from its label, also for viewers', () => {
@@ -468,6 +482,17 @@ describe('CanvasProjectControls layout', () => {
     const lines = within(screen.getByTestId('project-controls')).getAllByRole('separator');
     expect(lines).toHaveLength(2);
     lines.forEach(line => expect(line.tagName).toBe('HR'));
+  });
+
+  it('stays at the left edge when the toolbar is hidden', () => {
+    render(<CanvasProjectControls {...createProps()} />);
+    expect(screen.getByTestId('project-controls').style.left).toBe(`${CANVAS_CHROME_EDGE}px`);
+  });
+
+  it('starts to the right of the toolbar so the tools stay clickable', () => {
+    render(<CanvasProjectControls {...createProps()} avoidSidebar />);
+    expect(screen.getByTestId('project-controls').style.left).toBe(`${CANVAS_PROJECT_CONTROLS_LEFT}px`);
+    expect(CANVAS_PROJECT_CONTROLS_LEFT).toBeGreaterThan(CANVAS_CHROME_EDGE);
   });
 
   it('leaves out the VSUM and Reactions row without a mode switch', () => {

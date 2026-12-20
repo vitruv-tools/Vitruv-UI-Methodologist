@@ -173,7 +173,6 @@ background-size: 20px 20px;
 | Sidebar user menu | 100 | Context menu popup above user card |
 | App header | 1000 | `<header>` pinned to top |
 | Modals & overlays | 1000–9999 | Standard modals (1000), toasts (2000), confirm (9999) |
-| Change-password modal | 10000 | Nested above the profile dropdown |
 
 ---
 
@@ -248,7 +247,7 @@ Dark `{colors.sidebar}` (#0B1720), 220px fixed width, full viewport height. The 
 
 ### Auth Card
 
-Exclusive to `/login` and `/verify-otp`. Do not replicate this style elsewhere.
+Exclusive to `/login` and `/login/callback`. Do not replicate this style elsewhere.
 
 - Full-page centered, `background: rgba(40,40,40,0.65)`, `backdrop-filter: blur(25px)`, `border-radius: 20px`.
 - Animated gradient bar at top: 5px, `linear-gradient(90deg, #06b5a0, #05a896)` with `gradientShift` keyframe.
@@ -268,7 +267,7 @@ Exclusive to `/login` and `/verify-otp`. Do not replicate this style elsewhere.
 
 **`{component.button-cta-dark}`** — Page-level "create" or "upload" action. `background: {colors.cta-dark}` (#0B1720), white text, `border-radius: 9px`, 14px/600, `padding: 9px 18px`. Shadow: `0 1px 4px rgba(11,23,32,0.25)`. Hover: slightly lightens. Use for: "Add model", "New project", "Add member".
 
-**`{component.button-primary-teal}`** — Form-submit and modal confirm. `linear-gradient(135deg, #049484, #037368)`, white text, `border-radius: 8px`, 14px/700, `padding: 12px 28px`. Shadow: `0 2px 8px rgba(4,148,132,0.25)`. Hover: `translateY(-1px)`. Use for: Change Password submit, modal save actions.
+**`{component.button-primary-teal}`** — Form-submit and modal confirm. `linear-gradient(135deg, #049484, #037368)`, white text, `border-radius: 8px`, 14px/700, `padding: 12px 28px`. Shadow: `0 2px 8px rgba(4,148,132,0.25)`. Hover: `translateY(-1px)`. Use for: form submits, modal save actions.
 
 **`{component.button-cancel}`** — Secondary/cancel in a pair. White bg, `2px solid {colors.border}`, `{colors.body}` text, `border-radius: 8px`, 14px/600.
 
@@ -449,7 +448,7 @@ Icon size conventions:
 - Match the standard focus style: `border-color: #049484` + `box-shadow: 0 0 0 3px rgba(4,148,132,0.1)` — this is the universal "focused input" signal.
 
 ### Don't
-- Don't use the auth glassmorphic style (`rgba(40,40,40,0.65)` + heavy blur) anywhere inside the app shell — it's exclusive to login/verify pages.
+- Don't use the auth glassmorphic style (`rgba(40,40,40,0.65)` + heavy blur) anywhere inside the app shell — it's exclusive to login pages.
 - Don't use `{colors.auth-primary}` (#06b5a0) as a general accent — it's brighter and slightly different from `{colors.primary}` and will create visual inconsistency.
 - Don't add decorative gradients to cards, tables, or panel backgrounds — gradients are confined to the header, modal header strips, and auth-only surfaces.
 - Don't apply shadows to UML nodes in their default (unselected) state — flat is intentional.
@@ -474,7 +473,7 @@ Icon size conventions:
 | UML node component | `src/components/flow/EditableNode.tsx` |
 | Modals (standard) | `src/components/ui/ModelLibraryTable.tsx` → `ModelDetailModal` |
 | Modal (confirm / danger) | `src/components/ui/ConfirmDialog.tsx` |
-| Auth card | `src/components/auth/Auth.css`, `src/components/auth/SignIn.tsx` |
+| Auth card | `src/components/auth/Auth.css`, `src/components/auth/AuthLayout.tsx` |
 | Toast system | `src/components/ui/ToastProvider.tsx` |
 | Table pattern | `src/components/ui/ModelLibraryTable.tsx` → `ModelLibraryTable` + `TableRow` |
 | Domain badge colors | `src/components/ui/ModelLibraryTable.tsx` → `D_THEMES` constant |

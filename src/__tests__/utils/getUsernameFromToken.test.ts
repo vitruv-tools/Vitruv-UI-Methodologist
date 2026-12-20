@@ -1,9 +1,8 @@
 /**
  * Tests for the getUsernameFromToken helper added to AuthContext.
  *
- * The helper is not exported, so we test it indirectly by verifying that
- * AuthContext.signIn maps the correct username when a JWT with
- * preferred_username is present.
+ * The helper is not exported; AuthContext's tests cover it through
+ * completeLogin, which maps preferred_username from the JWT.
  *
  * We also test the pure logic inline (mirroring the impl) so edge cases
  * are covered without full React rendering.

@@ -206,7 +206,7 @@ describe('useUmlDiagramViewport', () => {
         result.current.zoomOut();
       }
     });
-    expect(result.current.vscale).toBe(0.35);
+    expect(result.current.vscale).toBe(0.1);
   });
 
   it('anchors Ctrl/Cmd+wheel and pinch zoom at the pointer and prevents default scrolling', () => {

@@ -30,12 +30,23 @@ interface CanvasSidebarToolbarProps {
 
 const PUBLISH_FIRST_HINT = 'Publish first';
 
+/** Left edge shared by the floating chrome on the canvas. */
+export const CANVAS_CHROME_EDGE = 14;
+/** Width of the tool column. The project card starts to the right of this. */
+export const CANVAS_SIDEBAR_WIDTH = 64;
+/** Gap between the tool column and the project card. */
+export const CANVAS_CHROME_GAP = 12;
+/** Where the project card sits so it does not cover the toolbar. */
+export const CANVAS_PROJECT_CONTROLS_LEFT =
+  CANVAS_CHROME_EDGE + CANVAS_SIDEBAR_WIDTH + CANVAS_CHROME_GAP;
+
 const sidebarStackStyle: React.CSSProperties = {
   position: 'fixed',
-  left: 14,
+  left: CANVAS_CHROME_EDGE,
   top: '50%',
   transform: 'translateY(-50%)',
-  zIndex: 400,
+  // Above the project card (400), so a menu that opens beside a tool is not covered by it.
+  zIndex: 410,
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
@@ -53,7 +64,7 @@ const sidebarCardStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  width: 64,
+  width: CANVAS_SIDEBAR_WIDTH,
   padding: '6px 0',
   gap: 1,
 };
@@ -68,6 +79,8 @@ interface SidebarButtonProps {
   disabled?: boolean;
   loading?: boolean;
   color?: string;
+  /** Marks the button for the project tour (`data-tour`). */
+  tourId?: string;
 }
 
 function getSidebarButtonBackground(
@@ -102,6 +115,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
   disabled,
   loading,
   color,
+  tourId,
 }) => {
   const [hovered, setHovered] = useState(false);
   const activeColor = color || '#049484';
@@ -115,6 +129,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
       <button
         type="button"
         aria-label={ariaLabel}
+        data-tour={tourId}
         onClick={disabled ? undefined : onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -314,7 +329,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
   }, [showDownloadMenu]);
 
   return (
-    <div style={sidebarStackStyle}>
+    <div data-testid="canvas-sidebar" style={sidebarStackStyle}>
       <div style={sidebarCardStyle}>
         <SidebarButton
           label="Select"
@@ -330,6 +345,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         <div ref={downloadMenuRef} style={{ position: 'relative' }}>
           <SidebarButton
             label="Download"
+            tourId="download"
             description="Export this project"
             onClick={() => setShowDownloadMenu(current => !current)}
             loading={downloading}
@@ -395,6 +411,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {!readOnly && (
           <SidebarButton
             label="Check build"
+            tourId="check-build"
             description="Verify the project compiles successfully"
             onClick={onCheckBuild}
             loading={checkingBuild}
@@ -410,6 +427,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {readOnly && (
           <SidebarButton
             label="View reaction"
+            tourId="view-reaction"
             description="Select a connection line, then click to open the code"
             onClick={() => onOpenReactionEditor?.()}
           >
@@ -434,6 +452,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         {!readOnly && (
           <SidebarButton
             label="Add meta-models"
+            tourId="add-meta-models"
             description="Open the meta-model drawer to add models to the canvas"
             onClick={onToggleModelDrawer}
           >

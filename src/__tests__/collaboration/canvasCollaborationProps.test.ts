@@ -1,4 +1,4 @@
-import { canvasCollaborationProps, shownLoadState } from '../../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../../collaboration/canvasCollaborationProps';
 
 const sync = { pushLocalChanges: vi.fn() } as never;
 const state = (overrides: object) => ({ enabled: true, connection: null, sync, holding: false, unavailable: false, ...overrides }) as never;
@@ -35,5 +35,18 @@ describe('shownLoadState', () => {
 
     expect(shownLoadState(state({ holding: false }), ready)).toBe(ready);
     expect(shownLoadState(state({ holding: true }), loading)).toBe(loading);
+  });
+});
+
+describe('sharedPublishStatus', () => {
+  const publish = { running: true, startedBy: 'Ada Lovelace', latestVersion: 3 };
+
+  it('gives the shared publish status while connected', () => {
+    expect(sharedPublishStatus(state({ connection: { synced: true, publish } }))).toBe(publish);
+  });
+
+  it('gives none without a connection, or while it is not synced', () => {
+    expect(sharedPublishStatus(state({ connection: null }))).toBeNull();
+    expect(sharedPublishStatus(state({ connection: { synced: false, publish } }))).toBeNull();
   });
 });
