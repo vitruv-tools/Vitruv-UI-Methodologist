@@ -1,3 +1,4 @@
+import { LAYOUT_META_MODEL_GROUPS } from '../collaboration/document';
 import type { MetaModelGroup } from './metaModelGroups';
 import type { VsumLayoutProjectId } from './vsumLayoutStorage';
 import { vsumLayoutStorageKey } from './vsumLayoutStorage';
@@ -67,13 +68,10 @@ export function saveMetaModelGroups(projectId: VsumLayoutProjectId, groups: Meta
   }
 }
 
-/** Key of the meta model groups in the V-SUM layout the backend stores for a project (#794). */
-const LAYOUT_GROUPS_KEY = 'metaModelGroups';
-
 /** The groups stored in a project's V-SUM layout, or undefined if it has none yet. */
 export function metaModelGroupsFromLayout(layout: unknown): MetaModelGroup[] | undefined {
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return undefined;
-  const raw = (layout as Record<string, unknown>)[LAYOUT_GROUPS_KEY];
+  const raw = (layout as Record<string, unknown>)[LAYOUT_META_MODEL_GROUPS];
   return raw === undefined ? undefined : sanitizeMetaModelGroups(raw);
 }
 

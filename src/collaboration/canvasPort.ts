@@ -22,6 +22,7 @@ export type CanvasHandle = Pick<
   | 'removeReactionRelation'
   | 'setVsumCircle'
   | 'setDeletedMetaModels'
+  | 'replaceMetaModelGroups'
 >;
 
 /** A metamodel with its ecore file, ready to be put on the canvas. */
@@ -120,6 +121,9 @@ export function createCanvasPort(deps: CanvasPortDeps): CanvasPort {
       }
       if (changes.vsumCircle !== undefined) {
         canvas.setVsumCircle(changes.vsumCircle, true);
+      }
+      if (changes.metaModelGroups !== undefined) {
+        canvas.replaceMetaModelGroups?.(changes.metaModelGroups);
       }
     },
 

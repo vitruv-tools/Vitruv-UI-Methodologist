@@ -101,5 +101,17 @@ describe('useMetaModelGroups', () => {
     expect(result.current.resolved[0].primaryId).toBe('c');
     expect(loadMetaModelGroups(7)).toEqual(saved);
   });
+
+  it('reports the changes of the user, not the groups taken over from others', () => {
+    const onLocalChange = vi.fn();
+    const { result } = renderHook(() => useMetaModelGroups([a, b, c], [], '7', { onLocalChange }));
+
+    act(() => { result.current.groupBoxes(['a', 'b']); });
+    expect(onLocalChange).toHaveBeenCalledTimes(1);
+    expect(onLocalChange.mock.calls[0][0]).toHaveLength(1);
+
+    act(() => result.current.replaceGroups([]));
+    expect(onLocalChange).toHaveBeenCalledTimes(1);
+  });
 });
 

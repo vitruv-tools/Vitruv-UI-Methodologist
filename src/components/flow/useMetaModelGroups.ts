@@ -37,8 +37,17 @@ function sameEntries(a: Map<string, string>, b: Map<string, string>): boolean {
  *
  * @param projectId the project of the canvas, not the store's active one, which a cached tab
  *   doesn't update
+ * @param onLocalChange called with the groups after the user changed them, e.g. to share them with
+ *   the other users of the project; not for groups taken over with {@link replaceGroups}
  */
-export function useMetaModelGroups(nodes: Node[], dependencyEdges: Edge[], projectId: string | number | null) {
+export function useMetaModelGroups(
+  nodes: Node[],
+  dependencyEdges: Edge[],
+  projectId: string | number | null,
+  { onLocalChange }: { onLocalChange?: (groups: MetaModelGroup[]) => void } = {},
+) {
+  const onLocalChangeRef = useRef(onLocalChange);
+  onLocalChangeRef.current = onLocalChange;
   const [groups, setGroups] = useState<MetaModelGroup[]>(() => loadMetaModelGroups(projectId));
   const groupsRef = useRef(groups);
   const projectRef = useRef(projectId);
@@ -51,12 +60,13 @@ export function useMetaModelGroups(nodes: Node[], dependencyEdges: Edge[], proje
     setGroups(loaded);
   }, [projectId]);
 
-  const changeGroups = useCallback((update: (current: MetaModelGroup[]) => MetaModelGroup[]) => {
+  const changeGroups = useCallback((update: (current: MetaModelGroup[]) => MetaModelGroup[], local = true) => {
     const next = update(groupsRef.current);
     if (next === groupsRef.current) return;
     groupsRef.current = next;
     setGroups(next);
     saveMetaModelGroups(projectRef.current, next);
+    if (local) onLocalChangeRef.current?.(next);
   }, []);
 
   const resolved = useMemo(() => resolveMetaModelGroups(groups, nodes), [groups, nodes]);
@@ -122,7 +132,7 @@ export function useMetaModelGroups(nodes: Node[], dependencyEdges: Edge[], proje
 
   /** Takes over the groups saved with the project, e.g. once its V-SUM layout is loaded. */
   const replaceGroups = useCallback((next: MetaModelGroup[]) => {
-    changeGroups(current => (metaModelGroupsEqual(current, next) ? current : next));
+    changeGroups(current => (metaModelGroupsEqual(current, next) ? current : next), false);
   }, [changeGroups]);
 
   return {

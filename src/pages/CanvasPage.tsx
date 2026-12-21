@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { ShareProjectModal } from '../components/ui/ShareProjectModal';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -100,6 +100,8 @@ import {
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
 import { metaModelGroupsFromLayout, saveMetaModelGroups } from '../utils/metaModelGroupStorage';
+import { createMetaModelGroupAutoSave } from '../utils/metaModelGroupAutoSave';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
 import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
@@ -512,6 +514,29 @@ export const CanvasPage: React.FC = () => {
 
   const activeTab = openTabs.find(t => t.instanceId === activeInstanceId);
   const activeProjectId = activeTab?.projectId ?? (id ? Number(id) : undefined);
+
+  // Without collaboration, every change of the groups is saved right away (#794); with it, the
+  // collaboration server saves the groups the canvas shares.
+  const showPopupErrorRef = useRef(showPopupError);
+  showPopupErrorRef.current = showPopupError;
+  const autoSaveMetaModelGroups = useMemo(
+    () =>
+      createMetaModelGroupAutoSave(
+        async (projectId, groups) => {
+          await apiService.updateVsumMetaModelGroups(projectId, groups);
+        },
+        error => showPopupErrorRef.current(error, 'The meta model groups could not be saved.'),
+      ),
+    [],
+  );
+  const handleMetaModelGroupsChange = useCallback(
+    (groups: MetaModelGroup[]) => {
+      if (activeProjectId !== undefined && Number.isFinite(activeProjectId)) {
+        void autoSaveMetaModelGroups(activeProjectId, groups);
+      }
+    },
+    [activeProjectId, autoSaveMetaModelGroups],
+  );
   const [projectLoadState, setProjectLoadState] = useState<CanvasProjectLoadState>({ status: 'loading' });
 
   const navAccess = React.useMemo(() => {
@@ -578,6 +603,8 @@ export const CanvasPage: React.FC = () => {
     resolveMetaModel: resolveSharedMetaModel,
   });
   const collaborative = collaboration.enabled;
+  const collaborativeRef = useRef(collaborative);
+  collaborativeRef.current = collaborative;
   const collaborationStatus = collaborationStatusProps(collaboration);
   const shownState = shownLoadState(collaboration, projectLoadState);
 
@@ -1189,10 +1216,12 @@ export const CanvasPage: React.FC = () => {
 
       const details: VsumDetails = response.data;
       // The groups saved in the project's V-SUM layout replace the ones kept in this browser (#794).
+      // With collaboration, the shared document has the newest groups and the canvas takes them from
+      // there, so the saved ones, which may be older, are only kept for the next visit.
       const savedGroups = metaModelGroupsFromLayout(details.layout);
       if (savedGroups !== undefined) {
         saveMetaModelGroups(vsumId, savedGroups);
-        flowCanvasRef.current?.replaceMetaModelGroups?.(savedGroups);
+        if (!collaborativeRef.current) flowCanvasRef.current?.replaceMetaModelGroups?.(savedGroups);
       }
       setVsumName(details.name);
       updateTabName(vsumId, details.name);
@@ -1834,6 +1863,7 @@ export const CanvasPage: React.FC = () => {
         initialLocked={activeInstanceId ? sessionsRef.current.get(activeInstanceId)?.locked : undefined}
         vsumId={activeProjectId?.toString()}
         {...canvasProps}
+        onMetaModelGroupsChange={collaborative ? undefined : handleMetaModelGroupsChange}
         awareness={collaboration.connection?.awareness ?? null}
         cursorName={cursorDisplayName({ givenName: user?.givenName, familyName: user?.familyName, username: user?.username })}
         canvasMode={canvasMode}

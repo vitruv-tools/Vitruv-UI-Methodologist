@@ -9,7 +9,7 @@
  * models     metaModelId → { name, projectMetaModelId, ecoreFileId, genModelFileId, softDeleted, softDeletedVia, permanentlyDeleted? }
  * relations  key → { backendId, sourceId, targetId, reactionFileId, fineGranular, softDeleted, softDeletedVia }
  * views      key → { backendId, name, description, fileStorageId, metaModelIds, softDeleted, softDeletedVia }
- * layout     { metaModels: metaModelId → { x, y }, reactions: …, vsumCircle: { cx, cy, r }, other stored keys }
+ * layout     { metaModels: metaModelId → { x, y }, reactions: …, vsumCircle: { cx, cy, r }, metaModelGroups: […], other stored keys }
  * status     { writebackError, epoch, publish: { running, startedBy, latestVersion } }
  * ```
  *
@@ -56,6 +56,12 @@ export const LAYOUT_REACTIONS = 'reactions';
  * client writes it; the server keeps it like any other stored layout key.
  */
 export const LAYOUT_VSUM_CIRCLE = 'vsumCircle';
+/**
+ * Plain value in {@link LAYOUT} with the meta model groups of the canvas (#794), a JSON array of
+ * `{ id, primaryKey, memberKeys, collapsed }`. A client writes it; the server keeps it like any other
+ * stored layout key, so it is saved in the project's V-SUM layout.
+ */
+export const LAYOUT_META_MODEL_GROUPS = 'metaModelGroups';
 /** Field of {@link STATUS} with the reason of the last failed writeback, `null` if it succeeded. */
 export const WRITEBACK_ERROR = 'writebackError';
 /** Field of {@link STATUS} that identifies the room the document belongs to. */

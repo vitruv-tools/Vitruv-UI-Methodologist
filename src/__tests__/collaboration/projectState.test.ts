@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { LAYOUT, LAYOUT_META_MODELS, LAYOUT_REACTIONS, LAYOUT_VSUM_CIRCLE, MODELS, RELATIONS } from '../../collaboration/document';
+import { LAYOUT, LAYOUT_META_MODEL_GROUPS, LAYOUT_META_MODELS, LAYOUT_REACTIONS, LAYOUT_VSUM_CIRCLE, MODELS, RELATIONS } from '../../collaboration/document';
 import {
   diffProjectState,
   hasChanges,
@@ -384,3 +384,27 @@ describe('readDeletedState', () => {
     expect(isSameDeletedState(before, readDeletedState(doc))).toBe(false);
   });
 });
+
+describe('meta model groups in the document', () => {
+  const GROUP = { id: 'g1', primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true };
+  const empty = () => readProjectState(buildDocument({ models: [] }));
+
+  it('reads the groups of the layout, and none if it has none', () => {
+    const doc = buildDocument({ models: [] });
+    expect(readProjectState(doc)).not.toHaveProperty('metaModelGroups');
+
+    doc.getMap(LAYOUT).set(LAYOUT_META_MODEL_GROUPS, [GROUP, { broken: true }]);
+    expect(readProjectState(doc).metaModelGroups).toEqual([GROUP]);
+  });
+
+  it('reports changed groups, and nothing for groups the next state does not have', () => {
+    const withGroup = { ...empty(), metaModelGroups: [GROUP] };
+
+    expect(diffProjectState(empty(), withGroup).metaModelGroups).toEqual([GROUP]);
+    expect(hasChanges(diffProjectState(empty(), withGroup))).toBe(true);
+    expect(diffProjectState(withGroup, { ...empty(), metaModelGroups: [GROUP] }).metaModelGroups).toBeUndefined();
+    expect(diffProjectState(withGroup, empty()).metaModelGroups).toBeUndefined();
+    expect(diffProjectState(withGroup, { ...empty(), metaModelGroups: [] }).metaModelGroups).toEqual([]);
+  });
+});
+

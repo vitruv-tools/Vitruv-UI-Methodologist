@@ -412,6 +412,11 @@ interface FlowCanvasProps {
    * works on its own.
    */
   collaboration?: CanvasCollaboration;
+  /**
+   * Called with all meta model groups whenever the user changes them, unless the canvas writes into
+   * a shared project, which shares them itself. The page saves them right away (#794).
+   */
+  onMetaModelGroupsChange?: (groups: MetaModelGroup[]) => void;
   /** Live state of the project's users. With it, the cursors of all users are shown, also when read-only. */
   awareness?: Awareness | null;
   /** The name shown with this user's cursor to the others. */
@@ -527,6 +532,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       buildProblems,
       readOnly = false,
       collaboration,
+      onMetaModelGroupsChange,
       awareness,
       cursorName = 'User',
       disableUndo = false,
@@ -638,6 +644,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const collaborationRef = useRef(collaboration);
     collaborationRef.current = collaboration;
     const writesToProject = collaboration !== undefined && !readOnly;
+    const onMetaModelGroupsChangeRef = useRef(onMetaModelGroupsChange);
+    onMetaModelGroupsChangeRef.current = onMetaModelGroupsChange;
 
     // ── Undo and redo ─────────────────────────────────────────────────────────
 
@@ -2408,7 +2416,13 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     );
     // Meta model groups (#793): a collapsed group is one stack of cards instead of its boxes, and
     // the edges to its members end at the stack.
-    const metaModelGroups = useMetaModelGroups(nodes, dependencyEdges, vsumId ?? null);
+    // With collaboration, the groups are shared through the project's document (#794).
+    const metaModelGroups = useMetaModelGroups(nodes, dependencyEdges, vsumId ?? null, {
+      onLocalChange: groups => {
+        if (writesToProject) collaborationRef.current?.pushMetaModelGroups(groups);
+        else if (!readOnly) onMetaModelGroupsChangeRef.current?.(groups);
+      },
+    });
     metaModelGroupsRef.current = metaModelGroups.resolved;
     metaModelGroupApiRef.current = metaModelGroups;
     const { collapsedMembers } = metaModelGroups;

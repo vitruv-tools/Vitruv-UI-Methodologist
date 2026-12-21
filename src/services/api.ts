@@ -1,4 +1,5 @@
 import { AuthService } from './auth';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
 import { FlowData } from '../types/flow';
 import { ApiResponse, Vsum, VsumDetails, VsumMetaModelRef } from '../types/vsum';
 import { config } from '../config/environment';
@@ -737,6 +738,20 @@ class ApiService {
     return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/meta-models/${metaModelId}/name`, {
       method: 'PUT',
       body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Replaces the meta model groups of a project's canvas, which the backend keeps in its layout.
+   * Sent whenever the user changes a group, so groups don't wait for the next save.
+   */
+  async updateVsumMetaModelGroups(
+    vsumId: number | string,
+    metaModelGroups: MetaModelGroup[],
+  ): Promise<ApiResponse<void>> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/meta-model-groups`, {
+      method: 'PUT',
+      body: JSON.stringify({ metaModelGroups }),
     });
   }
 
