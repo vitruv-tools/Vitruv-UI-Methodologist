@@ -2,7 +2,7 @@ import type { MockedFunction } from 'vitest';
 import type { DrawerModel } from '../../components/canvas/ModelDrawer';
 import { apiService } from '../../services/api';
 import type { VsumMetaModelRef } from '../../types/vsum';
-import { describeLibraryImport, planLibraryImport } from '../../utils/libraryImportPlan';
+import { autoGroupOf, describeLibraryImport, planLibraryImport } from '../../utils/libraryImportPlan';
 
 vi.mock('../../services/api', () => ({
   apiService: {
@@ -168,5 +168,36 @@ describe('describeLibraryImport', () => {
   it('only names the dependencies if the meta model was already on the canvas', () => {
     expect(describeLibraryImport(pcm, plan(['stoex', 'units'], [], { alreadyOnCanvas: true }))?.message)
       .toBe('Added 2 dependencies of pcm: stoex, units.');
+  });
+
+  it('tells that the dependencies were collapsed into a group', () => {
+    expect(describeLibraryImport(pcm, plan(['stoex', 'units']), true)?.message)
+      .toBe('Added pcm with 2 dependencies: stoex, units. They are collapsed into one group.');
+  });
+});
+
+describe('autoGroupOf', () => {
+  const planWith = (models: DrawerModel[], names: string[]) => ({
+    models,
+    addedDependencyNames: names,
+    unresolvedReferences: [],
+    resolved: true,
+    alreadyOnCanvas: false,
+  });
+  const dependency = (id: number, name: string) => ({ ...pcm, id, sourceId: undefined, name });
+
+  it('groups the meta model with at least 2 dependencies added with it', () => {
+    const models = [dependency(11, 'stoex'), dependency(12, 'units'), pcm];
+
+    expect(autoGroupOf(pcm, planWith(models, ['stoex', 'units']))).toEqual({ primaryLibraryId: 10, memberLibraryIds: [10, 11, 12] });
+  });
+
+  it('does not group a single dependency', () => {
+    expect(autoGroupOf(pcm, planWith([dependency(11, 'stoex'), pcm], ['stoex']))).toBeNull();
+  });
+
+  it('leaves a meta model alone that was already on the canvas', () => {
+    const models = [dependency(11, 'stoex'), dependency(12, 'units')];
+    expect(autoGroupOf(pcm, { ...planWith(models, ['stoex', 'units']), alreadyOnCanvas: true })).toBeNull();
   });
 });

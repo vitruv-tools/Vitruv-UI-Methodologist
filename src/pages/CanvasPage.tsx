@@ -121,7 +121,7 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
-import { describeLibraryImport, planLibraryImport } from '../utils/libraryImportPlan';
+import { autoGroupOf, describeLibraryImport, planLibraryImport } from '../utils/libraryImportPlan';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
 
@@ -1402,8 +1402,17 @@ export const CanvasPage: React.FC = () => {
       const planned = plan.models.filter(candidate => candidate.ecoreFileId);
       const contents = await Promise.all(planned.map(candidate => apiService.getFile(candidate.ecoreFileId!)));
       planned.forEach((candidate, index) => dispatchDrawerModelToWorkspace(candidate, contents[index]));
-      const notice = describeLibraryImport(model, plan);
-      if (notice) showPopup(notice.message, notice.type, notice.details);
+      // Many dependencies are collapsed into one group with the meta model (#794).
+      const autoGroup = autoGroupOf(model, plan);
+      const groupId = autoGroup
+        ? flowCanvasRef.current?.groupLibraryMetaModels?.(autoGroup.primaryLibraryId, autoGroup.memberLibraryIds)
+        : undefined;
+      const notice = describeLibraryImport(model, plan, Boolean(groupId));
+      if (notice) {
+        showPopup(notice.message, notice.type, notice.details, groupId
+          ? { label: 'Expand', onClick: () => flowCanvasRef.current?.setMetaModelGroupCollapsed?.(groupId, false) }
+          : undefined);
+      }
     } catch (e) {
       console.error('Failed to add model:', e);
     }

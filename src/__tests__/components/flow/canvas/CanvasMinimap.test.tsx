@@ -108,4 +108,22 @@ describe('CanvasMinimap', () => {
     expect(line).toHaveAttribute('stroke', '#cbd5e1');
     expect(container.querySelector('polygon')).toBeNull();
   });
+
+  it('draws a collapsed meta model group as three stacked cards', () => {
+    const { container } = renderMinimap([
+      { id: 'pcm', type: 'ecoreFile', position: { x: 0, y: 0 }, hidden: true, data: { fileName: 'pcm.ecore' } } as Node,
+      {
+        id: 'metamodel-group:g1',
+        type: 'metaModelGroup',
+        position: { x: 0, y: -12 },
+        width: 130,
+        height: 138,
+        data: { fileName: 'pcm.ecore' },
+      } as Node,
+    ]);
+
+    const group = container.querySelector('g[data-kind="metaModelGroup"]');
+    expect(group?.querySelectorAll('rect')).toHaveLength(3);
+    expect(container.querySelector('rect[data-kind="ecoreFile"]')).toBeNull();
+  });
 });

@@ -27,6 +27,21 @@ import { EcoreFileBox } from './EcoreFileBox';
 import { DeletedMetaModelBox } from './DeletedMetaModelBox';
 import { DeletedRelationEdge } from './DeletedRelationEdge';
 import { DependencyEdge } from './DependencyEdge';
+import { GroupedRelationEdge } from './GroupedRelationEdge';
+import { MetaModelGroupFrame, MetaModelGroupNode } from './MetaModelGroupNode';
+import { useMetaModelGroups } from './useMetaModelGroups';
+import {
+  buildMetaModelGroupNodes,
+  GROUPED_RELATION_EDGE_TYPE,
+  groupIdOfNodeId,
+  hideCollapsedMembers,
+  isGroupedRelationEdgeId,
+  memberMovesForStackMoves,
+  META_MODEL_GROUP_FRAME_NODE_TYPE,
+  META_MODEL_GROUP_NODE_TYPE,
+  rerouteEdgesForGroups,
+  type ResolvedMetaModelGroup,
+} from '../../utils/metaModelGroups';
 import {
   buildDependencyEdgesFrom,
   DEPENDENCY_EDGE_TYPE,
@@ -262,6 +277,8 @@ const nodeTypes = {
   eobject: EObjectNode,
   boundingBox: BoundingBoxNode,
   [DELETED_META_MODEL_NODE_TYPE]: DeletedMetaModelBox,
+  [META_MODEL_GROUP_NODE_TYPE]: MetaModelGroupNode,
+  [META_MODEL_GROUP_FRAME_NODE_TYPE]: MetaModelGroupFrame,
 };
 const edgeTypes = {
   uml: UMLRelationship,
@@ -269,6 +286,7 @@ const edgeTypes = {
   'fine-granular-reaction': ReactionRelationship,
   [DELETED_RELATION_EDGE_TYPE]: DeletedRelationEdge,
   [DEPENDENCY_EDGE_TYPE]: DependencyEdge,
+  [GROUPED_RELATION_EDGE_TYPE]: GroupedRelationEdge,
 };
 
 /** Smallest radius the Views circle can be dragged down to. */
@@ -314,6 +332,13 @@ export interface FlowCanvasHandle {
   establishBaseline: () => void;
   /** Removes the box of a metamodel, with its relations, because another user deleted it. */
   removeEcoreFileBySourceId: (sourceId: number) => void;
+  /**
+   * Groups library meta models (#794), also before their boxes are on the canvas; the primary one
+   * names the group. Returns the group's id, or undefined for fewer than 2 meta models.
+   */
+  groupLibraryMetaModels?: (primaryLibraryId: number, memberLibraryIds: number[]) => string | undefined;
+  /** Collapses or expands a meta model group. */
+  setMetaModelGroupCollapsed?: (groupId: string, collapsed: boolean) => void;
   /** Moves metamodel boxes, keyed by library ID, because other users moved them. */
   setEcorePositions: (positions: ReadonlyMap<number, SharedPosition>) => void;
   /** Shows a relation that another user added or changed. */
@@ -951,7 +976,20 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (!readOnly) collaborationRef.current?.pushReactionLayout(captureReactionLayout(nextNodes));
     }, [addReactionMode, readOnly]);
 
-    const onNodesChange = useCallback((allChanges: any) => {
+    /** The meta model groups on the canvas; set where they are worked out, further below. */
+    const metaModelGroupsRef = useRef<ResolvedMetaModelGroup[]>([]);
+    const metaModelGroupApiRef = useRef<Pick<ReturnType<typeof useMetaModelGroups>, 'groupLibraryMetaModels' | 'setCollapsed' | 'forgetBoxes'> | null>(null);
+
+    const onNodesChange = useCallback((rawChanges: any) => {
+      // Moving a collapsed group's stack moves its members; nothing else changes the group nodes.
+      const groupChanges = (rawChanges as any[]).filter(c => typeof c.id === 'string' && groupIdOfNodeId(c.id) !== undefined);
+      const allChanges = groupChanges.length === 0
+        ? rawChanges
+        : [
+          ...(rawChanges as any[]).filter(c => !groupChanges.includes(c)),
+          ...memberMovesForStackMoves(groupChanges, metaModelGroupsRef.current, nodesRef.current),
+        ];
+      if (allChanges.length === 0) return;
       handleDeletedMetaModelMoves(allChanges);
       const changes = takeModelSelectChanges(withoutDeletedElementChanges<any>(allChanges));
       if (changes.length === 0) return;
@@ -998,7 +1036,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     const guardedOnEdgesChange = useCallback((allEdgeChanges: any) => {
       const allChanges: any[] = withoutDeletedElementChanges<any>(allEdgeChanges)
-        .filter((c: any) => typeof c.id !== 'string' || !isDependencyEdgeId(c.id));
+        .filter((c: any) => typeof c.id !== 'string' || (!isDependencyEdgeId(c.id) && !isGroupedRelationEdgeId(c.id)));
       const changes = boxSelectionRef.current
         ? allChanges.filter((c: any) => c.type !== 'select')
         : allChanges;
@@ -1541,7 +1579,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const fitEcoreWorkspace = useCallback(() => {
       const inst = reactFlowInstanceRef.current;
       if (!inst) return;
-      const ecoreOnly = inst.getNodes().filter(n => n.type === 'ecoreFile');
+      // Collapsed groups are framed by their stack, since their boxes are hidden.
+      const ecoreOnly = inst.getNodes().filter(n => n.type === 'ecoreFile' || n.type === META_MODEL_GROUP_NODE_TYPE);
       if (ecoreOnly.length === 0) return;
       inst.fitView({
         padding: 0.25,
@@ -2206,6 +2245,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       openViewTypeFileAt,
       establishBaseline,
       removeEcoreFileBySourceId,
+      groupLibraryMetaModels: (primaryLibraryId: number, memberLibraryIds: number[]) =>
+        metaModelGroupApiRef.current?.groupLibraryMetaModels(primaryLibraryId, memberLibraryIds),
+      setMetaModelGroupCollapsed: (groupId: string, collapsed: boolean) =>
+        metaModelGroupApiRef.current?.setCollapsed(groupId, collapsed),
       setEcorePositions,
       upsertReactionRelation,
       removeReactionRelation,
@@ -2349,7 +2392,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       () => buildDeletedRelationEdges(shownDeleted.relations, nodes, deletedNodes),
       [shownDeleted.relations, nodes, deletedNodes],
     );
-    const drawnNodes = deletedNodes.length > 0 ? [...mappedNodes, ...deletedNodes] : mappedNodes;
     // <<depends on>> lines between the boxes, derived from their Ecore content (#792). They are
     // only derived again when a box's content or name changes, not when boxes move.
     const dependencySourcesRef = useRef<DependencySource[]>([]);
@@ -2360,14 +2402,55 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       () => buildDependencyEdgesFrom(dependencySources, dependencyCacheRef.current),
       [dependencySources],
     );
+    // Meta model groups (#793): a collapsed group is one stack of cards instead of its boxes, and
+    // the edges to its members end at the stack.
+    const metaModelGroups = useMetaModelGroups(nodes, dependencyEdges, vsumId ?? null);
+    metaModelGroupsRef.current = metaModelGroups.resolved;
+    metaModelGroupApiRef.current = metaModelGroups;
+    const { collapsedMembers } = metaModelGroups;
+    const groupNodes = useMemo(
+      () => buildMetaModelGroupNodes(metaModelGroups.resolved, nodes, { actions: metaModelGroups.actions }),
+      [metaModelGroups.resolved, nodes, metaModelGroups.actions],
+    );
+    // Boxes hidden in a collapsed group can't stay selected, or Delete would remove them unseen.
+    // The same goes for relations to them, which are drawn as the group's relations meanwhile.
+    useEffect(() => {
+      if (collapsedMembers.size === 0) return;
+      setSelectedFileIds(ids => (ids.some(id => collapsedMembers.has(id)) ? ids.filter(id => !collapsedMembers.has(id)) : ids));
+      const hiddenEnd = (edge: Edge) => collapsedMembers.has(edge.source) || collapsedMembers.has(edge.target);
+      setEdges(current => (current.some(edge => edge.selected && hiddenEnd(edge))
+        ? current.map(edge => (edge.selected && hiddenEnd(edge) ? { ...edge, selected: false } : edge))
+        : current));
+    }, [collapsedMembers, setEdges]);
+    const shownNodes = hideCollapsedMembers(mappedNodes, collapsedMembers);
+    const drawnNodes = groupNodes.length > 0 || deletedNodes.length > 0
+      ? [...shownNodes, ...groupNodes, ...deletedNodes]
+      : shownNodes;
+    const groupedEdges = useMemo(
+      () => rerouteEdgesForGroups([...dependencyEdges, ...mappedEdges], collapsedMembers),
+      [dependencyEdges, mappedEdges, collapsedMembers],
+    );
     const drawnEdges = useMemo(
-      () => [...dependencyEdges, ...mappedEdges, ...deletedEdges],
-      [dependencyEdges, mappedEdges, deletedEdges],
+      () => [
+        ...groupedEdges,
+        ...(collapsedMembers.size === 0
+          ? deletedEdges
+          : deletedEdges.filter(edge => !collapsedMembers.has(edge.source) && !collapsedMembers.has(edge.target))),
+      ],
+      [groupedEdges, deletedEdges, collapsedMembers],
     );
-    const minimapEdges = useMemo(
-      () => (dependencyEdges.length > 0 ? [...dependencyEdges, ...mappedEdges] : mappedEdges),
-      [dependencyEdges, mappedEdges],
+    const minimapNodes = useMemo(
+      () => (groupNodes.length === 0
+        ? nodes
+        : [...hideCollapsedMembers(nodes, collapsedMembers), ...groupNodes.filter(node => node.type === META_MODEL_GROUP_NODE_TYPE)]),
+      [nodes, groupNodes, collapsedMembers],
     );
+    const selectedBoxIds = selectedFileIds.filter(id => nodes.some(node => node.id === id && node.type === 'ecoreFile'));
+    const canGroupSelection = selectedBoxIds.length >= 2 && !addReactionMode && !umlModalOpen && !locked && vsumId !== undefined;
+    const { groupBoxes } = metaModelGroups;
+    const handleGroupSelection = useCallback(() => {
+      if (groupBoxes(selectedFileIdsRef.current)) clearFileSelection();
+    }, [groupBoxes, clearFileSelection]);
 
     const ecoreNodes = nodes.filter(n => n.type === 'ecoreFile');
     const linkedViewTypes = linkViewTypesToNodes(
@@ -2550,9 +2633,35 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           />
         )}
 
+        {canGroupSelection && (
+          <button
+            type="button"
+            onClick={handleGroupSelection}
+            aria-label={`Group and collapse ${selectedBoxIds.length} selected metamodels`}
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 10,
+              padding: '6px 12px',
+              borderRadius: 8,
+              border: '1px solid #cbd5e1',
+              background: '#0f172a',
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+            }}
+          >
+            {`Group & Collapse (${selectedBoxIds.length})`}
+          </button>
+        )}
+
         <CanvasMinimap
-          nodes={nodes}
-          edges={minimapEdges}
+          nodes={minimapNodes}
+          edges={groupedEdges}
           reactionRoutes={reactionRoutes}
           circle={circleVisible ? circle : undefined}
           viewport={viewport}
@@ -2635,6 +2744,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           onConfirm={() => {
             if (!pendingDelete) return;
             announceDeletion(pendingDelete);
+            metaModelGroupApiRef.current?.forgetBoxes(pendingDelete.fileIds);
             applyPendingCanvasDelete(
               pendingDelete,
               removeEdge,

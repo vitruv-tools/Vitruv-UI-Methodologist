@@ -2,6 +2,9 @@ import type { DrawerModel } from '../components/canvas/ModelDrawer';
 import { apiService } from '../services/api';
 import { metaModelToDrawerModel } from './canvasModelLibrary';
 
+/** From how many dependencies on, adding a meta model groups and collapses them with it (#794). */
+export const AUTO_GROUP_MIN_DEPENDENCIES = 2;
+
 /** How long adding a meta model waits for its dependencies before it adds the meta model alone. */
 export const DEPENDENCY_RESOLUTION_TIMEOUT_MS = 8000;
 
@@ -70,10 +73,26 @@ export async function planLibraryImport(
   }
 }
 
+/**
+ * The library meta models to group and collapse after adding a meta model: the meta model and the
+ * dependencies added with it, if there are at least {@link AUTO_GROUP_MIN_DEPENDENCIES} and the meta
+ * model was not on the canvas yet.
+ */
+export function autoGroupOf(model: DrawerModel, plan: LibraryImportPlan): { primaryLibraryId: number; memberLibraryIds: number[] } | null {
+  // A meta model already on the canvas may be in a group of the user's, which is left alone.
+  if (plan.alreadyOnCanvas || plan.addedDependencyNames.length < AUTO_GROUP_MIN_DEPENDENCIES) return null;
+  const primaryLibraryId = model.sourceId ?? model.id;
+  return {
+    primaryLibraryId,
+    memberLibraryIds: [primaryLibraryId, ...plan.models.map(planned => planned.sourceId ?? planned.id)]
+      .filter((id, index, ids) => ids.indexOf(id) === index),
+  };
+}
+
 type LibraryImportNotice = { message: string; details?: string; type: 'info' | 'success' };
 
 /** The message shown after adding a meta model, or `null` if nothing worth telling happened. */
-export function describeLibraryImport(model: DrawerModel, plan: LibraryImportPlan): LibraryImportNotice | null {
+export function describeLibraryImport(model: DrawerModel, plan: LibraryImportPlan, grouped = false): LibraryImportNotice | null {
   if (!plan.resolved) {
     return plan.alreadyOnCanvas
       ? null
@@ -89,8 +108,9 @@ export function describeLibraryImport(model: DrawerModel, plan: LibraryImportPla
       : null;
   }
   const count = `${names.length} ${names.length === 1 ? 'dependency' : 'dependencies'}`;
-  const message = plan.alreadyOnCanvas
+  const added = plan.alreadyOnCanvas
     ? `Added ${count} of ${model.name}: ${names.join(', ')}.`
     : `Added ${model.name} with ${count}: ${names.join(', ')}.`;
+  const message = grouped ? `${added} They are collapsed into one group.` : added;
   return { message, details: unresolved, type: unresolved ? 'info' : 'success' };
 }

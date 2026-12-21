@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Edge, Node } from 'reactflow';
+import { loadMetaModelGroups, saveMetaModelGroups } from '../../utils/metaModelGroupStorage';
+import {
+  addMetaModelGroup,
+  choosePrimaryMember,
+  collapsedMemberMap,
+  groupMemberKey,
+  libraryGroupKey,
+  type MetaModelGroup,
+  type MetaModelGroupActions,
+  removeMetaModelGroup,
+  resolveMetaModelGroups,
+  setMetaModelGroupCollapsed,
+  withoutMembers,
+} from '../../utils/metaModelGroups';
+
+function newGroupId(): string {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function sameEntries(a: Map<string, string>, b: Map<string, string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (b.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/**
+ * The meta model groups of a project (#793, #794), kept in the browser next to its layout.
+ *
+ * Boxes the user deletes leave their group ({@link forgetBoxes}), which is dissolved once fewer
+ * than 2 members are left. Boxes that are only gone for a while, e.g. after an undo or while the
+ * canvas loads, stay members; a group is just not drawn while fewer than 2 of its boxes are shown.
+ *
+ * @param projectId the project of the canvas, not the store's active one, which a cached tab
+ *   doesn't update
+ */
+export function useMetaModelGroups(nodes: Node[], dependencyEdges: Edge[], projectId: string | number | null) {
+  const [groups, setGroups] = useState<MetaModelGroup[]>(() => loadMetaModelGroups(projectId));
+  const groupsRef = useRef(groups);
+  const projectRef = useRef(projectId);
+
+  useEffect(() => {
+    if (projectRef.current === projectId) return;
+    projectRef.current = projectId;
+    const loaded = loadMetaModelGroups(projectId);
+    groupsRef.current = loaded;
+    setGroups(loaded);
+  }, [projectId]);
+
+  const changeGroups = useCallback((update: (current: MetaModelGroup[]) => MetaModelGroup[]) => {
+    const next = update(groupsRef.current);
+    if (next === groupsRef.current) return;
+    groupsRef.current = next;
+    setGroups(next);
+    saveMetaModelGroups(projectRef.current, next);
+  }, []);
+
+  const resolved = useMemo(() => resolveMetaModelGroups(groups, nodes), [groups, nodes]);
+
+  // Stays the same map while the same boxes are collapsed, so edges aren't rerouted for nothing.
+  const collapsedRef = useRef<Map<string, string>>(new Map());
+  const nextCollapsed = collapsedMemberMap(resolved);
+  if (!sameEntries(nextCollapsed, collapsedRef.current)) collapsedRef.current = nextCollapsed;
+  const collapsedMembers = collapsedRef.current;
+
+  const setCollapsed = useCallback((groupId: string, collapsed: boolean) => {
+    changeGroups(current => setMetaModelGroupCollapsed(current, groupId, collapsed));
+  }, [changeGroups]);
+
+  const actions = useMemo<MetaModelGroupActions>(() => ({
+    onToggleCollapsed: setCollapsed,
+    onUngroup: groupId => changeGroups(current => removeMetaModelGroup(current, groupId)),
+  }), [setCollapsed, changeGroups]);
+
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const dependencyEdgesRef = useRef(dependencyEdges);
+  dependencyEdgesRef.current = dependencyEdges;
+
+  /** Groups and collapses boxes of the canvas, named after the one the others are dependencies of. */
+  const groupBoxes = useCallback((nodeIds: string[]): string | undefined => {
+    const boxes = nodesRef.current.filter(node => node.type === 'ecoreFile' && nodeIds.includes(node.id));
+    if (boxes.length < 2) return undefined;
+    const primaryId = choosePrimaryMember(boxes.map(box => box.id), dependencyEdgesRef.current);
+    const primary = boxes.find(box => box.id === primaryId) ?? boxes[0];
+    const id = newGroupId();
+    changeGroups(current => addMetaModelGroup(current, {
+      id,
+      primaryKey: groupMemberKey(primary),
+      memberKeys: boxes.map(groupMemberKey),
+      collapsed: true,
+    }));
+    return id;
+  }, [changeGroups]);
+
+  /** Groups and collapses library meta models, also before their boxes are on the canvas. */
+  const groupLibraryMetaModels = useCallback((
+    primaryLibraryId: number,
+    memberLibraryIds: number[],
+  ): string | undefined => {
+    const memberKeys = [...new Set([primaryLibraryId, ...memberLibraryIds])].map(libraryGroupKey);
+    if (memberKeys.length < 2) return undefined;
+    const id = newGroupId();
+    changeGroups(current => addMetaModelGroup(current, {
+      id,
+      primaryKey: libraryGroupKey(primaryLibraryId),
+      memberKeys,
+      collapsed: true,
+    }));
+    return id;
+  }, [changeGroups]);
+
+  /** The user deleted these boxes: they leave their groups. */
+  const forgetBoxes = useCallback((nodeIds: string[]) => {
+    const keys = nodesRef.current.filter(node => nodeIds.includes(node.id) && node.type === 'ecoreFile').map(groupMemberKey);
+    if (keys.length > 0) changeGroups(current => withoutMembers(current, keys));
+  }, [changeGroups]);
+
+  return { resolved, collapsedMembers, actions, setCollapsed, groupBoxes, groupLibraryMetaModels, forgetBoxes };
+}

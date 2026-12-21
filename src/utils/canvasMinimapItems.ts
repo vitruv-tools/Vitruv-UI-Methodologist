@@ -4,6 +4,7 @@ import { metaModelDisplayColor } from './metaModelColors';
 import { ECORE_FILE_BOX_SIZE } from '../components/flow/flowCanvasConstants';
 import { nodeWorldRect, routeAllReactionEdges } from '../components/flow/flowCanvasAStarRouter';
 import { DEPENDENCY_EDGE_TYPE } from './ecoreDependencies';
+import { META_MODEL_GROUP_NODE_TYPE } from './metaModelGroups';
 
 export type CanvasMinimapItem = {
   id: string;
@@ -12,7 +13,7 @@ export type CanvasMinimapItem = {
   width: number;
   height: number;
   color: string;
-  kind: 'ecoreFile' | 'boundingBox' | 'eobject';
+  kind: 'ecoreFile' | 'boundingBox' | 'eobject' | 'metaModelGroup';
 };
 
 function nodeHidden(node: Node): boolean {
@@ -96,15 +97,15 @@ export function collectCanvasMinimapItems(nodes: Node[]): CanvasMinimapItem[] {
   }
 
   return nodes
-    .filter(n => n.type === 'ecoreFile' && !nodeHidden(n))
+    .filter(n => (n.type === 'ecoreFile' || n.type === META_MODEL_GROUP_NODE_TYPE) && !nodeHidden(n))
     .map(node => ({
       id: node.id,
       x: node.position.x,
       y: node.position.y,
-      width: ECORE_FILE_BOX_SIZE.width,
-      height: ECORE_FILE_BOX_SIZE.height,
+      width: node.type === 'ecoreFile' ? ECORE_FILE_BOX_SIZE.width : numericSize(node.width) ?? ECORE_FILE_BOX_SIZE.width,
+      height: node.type === 'ecoreFile' ? ECORE_FILE_BOX_SIZE.height : numericSize(node.height) ?? ECORE_FILE_BOX_SIZE.height,
       color: metaModelDisplayColor(node.data?.domain, node.data?.fileName),
-      kind: 'ecoreFile' as const,
+      kind: node.type === 'ecoreFile' ? 'ecoreFile' as const : 'metaModelGroup' as const,
     }));
 }
 

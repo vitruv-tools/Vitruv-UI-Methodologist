@@ -29,22 +29,28 @@ export function openArrowPath(start: { x: number; y: number }, end: { x: number;
 }
 
 /**
+ * Where a straight edge between two nodes leaves the source's border and meets the target's; the
+ * handle positions until the nodes are measured.
+ */
+export function useBorderToBorder(
+  { source, target, sourceX, sourceY, targetX, targetY }: Pick<EdgeProps, 'source' | 'target' | 'sourceX' | 'sourceY' | 'targetX' | 'targetY'>,
+): { start: { x: number; y: number }; end: { x: number; y: number } } {
+  const sourceRect = useStore(state => nodeRect(state, source), sameRect);
+  const targetRect = useStore(state => nodeRect(state, target), sameRect);
+  if (!sourceRect || !targetRect) return { start: { x: sourceX, y: sourceY }, end: { x: targetX, y: targetY } };
+  const targetCentre = { x: targetRect.x + targetRect.width / 2, y: targetRect.y + targetRect.height / 2 };
+  const sourceCentre = { x: sourceRect.x + sourceRect.width / 2, y: sourceRect.y + sourceRect.height / 2 };
+  return { start: borderPoint(sourceRect, targetCentre), end: borderPoint(targetRect, sourceCentre) };
+}
+
+/**
  * A structural `<<depends on>>` dependency between two meta models, taken from the references of
  * the source's Ecore file: a thin grey straight line with an open arrowhead, so it is not mistaken
  * for a Vitruvius reaction. It can't be selected, edited or deleted.
  */
-export const DependencyEdge: React.FC<EdgeProps> = ({ id, source, target, sourceX, sourceY, targetX, targetY }) => {
-  const sourceRect = useStore(state => nodeRect(state, source), sameRect);
-  const targetRect = useStore(state => nodeRect(state, target), sameRect);
-
-  let start = { x: sourceX, y: sourceY };
-  let end = { x: targetX, y: targetY };
-  if (sourceRect && targetRect) {
-    const targetCentre = { x: targetRect.x + targetRect.width / 2, y: targetRect.y + targetRect.height / 2 };
-    const sourceCentre = { x: sourceRect.x + sourceRect.width / 2, y: sourceRect.y + sourceRect.height / 2 };
-    start = borderPoint(sourceRect, targetCentre);
-    end = borderPoint(targetRect, sourceCentre);
-  }
+export const DependencyEdge: React.FC<EdgeProps> = (props) => {
+  const { id } = props;
+  const { start, end } = useBorderToBorder(props);
   const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
   const style = { stroke: STROKE, strokeWidth: 1.25, fill: 'none', pointerEvents: 'none' as const };
 
