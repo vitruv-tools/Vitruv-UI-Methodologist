@@ -48,12 +48,27 @@ function renderEdgeSeg(seg: MinimapEdge, toX: (n: number) => number, toY: (n: nu
   const screen = seg.points.map(p => ({ x: toX(p.x), y: toY(p.y) }));
   const ends = lastScreenPair(screen);
   if (!ends) return null;
+  const points = screen.map(p => `${p.x},${p.y}`).join(' ');
+  if (seg.dependency) {
+    return (
+      <polyline
+        key={seg.id}
+        data-edge={seg.id}
+        data-dependency="true"
+        points={points}
+        fill="none"
+        stroke="#cbd5e1"
+        strokeWidth={0.8}
+        strokeLinecap="round"
+      />
+    );
+  }
   const angle = Math.atan2(ends.last.y - ends.prev.y, ends.last.x - ends.prev.x) * (180 / Math.PI);
   return (
     <g key={seg.id}>
       <polyline
         data-edge={seg.id}
-        points={screen.map(p => `${p.x},${p.y}`).join(' ')}
+        points={points}
         fill="none"
         stroke="#94a3b8"
         strokeWidth={1.2}

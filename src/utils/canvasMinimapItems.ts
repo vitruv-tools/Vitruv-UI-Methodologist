@@ -3,6 +3,7 @@ import { computeBoundingBoxRect } from './expandMetaModel';
 import { metaModelDisplayColor } from './metaModelColors';
 import { ECORE_FILE_BOX_SIZE } from '../components/flow/flowCanvasConstants';
 import { nodeWorldRect, routeAllReactionEdges } from '../components/flow/flowCanvasAStarRouter';
+import { DEPENDENCY_EDGE_TYPE } from './ecoreDependencies';
 
 export type CanvasMinimapItem = {
   id: string;
@@ -149,6 +150,8 @@ export function buildMinimapEndpointIndex(
 export type MinimapEdgePath = {
   id: string;
   points: Array<{ x: number; y: number }>;
+  /** A `<<depends on>>` dependency, drawn fainter than reactions and without an arrowhead. */
+  dependency?: boolean;
 };
 
 function edgeEndpointsVisible(nodes: Node[], edge: Edge): boolean {
@@ -206,6 +209,7 @@ export function minimapEdgeSegments(
         { x: src.x + src.width / 2, y: src.y + src.height / 2 },
         { x: tgt.x + tgt.width / 2, y: tgt.y + tgt.height / 2 },
       ],
+      ...(edge.type === DEPENDENCY_EDGE_TYPE ? { dependency: true } : {}),
     });
   }
   return paths;

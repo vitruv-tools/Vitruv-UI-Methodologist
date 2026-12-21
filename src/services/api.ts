@@ -1,6 +1,6 @@
 import { AuthService } from './auth';
 import { FlowData } from '../types/flow';
-import { ApiResponse, Vsum, VsumDetails } from '../types/vsum';
+import { ApiResponse, Vsum, VsumDetails, VsumMetaModelRef } from '../types/vsum';
 import { config } from '../config/environment';
 import type {
   VsumBuildResponse,
@@ -504,6 +504,19 @@ class ApiService {
     }
 
     return { data, message: result?.message ?? '' };
+  }
+
+  /**
+   * Resolves the library meta models a library meta model depends on through the references of its
+   * Ecore file, transitively. With a VSUM id, meta models the VSUM already contains are preferred
+   * and marked with `inVsum`.
+   */
+  async findMetaModelDependencies(
+    metaModelId: number,
+    vsumId?: number,
+  ): Promise<{ data: MetaModelDependencyResponse; message?: string }> {
+    const query = vsumId == null ? '' : `?${new URLSearchParams({ vsumId: String(vsumId) }).toString()}`;
+    return this.authenticatedRequest(`/api/v1/meta-models/${metaModelId}/dependencies${query}`);
   }
 
   /**
@@ -1205,6 +1218,24 @@ export interface UserSearchItem {
   firstName?: string;
   lastName?: string;
   email: string;
+}
+
+/** A library meta model another one depends on, see `findMetaModelDependencies`. */
+export interface ResolvedMetaModelDependency {
+  metaModel: VsumMetaModelRef;
+  /** Whether the VSUM given with the request already contains the meta model. */
+  inVsum: boolean;
+}
+
+/** The transitive dependencies of a library meta model, by library id. */
+export interface MetaModelDependencyResponse {
+  metaModelId: number;
+  /** The dependencies, nearest first; the requested meta model is not listed. */
+  metaModels: ResolvedMetaModelDependency[];
+  /** Direct dependencies: the Ecore file of `sourceId` references `targetId`. */
+  dependencies: { sourceId: number; targetId: number }[];
+  /** References no library meta model matches, as written in the Ecore file. */
+  unresolvedReferences: { metaModelId: number; reference: string }[];
 }
 
 export interface MetaModelRelationRequest {

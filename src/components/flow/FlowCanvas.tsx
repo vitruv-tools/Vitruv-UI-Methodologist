@@ -26,6 +26,15 @@ import { ReactionRelationship } from './ReactionRelationship';
 import { EcoreFileBox } from './EcoreFileBox';
 import { DeletedMetaModelBox } from './DeletedMetaModelBox';
 import { DeletedRelationEdge } from './DeletedRelationEdge';
+import { DependencyEdge } from './DependencyEdge';
+import {
+  buildDependencyEdgesFrom,
+  DEPENDENCY_EDGE_TYPE,
+  isDependencyEdgeId,
+  selectDependencySources,
+  type DependencyReferenceCache,
+  type DependencySource,
+} from '../../utils/ecoreDependencies';
 import { metaModelDisplayColor } from '../../utils/metaModelColors';
 import { ConnectionLine } from './ConnectionLine';
 import { ReactionEditorModal } from './ReactionEditorModal';
@@ -259,6 +268,7 @@ const edgeTypes = {
   reactions: ReactionRelationship,
   'fine-granular-reaction': ReactionRelationship,
   [DELETED_RELATION_EDGE_TYPE]: DeletedRelationEdge,
+  [DEPENDENCY_EDGE_TYPE]: DependencyEdge,
 };
 
 /** Smallest radius the Views circle can be dragged down to. */
@@ -987,7 +997,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     }, [handleDeletedMetaModelMoves, originalOnNodesChange, recalculateEdgeHandles, circle, circleVisible, circleClampEnabled, umlModalOpen, detailModel, setEdges, readOnly, locked, edges, takeModelSelectChanges, trackNodeDrag, persistLayoutAfterDrag]);
 
     const guardedOnEdgesChange = useCallback((allEdgeChanges: any) => {
-      const allChanges: any[] = withoutDeletedElementChanges<any>(allEdgeChanges);
+      const allChanges: any[] = withoutDeletedElementChanges<any>(allEdgeChanges)
+        .filter((c: any) => typeof c.id !== 'string' || !isDependencyEdgeId(c.id));
       const changes = boxSelectionRef.current
         ? allChanges.filter((c: any) => c.type !== 'select')
         : allChanges;
@@ -2339,9 +2350,23 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       [shownDeleted.relations, nodes, deletedNodes],
     );
     const drawnNodes = deletedNodes.length > 0 ? [...mappedNodes, ...deletedNodes] : mappedNodes;
+    // <<depends on>> lines between the boxes, derived from their Ecore content (#792). They are
+    // only derived again when a box's content or name changes, not when boxes move.
+    const dependencySourcesRef = useRef<DependencySource[]>([]);
+    const dependencyCacheRef = useRef<DependencyReferenceCache>(new Map());
+    const dependencySources = selectDependencySources(nodes, dependencySourcesRef.current);
+    dependencySourcesRef.current = dependencySources;
+    const dependencyEdges = useMemo(
+      () => buildDependencyEdgesFrom(dependencySources, dependencyCacheRef.current),
+      [dependencySources],
+    );
     const drawnEdges = useMemo(
-      () => (deletedEdges.length > 0 ? [...mappedEdges, ...deletedEdges] : mappedEdges),
-      [mappedEdges, deletedEdges],
+      () => [...dependencyEdges, ...mappedEdges, ...deletedEdges],
+      [dependencyEdges, mappedEdges, deletedEdges],
+    );
+    const minimapEdges = useMemo(
+      () => (dependencyEdges.length > 0 ? [...dependencyEdges, ...mappedEdges] : mappedEdges),
+      [dependencyEdges, mappedEdges],
     );
 
     const ecoreNodes = nodes.filter(n => n.type === 'ecoreFile');
@@ -2527,7 +2552,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
         <CanvasMinimap
           nodes={nodes}
-          edges={mappedEdges}
+          edges={minimapEdges}
           reactionRoutes={reactionRoutes}
           circle={circleVisible ? circle : undefined}
           viewport={viewport}

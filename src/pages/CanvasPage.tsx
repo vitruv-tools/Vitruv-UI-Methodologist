@@ -121,8 +121,27 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+import { describeLibraryImport, planLibraryImport } from '../utils/libraryImportPlan';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
+
+/** Adds a library meta model with the given Ecore content to the canvas of the open project. */
+function dispatchDrawerModelToWorkspace(model: DrawerModel, fileContent: string): void {
+  globalThis.dispatchEvent(new CustomEvent('vitruv.addFileToWorkspace', {
+    detail: {
+      fileContent,
+      fileName: `${appendMetaModelVersion(model.name, model.version)}.ecore`,
+      displayName: model.name,
+      version: model.version,
+      domain: model.domain,
+      metaModelId: model.id,
+      // sync-changes looks up reaction files by this catalog id.
+      metaModelSourceId: model.sourceId ?? model.id,
+      ecoreFileId: model.ecoreFileId,
+      genModelFileId: model.genModelFileId,
+    },
+  }));
+}
 
 function isStaleTabLoad(forInstanceId: string | undefined, activeInstanceId: string | null): boolean {
   return Boolean(forInstanceId && activeInstanceId !== forInstanceId);
@@ -1370,29 +1389,25 @@ export const CanvasPage: React.FC = () => {
 
   // ── Add model from drawer ─────────────────────────────────────────────────
 
+  // Adds the meta model together with the library meta models its Ecore file depends on (#791).
+  // All files are loaded before anything is added, so a failed download adds nothing.
   const handleAddModel = useCallback(async (model: DrawerModel) => {
     if (isViewOnly) return;
     if (!model.ecoreFileId) return;
     try {
-      const fileContent = await apiService.getFile(model.ecoreFileId);
-      globalThis.dispatchEvent(new CustomEvent('vitruv.addFileToWorkspace', {
-        detail: {
-          fileContent,
-          fileName: `${appendMetaModelVersion(model.name, model.version)}.ecore`,
-          displayName: model.name,
-          version: model.version,
-          domain: model.domain,
-          metaModelId: model.id,
-          // sync-changes looks up reaction files by this catalog id.
-          metaModelSourceId: model.sourceId ?? model.id,
-          ecoreFileId: model.ecoreFileId,
-          genModelFileId: model.genModelFileId,
-        },
-      }));
+      const plan = await planLibraryImport(model, activeProjectId, id =>
+        (flowCanvasRef.current?.getNodes?.() ?? []).some((node: Node) =>
+          node.type === 'ecoreFile'
+          && (node.data?.metaModelId === id || node.data?.metaModelSourceId === id)));
+      const planned = plan.models.filter(candidate => candidate.ecoreFileId);
+      const contents = await Promise.all(planned.map(candidate => apiService.getFile(candidate.ecoreFileId!)));
+      planned.forEach((candidate, index) => dispatchDrawerModelToWorkspace(candidate, contents[index]));
+      const notice = describeLibraryImport(model, plan);
+      if (notice) showPopup(notice.message, notice.type, notice.details);
     } catch (e) {
       console.error('Failed to add model:', e);
     }
-  }, [isViewOnly]);
+  }, [isViewOnly, activeProjectId, showPopup]);
 
   const handleRenameProjectMetaModel = useCallback(async (model: DrawerModel, name: string) => {
     if (!activeProjectId) throw new Error('No project is open.');

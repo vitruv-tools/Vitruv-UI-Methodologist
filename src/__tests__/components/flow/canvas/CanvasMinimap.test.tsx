@@ -93,4 +93,19 @@ describe('CanvasMinimap', () => {
     const points = poly?.getAttribute('points') ?? '';
     expect(points.split(' ').length).toBeGreaterThan(2);
   });
+
+  it('draws dependency edges as faint lines without an arrowhead', () => {
+    const { container } = renderMinimap(
+      [
+        { id: 'a', type: 'ecoreFile', position: { x: 0, y: 0 }, data: { fileName: 'a.ecore' } } as Node,
+        { id: 'b', type: 'ecoreFile', position: { x: 500, y: 0 }, data: { fileName: 'b.ecore' } } as Node,
+      ],
+      [{ id: 'dependency:a->b', source: 'a', target: 'b', type: 'dependency' }],
+    );
+
+    const line = container.querySelector('polyline[data-edge="dependency:a->b"]');
+    expect(line).toHaveAttribute('data-dependency', 'true');
+    expect(line).toHaveAttribute('stroke', '#cbd5e1');
+    expect(container.querySelector('polygon')).toBeNull();
+  });
 });
