@@ -2464,6 +2464,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       },
     });
     metaModelGroupsRef.current = metaModelGroups.resolved;
+    const setMetaModelGroupCollapsedRef = useRef(metaModelGroups.setCollapsed);
+    setMetaModelGroupCollapsedRef.current = metaModelGroups.setCollapsed;
     metaModelGroupApiRef.current = metaModelGroups;
     const { collapsedMembers } = metaModelGroups;
     const groupNodes = useMemo(
@@ -2485,7 +2487,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       ? [...shownNodes, ...groupNodes, ...deletedNodes]
       : shownNodes;
     const groupedEdges = useMemo(
-      () => rerouteEdgesForGroups([...dependencyEdges, ...mappedEdges], collapsedMembers),
+      () => rerouteEdgesForGroups(
+        [...dependencyEdges, ...mappedEdges],
+        collapsedMembers,
+        groupIds => groupIds.forEach(groupId => setMetaModelGroupCollapsedRef.current(groupId, false)),
+      ),
       [dependencyEdges, mappedEdges, collapsedMembers],
     );
     const drawnEdges = useMemo(

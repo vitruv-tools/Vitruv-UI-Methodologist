@@ -180,17 +180,40 @@ describe('collapsed groups on the canvas', () => {
       { id: 'dependency:ecore-1->ecore-2', source: 'ecore-1', target: 'ecore-2', type: DEPENDENCY_EDGE_TYPE },
       { id: 'r1', source: 'ecore-4', target: 'ecore-1', type: 'reactions' },
       { id: 'r2', source: 'ecore-4', target: 'ecore-2', type: 'reactions' },
-      { id: 'r3', source: 'ecore-1', target: 'ecore-4', type: 'reactions' },
+      { id: 'r3', source: 'ecore-1', target: 'ecore-4', type: 'reactions', sourceHandle: 'right', targetHandle: 'left', style: { stroke: '#f97316' }, data: { reactionFileId: 9 } },
       { id: 'dependency:ecore-4->ecore-3', source: 'ecore-4', target: 'ecore-3', type: DEPENDENCY_EDGE_TYPE },
     ];
 
     const drawn = rerouteEdgesForGroups(edges, collapsed);
 
     expect(drawn.map(edge => [edge.type, edge.source, edge.target, edge.data?.count])).toEqual([
-      [GROUPED_RELATION_EDGE_TYPE, 'ecore-4', stack, 2],
-      [GROUPED_RELATION_EDGE_TYPE, stack, 'ecore-4', 1],
       [DEPENDENCY_EDGE_TYPE, 'ecore-4', stack, undefined],
+      [GROUPED_RELATION_EDGE_TYPE, 'ecore-4', stack, 2],
+      ['reactions', stack, 'ecore-4', undefined],
     ]);
+  });
+
+  it('keeps the only relation between two ends as it is, with its handles, only ending at the stack', () => {
+    const relation: Edge = {
+      id: 'r3', source: 'ecore-1', target: 'ecore-4', type: 'reactions',
+      sourceHandle: 'right', targetHandle: 'left', style: { stroke: '#f97316' }, data: { reactionFileId: 9 },
+    };
+
+    expect(rerouteEdgesForGroups([relation], collapsed)).toEqual([{ ...relation, source: stack }]);
+  });
+
+  it('draws several relations as one stacked relation in their colour, which expands the groups', () => {
+    const onExpand = vi.fn();
+    const edges: Edge[] = [
+      { id: 'r1', source: 'ecore-4', target: 'ecore-1', type: 'reactions', style: { stroke: '#f97316' } },
+      { id: 'r2', source: 'ecore-4', target: 'ecore-2', type: 'reactions', style: { stroke: '#f97316' } },
+    ];
+
+    const [stacked] = rerouteEdgesForGroups(edges, collapsed, onExpand);
+    stacked.data.onExpand();
+
+    expect(stacked).toMatchObject({ type: GROUPED_RELATION_EDGE_TYPE, data: { count: 2, color: '#f97316' } });
+    expect(onExpand).toHaveBeenCalledWith([groupIdOfNodeId(stack)]);
   });
 
   it('keeps edges of expanded groups', () => {

@@ -7,8 +7,8 @@ import { GROUP_STACK_DEPTH, type MetaModelGroupNodeData } from '../../../utils/m
 
 vi.mock('reactflow', () => ({
   __esModule: true,
-  Handle: ({ type }: { type: string }) => <div data-testid={`handle-${type}`} />,
-  Position: { Top: 'top', Bottom: 'bottom' },
+  Handle: ({ type, id }: { type: string; id?: string }) => <div data-testid={`handle-${type}`} data-handle-id={id} />,
+  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
   useStore: (selector: any) => selector({ nodeInternals: new Map() }),
   EdgeLabelRenderer: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   BaseEdge: ({ id, path, style }: { id: string; path: string; style: React.CSSProperties }) => (
@@ -29,8 +29,11 @@ describe('MetaModelGroupNode', () => {
     expect(screen.getAllByTestId('metamodel-group-back-card')).toHaveLength(GROUP_STACK_DEPTH);
     expect(screen.getByText('Palladio (Group)')).toBeInTheDocument();
     expect(screen.getByText('5 Metamodels')).toBeInTheDocument();
-    expect(screen.getByTestId('handle-source')).toBeInTheDocument();
-    expect(screen.getByTestId('handle-target')).toBeInTheDocument();
+    // The handles of a meta model box, so a relation keeps its handles when collapsed into the group.
+    for (const type of ['source', 'target']) {
+      expect(screen.getAllByTestId(`handle-${type}`).map(handle => handle.getAttribute('data-handle-id')))
+        .toEqual(['top', 'bottom', 'left', 'right']);
+    }
   });
 
   it('expands and dissolves the group', () => {
@@ -59,15 +62,21 @@ describe('MetaModelGroupFrame', () => {
 describe('GroupedRelationEdge', () => {
   const edgeProps = { id: 'grouped-relation:a->b', source: 'a', target: 'b', sourceX: 0, sourceY: 0, targetX: 100, targetY: 0 } as EdgeProps;
 
-  it('draws one line and says how many relations it stands for', () => {
-    render(<svg><GroupedRelationEdge {...edgeProps} data={{ count: 3 }} /></svg>);
+  it('draws the relations layered behind each other and fading, in their colour', () => {
+    render(<svg><GroupedRelationEdge {...edgeProps} data={{ count: 3, color: '#123456' }} /></svg>);
 
     expect(screen.getByTestId('grouped-relation-line').getAttribute('d')).toBe('M 0,0 L 100,0');
-    expect(screen.getByTestId('grouped-relation-label').textContent).toBe('3 relations');
+    expect(screen.getByTestId('grouped-relation-line').getAttribute('stroke')).toBe('#123456');
+    expect(screen.getAllByTestId('grouped-relation-layer').map(layer => layer.getAttribute('opacity')))
+      .toEqual(['0.25', '0.5', '1']);
   });
 
-  it('has no label for a single relation', () => {
-    render(<svg><GroupedRelationEdge {...edgeProps} data={{ count: 1 }} /></svg>);
-    expect(screen.queryByTestId('grouped-relation-label')).toBeNull();
+  it('expands the group when it is clicked', () => {
+    const onExpand = vi.fn();
+    render(<svg><GroupedRelationEdge {...edgeProps} data={{ count: 2, onExpand }} /></svg>);
+
+    fireEvent.click(screen.getByRole('button', { name: '2 relations, expand the group' }));
+
+    expect(onExpand).toHaveBeenCalledTimes(1);
   });
 });

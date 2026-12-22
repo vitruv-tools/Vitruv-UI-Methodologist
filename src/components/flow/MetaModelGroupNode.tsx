@@ -19,6 +19,12 @@ const HIDDEN_HANDLE_STYLE: React.CSSProperties = {
   pointerEvents: 'none',
 };
 
+/** The sides of a meta model box, named like its handles. */
+const BOX_SIDES = ['top', 'bottom', 'left', 'right'] as const;
+/** Looked up when drawn, not when loaded, as some tests mock React Flow without `Position`. */
+const sidePosition = (side: (typeof BOX_SIDES)[number]): Position =>
+  ({ top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right })[side];
+
 const metaModelCount = (count: number) => `${count} ${count === 1 ? 'Metamodel' : 'Metamodels'}`;
 
 const ICON_BUTTON_STYLE: React.CSSProperties = {
@@ -55,8 +61,26 @@ export const MetaModelGroupNode: React.FC<NodeProps<MetaModelGroupNodeData>> = (
         height: ECORE_FILE_BOX_SIZE.height + GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,
       }}
     >
-      <Handle type="target" position={Position.Top} style={HIDDEN_HANDLE_STYLE} isConnectable={false} />
-      <Handle type="source" position={Position.Bottom} style={HIDDEN_HANDLE_STYLE} isConnectable={false} />
+      {/* The front card has the handles of a meta model box, so a relation keeps its handles when
+          its meta model is collapsed into the group (#793). */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,
+          width: ECORE_FILE_BOX_SIZE.width,
+          height: ECORE_FILE_BOX_SIZE.height,
+          pointerEvents: 'none',
+        }}
+      >
+        {BOX_SIDES.map(side => (
+          <React.Fragment key={side}>
+            <Handle type="source" id={side} position={sidePosition(side)} style={HIDDEN_HANDLE_STYLE} isConnectable={false} />
+            <Handle type="target" id={side} position={sidePosition(side)} style={HIDDEN_HANDLE_STYLE} isConnectable={false} />
+          </React.Fragment>
+        ))}
+      </div>
       {backCards.map(depth => (
         <div
           key={depth}

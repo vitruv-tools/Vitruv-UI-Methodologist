@@ -263,15 +263,21 @@ export function hideCollapsedMembers(nodes: Node[], collapsedMembers: Map<string
 }
 
 /**
- * Edges as drawn with collapsed groups: edges between members of the same collapsed group are
- * left out, and edges to members of a collapsed group end at its stack instead. Dependencies stay
- * dependencies; other relations are drawn as one grouped relation per pair of ends and direction.
- * Edges of expanded groups are kept as they are.
+ * Edges as drawn with collapsed groups: edges between members of the same collapsed group are left
+ * out, and edges to members of a collapsed group end at its stack instead (#793). Dependencies stay
+ * dependencies. A relation that is the only one between its ends stays as it is, with its handles,
+ * only ending at the stack; several are drawn as one stacked relation, which expands the groups at
+ * its ends when clicked (`onExpand`).
  */
-export function rerouteEdgesForGroups(edges: Edge[], collapsedMembers: Map<string, string>): Edge[] {
+export function rerouteEdgesForGroups(
+  edges: Edge[],
+  collapsedMembers: Map<string, string>,
+  onExpand?: (groupIds: string[]) => void,
+): Edge[] {
   if (collapsedMembers.size === 0) return edges;
   const kept: Edge[] = [];
-  const rerouted = new Map<string, Edge>();
+  const dependencies = new Map<string, Edge>();
+  const relations = new Map<string, { source: string; target: string; edges: Edge[] }>();
   for (const edge of edges) {
     const source = collapsedMembers.get(edge.source) ?? edge.source;
     const target = collapsedMembers.get(edge.target) ?? edge.target;
@@ -280,29 +286,55 @@ export function rerouteEdgesForGroups(edges: Edge[], collapsedMembers: Map<strin
       continue;
     }
     if (source === target) continue;
-    const dependency = edge.type === DEPENDENCY_EDGE_TYPE;
-    const id = `${dependency ? DEPENDENCY_EDGE_ID_PREFIX : GROUPED_RELATION_ID_PREFIX}${source}->${target}`;
-    const existing = rerouted.get(id);
-    if (existing) {
-      if (!dependency) rerouted.set(id, { ...existing, data: { count: (existing.data?.count ?? 1) + 1 } });
+    if (edge.type === DEPENDENCY_EDGE_TYPE) {
+      const id = `${DEPENDENCY_EDGE_ID_PREFIX}${source}->${target}`;
+      if (!dependencies.has(id)) {
+        dependencies.set(id, {
+          id,
+          type: DEPENDENCY_EDGE_TYPE,
+          source,
+          target,
+          deletable: false,
+          focusable: false,
+          updatable: false,
+          interactionWidth: 0,
+          zIndex: -1,
+        });
+      }
       continue;
     }
-    rerouted.set(id, {
-      id,
-      type: dependency ? DEPENDENCY_EDGE_TYPE : GROUPED_RELATION_EDGE_TYPE,
+    const key = `${source}->${target}`;
+    const pair = relations.get(key) ?? { source, target, edges: [] };
+    pair.edges.push(edge);
+    relations.set(key, pair);
+  }
+  const groupedRelations = [...relations.entries()].map(([key, { source, target, edges: pairEdges }]) => {
+    if (pairEdges.length === 1) return { ...pairEdges[0], source, target };
+    const groupIds = [source, target].flatMap(id => {
+      const groupId = isGroupStackNodeId(id) ? groupIdOfNodeId(id) : undefined;
+      return groupId === undefined ? [] : [groupId];
+    });
+    const first = pairEdges[0];
+    return {
+      id: `${GROUPED_RELATION_ID_PREFIX}${key}`,
+      type: GROUPED_RELATION_EDGE_TYPE,
       source,
       target,
-      ...(dependency ? {} : { data: { count: 1 } }),
+      data: {
+        count: pairEdges.length,
+        color: typeof first.style?.stroke === 'string' ? first.style.stroke : undefined,
+        ...(onExpand ? { onExpand: () => onExpand(groupIds) } : {}),
+      },
       deletable: false,
       focusable: false,
       updatable: false,
+      // The edge draws its own wide line to click; React Flow's would select it instead.
       interactionWidth: 0,
-      zIndex: dependency ? -1 : 0,
-    });
-  }
+    } satisfies Edge;
+  });
   // A dependency that is kept as it is wins over the same dependency coming out of a group.
   const keptIds = new Set(kept.map(edge => edge.id));
-  return [...kept, ...[...rerouted.values()].filter(edge => !keptIds.has(edge.id))];
+  return [...kept, ...[...dependencies.values()].filter(edge => !keptIds.has(edge.id)), ...groupedRelations];
 }
 
 /**
