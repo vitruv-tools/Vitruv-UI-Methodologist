@@ -43,6 +43,7 @@ import {
   type MetaModelGroup,
   type ResolvedMetaModelGroup,
 } from '../../utils/metaModelGroups';
+import { holdBlockedStackMoves, keepGroupAreasClear } from '../../utils/metaModelGroupBounds';
 import {
   buildDependencyEdgesFrom,
   DEPENDENCY_EDGE_TYPE,
@@ -993,13 +994,26 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     const onNodesChange = useCallback((rawChanges: any) => {
       // Moving a collapsed group's stack moves its members; nothing else changes the group nodes.
+      // The stack is kept in the VSUM circle and off other boxes as a whole, and its members follow
+      // it unchanged, so the group keeps its shape (#793).
       const groupChanges = (rawChanges as any[]).filter(c => typeof c.id === 'string' && groupIdOfNodeId(c.id) !== undefined);
+      const stackMoves = groupChanges.length === 0
+        ? []
+        : holdBlockedStackMoves(
+          clampNodeChanges(groupChanges, {
+            circleVisible: circleVisible && circleClampEnabled,
+            umlModalOpen,
+            circle,
+            nodes: nodesRef.current,
+          }),
+          metaModelGroupsRef.current,
+          nodesRef.current,
+        );
+      const memberMoves = memberMovesForStackMoves(stackMoves, metaModelGroupsRef.current, nodesRef.current);
+      const memberMoveIds = new Set(memberMoves.map((change: any) => change.id));
       const allChanges = groupChanges.length === 0
         ? rawChanges
-        : [
-          ...(rawChanges as any[]).filter(c => !groupChanges.includes(c)),
-          ...memberMovesForStackMoves(groupChanges, metaModelGroupsRef.current, nodesRef.current),
-        ];
+        : [...(rawChanges as any[]).filter(c => !groupChanges.includes(c)), ...memberMoves];
       if (allChanges.length === 0) return;
       handleDeletedMetaModelMoves(allChanges);
       const changes = takeModelSelectChanges(withoutDeletedElementChanges<any>(allChanges));
@@ -1008,12 +1022,20 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       if (locked && changes.some(isLockedBlockedNodeChange)) return;
 
       const liveNodes = nodesRef.current;
-      const clampedChanges = clampNodeChanges(changes, {
-        circleVisible: circleVisible && circleClampEnabled,
-        umlModalOpen,
-        circle,
-        nodes: liveNodes,
-      });
+      // A group's area is a hard border for other boxes, like the VSUM circle (#793).
+      const clampedChanges = keepGroupAreasClear(
+        [
+          ...clampNodeChanges(changes.filter((c: any) => !memberMoveIds.has(c.id)), {
+            circleVisible: circleVisible && circleClampEnabled,
+            umlModalOpen,
+            circle,
+            nodes: liveNodes,
+          }),
+          ...changes.filter((c: any) => memberMoveIds.has(c.id)),
+        ],
+        metaModelGroupsRef.current,
+        liveNodes,
+      );
 
       const dragEnded = trackNodeDrag(clampedChanges);
 

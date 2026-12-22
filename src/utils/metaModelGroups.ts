@@ -38,8 +38,9 @@ export const GROUP_NODE_SIZE = {
   width: ECORE_FILE_BOX_SIZE.width + GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,
   height: ECORE_FILE_BOX_SIZE.height + GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,
 };
-const FRAME_PADDING = 18;
-const FRAME_HEADER_HEIGHT = 30;
+/** Space between a group's frame and its members' boxes, and the frame's header above them. */
+export const FRAME_PADDING = 18;
+export const FRAME_HEADER_HEIGHT = 30;
 
 export const groupNodeId = (groupId: string): string => `${GROUP_NODE_ID_PREFIX}${groupId}`;
 const groupFrameId = (groupId: string): string => `${GROUP_FRAME_ID_PREFIX}${groupId}`;
@@ -179,7 +180,8 @@ function displayNameOf(node: Node): string {
   return typeof fileName === 'string' ? fileName.replace(/\.ecore$/i, '') : node.id;
 }
 
-function memberRect(node: Node) {
+/** Where a box is on the canvas and how big. */
+export function memberRect(node: Node) {
   return {
     x: node.position.x,
     y: node.position.y,

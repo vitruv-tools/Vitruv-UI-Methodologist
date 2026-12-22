@@ -37,6 +37,11 @@ export function clampNodeChanges(
   changes: any[],
   ctx: ClampNodeChangesContext,
 ): any[] {
+  // Boxes that move together, e.g. selected ones or the members of a group's stack, don't block
+  // each other: only the boxes that stay put count.
+  const moving = new Set(
+    changes.filter((change: any) => change.type === 'position' && change.position).map((change: any) => change.id),
+  );
   return changes.map((change: any) => {
     if (change.type !== 'position' || !change.position) return change;
 
@@ -52,7 +57,7 @@ export function clampNodeChanges(
 
     const self = ctx.nodes.find(n => n.id === change.id);
     if (self?.type === 'ecoreFile') {
-      const others = ctx.nodes.filter(n => n.id !== change.id && n.type === 'ecoreFile');
+      const others = ctx.nodes.filter(n => !moving.has(n.id) && n.type === 'ecoreFile');
       const wouldOverlap = others.some(n =>
         ecoreRectsOverlap(pos.x, pos.y, n.position.x, n.position.y),
       );
