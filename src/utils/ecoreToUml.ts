@@ -56,7 +56,7 @@ export function parseEcoreDocumentation(element: Element): string | undefined {
 }
 
 /** UML multiplicities stored next to the Ecore bounds; a missing key means "derive from bounds". */
-interface StoredMultiplicity {
+export interface StoredMultiplicity {
   source?: string;
   target?: string;
 }
@@ -245,7 +245,8 @@ function sanitize(name: string) {
   return name.replace(/\W/g, '_');
 }
 
-function parseTypeName(eType: string): string {
+/** The name of the type an `eType` points to: `EString` for `ecore:EDataType …Ecore#//EString`. */
+export function parseTypeName(eType: string): string {
   const cleaned = eType.split('#').pop() || eType;
   const parts = cleaned.replace(/^\/\//, '').split('/');
   return parts.at(-1) || 'Unknown';
@@ -430,7 +431,11 @@ function buildClassMap(
   return { classMap, deferredClassRefs };
 }
 
-function buildReferenceMultiplicities(
+/**
+ * The multiplicities of an association from the bounds of its reference as written in the file
+ * (`null` if left out) and the multiplicities stored in its annotation.
+ */
+export function buildReferenceMultiplicities(
   lower: string | null,
   upper: string | null,
   stored: StoredMultiplicity,
