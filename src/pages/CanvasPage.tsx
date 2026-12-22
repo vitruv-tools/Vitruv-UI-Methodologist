@@ -99,7 +99,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
-import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -1880,6 +1880,7 @@ export const CanvasPage: React.FC = () => {
         canvasNodes={constraintsNodes}
         onHighlightNode={setConstraintHighlightNodeId}
         filterNodeId={constraintFilterNodeId}
+        sharedRuleSets={sharedRuleSets(collaboration)}
       />
 
       <CanvasMetricsOverlay

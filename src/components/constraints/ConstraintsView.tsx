@@ -4,7 +4,7 @@ import Editor, { OnMount } from '@monaco-editor/react';
 import { Node } from 'reactflow';
 import { cardColor } from '../flow/EcoreFileBox';
 import { APP_FONT } from '../ui/sharedStyles';
-import { apiService } from '../../services/api';
+import { apiService, type RuleSetResponse } from '../../services/api';
 import { hasClearedRuleSets, markRuleSetsCleared, writeStoredOcl } from '../../utils/oclStorage';
 import { CodeEditorModal } from '../flow/CodeEditorModal';
 import { useOclLsp } from '../../hooks/useOclLsp';
@@ -15,6 +15,7 @@ import {
   vitruvOCLLanguageConfig,
 } from './VitruvOCLMonarchGrammar';
 import { useMonacoEditorTheme } from '../../theme/monacoEditorTheme';
+import { mergeReloadedRuleSets, needsRuleSetsReload, type SharedRuleSets } from './ruleSetReload';
 
 const T = {
   surface: 'var(--v-surface)',
@@ -266,11 +267,14 @@ const KIT_RULE_SETS: RuleSet[] = [
   },
 ];
 
+// Makes the IDs of parsed rules unique, also for rules parsed in the same millisecond.
+let parsedRules = 0;
+
 /** Splits combined OCL file content into individual ConstraintRule objects. */
 function parseRulesFromOcl(oclContent: string, ruleSetId: string): ConstraintRule[] {
   const blocks = oclContent.split(/^(?=context[ \t])/m).map(b => b.trim()).filter(Boolean);
   return blocks.map((ocl, i) => ({
-    id: `r_${ruleSetId}_${i}_${Date.now()}`,
+    id: `r_${ruleSetId}_${i}_${Date.now()}_${++parsedRules}`,
     ruleSetId,
     name: oclGetName(ocl) || `Rule${i + 1}`,
     severity: oclGetSeverity(ocl),
@@ -293,6 +297,19 @@ function ruleSetToOcl(ruleSet: RuleSet): string {
 /** Request body for creating or updating a rule set on the backend. */
 function ruleSetBody(rs: RuleSet) {
   return { name: rs.name, color: rs.color, description: rs.description, oclContent: ruleSetToOcl(rs) };
+}
+
+/** A rule set as the backend returned it. */
+function loadedRuleSet(r: RuleSetResponse): RuleSet {
+  return {
+    id: `rs_${r.id}`,
+    backendId: r.id,
+    name: r.name,
+    color: r.color,
+    description: r.description ?? '',
+    collapsed: false,
+    rules: parseRulesFromOcl(r.oclContent, `rs_${r.id}`),
+  };
 }
 
 /**
@@ -998,10 +1015,18 @@ const EditorPanel: React.FC<EditorPanelProps> = ({ rule, ruleSets, colorMap, met
   });
   const { themeName: monacoTheme, beforeMount: handleMonacoTheme } = useMonacoEditorTheme();
 
-  // Reset draft whenever the selected rule changes (intentionally only on id, not every field).
+  // Reset the draft when another rule is opened. When someone else changed the open rule, show their
+  // version, unless the user changed the draft here too: then it is kept.
+  const shownRuleRef = useRef(rule);
   useEffect(() => {
-    setDraft({ ...rule }); // eslint-disable-line react-hooks/exhaustive-deps
-  }, [rule.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const shown = shownRuleRef.current;
+    shownRuleRef.current = rule;
+    if (shown.id !== rule.id) {
+      setDraft({ ...rule });
+      return;
+    }
+    setDraft(d => (d.oclDefinition === shown.oclDefinition && d.ruleSetId === shown.ruleSetId ? { ...rule } : d));
+  }, [rule]);
 
   // ── form field → OCL ────────────────────────────────────────────────────────
 
@@ -1525,9 +1550,19 @@ const RuleSetPanel: React.FC<{
 }> = ({ ruleSet, onClose, onSave, onDelete }) => {
   const [draft, setDraft] = useState({ name: ruleSet.name, color: ruleSet.color, description: ruleSet.description });
 
+  // Reset the draft when another set is opened, or when someone else changed the open one while the
+  // user hadn't changed the draft.
+  const shownSetRef = useRef(ruleSet);
   useEffect(() => {
-    setDraft({ name: ruleSet.name, color: ruleSet.color, description: ruleSet.description }); // eslint-disable-line react-hooks/exhaustive-deps
-  }, [ruleSet.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const shown = shownSetRef.current;
+    shownSetRef.current = ruleSet;
+    const fields = { name: ruleSet.name, color: ruleSet.color, description: ruleSet.description };
+    if (shown.id !== ruleSet.id) {
+      setDraft(fields);
+      return;
+    }
+    setDraft(d => (d.name === shown.name && d.color === shown.color && d.description === shown.description ? fields : d));
+  }, [ruleSet]);
 
   const [saving, setSaving] = useState(false);
   const handleSave = () => {
@@ -1767,6 +1802,11 @@ export interface ConstraintsViewProps {
   onHighlightNode?: (nodeId: string | null) => void;
   filterNodeId?: string | null;
   visible?: boolean;
+  /**
+   * The shared revision of the rule sets from the collaboration connection; the rule sets are loaded
+   * again when someone else changes them. Without collaboration they are loaded once.
+   */
+  sharedRuleSets?: SharedRuleSets | null;
 }
 
 /** Finds the canvas node ID whose Ecore metamodel matches the given context prefix (e.g. "pfand"). */
@@ -1780,7 +1820,7 @@ function findNodeIdForMetamodel(canvasNodes: Node[], metamodel: string): string 
   return null;
 }
 
-export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId, visible = true }) => {
+export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumId, canvasNodes, onHighlightNode, filterNodeId, visible = true, sharedRuleSets = null }) => {
   const vsumId = _vsumId ? Number(_vsumId) : null;
   const [hasBeenVisible, setHasBeenVisible] = useState(visible);
   const ruleEditorRef = useRef<HTMLElement>(null);
@@ -1818,6 +1858,14 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
   const selectionLockedRef = useRef(false);
   const [selectedRule, setSelectedRule] = useState<ConstraintRule | null>(null);
   const [selectedRuleSet, setSelectedRuleSet] = useState<RuleSet | null>(null);
+  const selectedRuleRef = useRef(selectedRule);
+  selectedRuleRef.current = selectedRule;
+  const selectedRuleSetRef = useRef(selectedRuleSet);
+  selectedRuleSetRef.current = selectedRuleSet;
+  // Tells the user that someone else deleted the rule or rule set they had open.
+  const [notice, setNotice] = useState<string | null>(null);
+  const onHighlightNodeRef = useRef(onHighlightNode);
+  onHighlightNodeRef.current = onHighlightNode;
 
   useEffect(() => {
     const editor = ruleEditorRef.current;
@@ -1831,38 +1879,156 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
   // the handlers below may run twice (React StrictMode) and users can edit faster than requests.
   const pendingCreatesRef = useRef(new Map<string, { latest: RuleSet | null; deleted: boolean }>());
 
-  // Load the project's rule sets once; canvas changes must not trigger another request.
-  useEffect(() => {
-    if (vsumId == null) return;
-    let cancelled = false;
-    apiService.getRuleSets(vsumId).then(responses => {
-      if (cancelled) return;
-      if (responses.length === 0) {
+  // This client's own requests that change rule sets: how many are running, and how many were
+  // started. Loaded rule sets replace the shown ones only if none ran meanwhile, since the answer
+  // may not have them yet.
+  const writesRef = useRef({ running: 0, started: 0 });
+  // Loading the rule sets: whether a request is running, whether to load again once it and this
+  // client's own requests are done, and whether loaded rule sets were shown yet.
+  const loadsRef = useRef({ running: false, again: false, applied: false });
+  const loadRuleSetsRef = useRef<() => void>(() => {});
+
+  /** Counts `request` as one of this client's own changes while it runs. */
+  const track = useCallback(<T,>(request: Promise<T>): Promise<T> => {
+    const writes = writesRef.current;
+    writes.running += 1;
+    writes.started += 1;
+    const settle = () => {
+      writes.running -= 1;
+      if (writes.running === 0 && loadsRef.current.again) loadRuleSetsRef.current();
+    };
+    request.then(settle, settle);
+    return request;
+  }, []);
+
+  /**
+   * Closes the rule or rule set the user has open if someone else deleted it, and otherwise shows
+   * its current version (the panels keep a draft the user changed).
+   */
+  const followOpenElements = useCallback((before: RuleSet[], after: RuleSet[]): boolean => {
+    let closed = false;
+    const rule = selectedRuleRef.current;
+    if (rule) {
+      const setBefore = before.find(rs => rs.id === rule.ruleSetId);
+      const setAfter = after.find(rs => rs.id === rule.ruleSetId);
+      const wasSaved = setBefore?.backendId != null && setBefore.rules.some(r => r.id === rule.id);
+      const now = setAfter?.rules.find(r => r.id === rule.id);
+      if (setBefore?.backendId != null && (!setAfter || (wasSaved && !now))) {
+        setSelectedRule(null);
+        onHighlightNodeRef.current?.(null);
+        setNotice('The rule you had open was deleted by another user.');
+        closed = true;
+      } else if (now && now !== rule) {
+        setSelectedRule(now);
+      }
+    }
+    const set = selectedRuleSetRef.current;
+    if (set) {
+      const now = after.find(rs => rs.id === set.id);
+      if (!now && set.backendId != null) {
+        setSelectedRuleSet(null);
+        setNotice('The rule set you had open was deleted by another user.');
+        closed = true;
+      } else if (now && now !== set) {
+        setSelectedRuleSet(now);
+      }
+    }
+    return closed;
+  }, []);
+
+  /** Shows the rule sets loaded from the backend. */
+  const applyLoadedRuleSets = useCallback((responses: RuleSetResponse[]) => {
+    const loads = loadsRef.current;
+    const first = !loads.applied;
+    loads.applied = true;
+    const loaded = responses.map(loadedRuleSet);
+    const current = ruleSetsRef.current;
+    if (first) {
+      if (loaded.length === 0) {
         setSavedRuleSets('none');
         return;
       }
-      const loaded: RuleSet[] = responses.map(r => ({
-        id: `rs_${r.id}`,
-        backendId: r.id,
-        name: r.name,
-        color: r.color,
-        description: r.description ?? '',
-        collapsed: false,
-        rules: parseRulesFromOcl(r.oclContent, `rs_${r.id}`),
-      }));
-      const merged = mergeLoadedRuleSets(loaded, ruleSetsRef.current);
+      const merged = mergeLoadedRuleSets(loaded, current);
+      ruleSetsRef.current = merged;
       setRuleSets(merged);
       if (!selectionLockedRef.current) {
         setSelectedRule(prev => autoOpenedRule(prev, merged));
       }
       setSavedRuleSets('loaded');
-    }).catch(err => {
+      return;
+    }
+    // Loaded again because someone changed them. Until the user changes something, unsaved rule sets
+    // are only offered (the predefined or blank ones), and saved ones replace them.
+    const keepUnsaved = userChangedRef.current || loaded.length === 0;
+    const merged = mergeReloadedRuleSets(loaded, current, keepUnsaved);
+    if (!keepUnsaved) {
+      saveUnsavedRef.current = false;
+      shownDefaultsRef.current = '';
+    }
+    ruleSetsRef.current = merged;
+    setRuleSets(merged);
+    const closed = followOpenElements(current, merged);
+    if (!closed && !selectionLockedRef.current) {
+      setSelectedRule(prev => autoOpenedRule(prev, merged));
+    }
+    if (loaded.length > 0) setSavedRuleSets('loaded');
+  }, [followOpenElements]);
+
+  // Load the project's rule sets, and again whenever loadRuleSetsRef is called (someone else changed
+  // them). Canvas changes must not trigger another request.
+  useEffect(() => {
+    if (vsumId == null) return;
+    let cancelled = false;
+    const loads = loadsRef.current;
+    const load = () => {
       if (cancelled) return;
-      console.warn('Failed to load rule sets from backend:', err);
-      setSavedRuleSets('failed');
-    });
-    return () => { cancelled = true; };
-  }, [vsumId]);
+      if (loads.running || (loads.applied && writesRef.current.running > 0)) {
+        loads.again = true;
+        return;
+      }
+      loads.running = true;
+      loads.again = false;
+      const startedBefore = writesRef.current.started;
+      const done = () => {
+        loads.running = false;
+        if (loads.again) load();
+      };
+      apiService.getRuleSets(vsumId).then(responses => {
+        if (cancelled) return;
+        if (loads.applied && writesRef.current.started !== startedBefore) {
+          loads.again = true; // the answer may not have the user's own change yet
+        } else {
+          applyLoadedRuleSets(responses);
+        }
+        done();
+      }, err => {
+        if (cancelled) return;
+        console.warn('Failed to load rule sets from backend:', err);
+        if (!loads.applied) setSavedRuleSets('failed');
+        done();
+      });
+    };
+    loadRuleSetsRef.current = load;
+    load();
+    return () => {
+      cancelled = true;
+      loads.running = false;
+      loads.again = false;
+      loadRuleSetsRef.current = () => {};
+    };
+  }, [vsumId, applyLoadedRuleSets]);
+
+  // Load the rule sets again when someone else changed them, or when the connection synced again
+  // after it was lost.
+  const sharedSynced = sharedRuleSets?.synced ?? null;
+  const sharedRevision = sharedRuleSets?.revision ?? null;
+  const sharedRef = useRef<SharedRuleSets | null>(sharedRuleSets);
+  useEffect(() => {
+    const next = sharedSynced === null ? null : { synced: sharedSynced, revision: sharedRevision };
+    const previous = sharedRef.current;
+    sharedRef.current = next;
+    if (needsRuleSetsReload(previous, next)) loadRuleSetsRef.current();
+  }, [sharedSynced, sharedRevision]);
 
   // Without saved rule sets, show the predefined ones for the meta models on the canvas, or one
   // blank set when the project has no template. Until the user changes something they follow the
@@ -1905,15 +2071,15 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     }
     const body = ruleSetBody(rs);
     pendingCreatesRef.current.set(rs.id, { latest: null, deleted: false });
-    apiService.createRuleSet(vsumId, body).then(
+    track(apiService.createRuleSet(vsumId, body)).then(
       (created): Promise<unknown> | undefined => {
         const { latest, deleted } = pendingCreatesRef.current.get(rs.id) ?? { latest: null, deleted: false };
         pendingCreatesRef.current.delete(rs.id);
         // Apply what happened while the request was running.
-        if (deleted) return apiService.deleteRuleSet(vsumId, created.id);
+        if (deleted) return track(apiService.deleteRuleSet(vsumId, created.id));
         setRuleSets(prev => updateBackendId(prev, rs.id, created.id));
         if (latest && JSON.stringify(ruleSetBody(latest)) !== JSON.stringify(body)) {
-          return apiService.updateRuleSet(vsumId, created.id, ruleSetBody(latest));
+          return track(apiService.updateRuleSet(vsumId, created.id, ruleSetBody(latest)));
         }
         return undefined;
       },
@@ -1923,7 +2089,7 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
         console.error('Failed to create RuleSet:', err);
       },
     ).catch(err => console.error('Failed to sync RuleSet:', err));
-  }, [vsumId]);
+  }, [vsumId, track]);
 
   /**
    * Saves the rule sets in `sets` that are not saved yet, except `exceptId`, which the caller saves
@@ -1950,10 +2116,10 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     if (rs.backendId === null || rs.backendId === undefined) {
       createRuleSetOnBackend(rs);
     } else {
-      apiService.updateRuleSet(vsumId, rs.backendId, ruleSetBody(rs)).catch(err =>
+      track(apiService.updateRuleSet(vsumId, rs.backendId, ruleSetBody(rs))).catch(err =>
         console.error('Failed to sync RuleSet:', err));
     }
-  }, [vsumId, markUserChange, saveUnsavedRuleSets, createRuleSetOnBackend]);
+  }, [vsumId, markUserChange, saveUnsavedRuleSets, createRuleSetOnBackend, track]);
 
   const lockSelection = useCallback(() => {
     selectionLockedRef.current = true;
@@ -1968,10 +2134,10 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
 
   const handleSaveRuleSet = useCallback((updated: RuleSet) => {
     // The panel edits a copy taken when it opened: keep the current rules and backend id.
+    // Someone else may have deleted it meanwhile.
     const current = ruleSetsRef.current.find(rs => rs.id === updated.id);
-    const merged = current
-      ? { ...current, name: updated.name, color: updated.color, description: updated.description }
-      : updated;
+    if (!current) return;
+    const merged = { ...current, name: updated.name, color: updated.color, description: updated.description };
     setRuleSets(prev => prev.map(rs => rs.id === merged.id ? merged : rs));
     setSelectedRuleSet(merged);
     syncRuleSet(merged);
@@ -2028,7 +2194,7 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     markUserChange();
     const rs = ruleSetsRef.current.find(r => r.id === ruleSetId);
     if (rs?.backendId !== null && rs?.backendId !== undefined && vsumId !== null && vsumId !== undefined) {
-      apiService.deleteRuleSet(vsumId, rs.backendId).catch(err => console.error('Failed to delete RuleSet:', err));
+      track(apiService.deleteRuleSet(vsumId, rs.backendId)).catch(err => console.error('Failed to delete RuleSet:', err));
     } else {
       // Still being created: delete it once the create request returns.
       const pending = pendingCreatesRef.current.get(ruleSetId);
@@ -2040,7 +2206,7 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
     if (remaining.length === 0 && vsumId != null) markRuleSetsCleared(String(vsumId));
     setRuleSets(prev => prev.filter(r => r.id !== ruleSetId));
     setSelectedRuleSet(prev => prev?.id === ruleSetId ? null : prev);
-  }, [vsumId, markUserChange, saveUnsavedRuleSets]);
+  }, [vsumId, markUserChange, saveUnsavedRuleSets, track]);
 
   const handleSaveRule = useCallback((updated: ConstraintRule) => {
     // a rule that is not in a set yet (e.g. opened automatically) is added to its set
@@ -2075,6 +2241,20 @@ export const ConstraintsView: React.FC<ConstraintsViewProps> = ({ vsumId: _vsumI
 
       {/* Center: transparent — FlowCanvas shows through */}
       <div style={{ flex: 1 }} />
+
+      {notice && (
+        <div role="status" style={{
+          position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', pointerEvents: 'auto',
+          display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 8,
+          background: T.surface, border: `1px solid ${T.border}`, boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+          fontSize: 12.5, color: T.text, fontFamily: APP_FONT, zIndex: 2,
+        }}>
+          <span>{notice}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} style={{
+            border: 'none', background: 'transparent', cursor: 'pointer', color: T.muted, fontSize: 14, padding: 0,
+          }}>×</button>
+        </div>
+      )}
 
       {/* Right panel — re-enables pointer events */}
       <div style={{ pointerEvents: 'auto', display: 'flex', alignSelf: 'stretch' }}>

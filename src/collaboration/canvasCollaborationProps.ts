@@ -1,5 +1,6 @@
 import type { CanvasProjectLoadState } from '../utils/canvasProjectLoadState';
 import type { PublishStatus } from './document';
+import type { SharedRuleSets } from '../components/constraints/ruleSetReload';
 import type { CollaborationState } from './useCanvasCollaboration';
 
 /**
@@ -25,4 +26,13 @@ export function shownLoadState(collaboration: CollaborationState, loadState: Can
 export function sharedPublishStatus(collaboration: CollaborationState): PublishStatus | null {
   const connection = collaboration.connection;
   return connection?.synced ? connection.publish : null;
+}
+
+/**
+ * What the constraints view needs to load the rule sets again when they change: whether the
+ * connection is synced, and the shared revision of the rule sets. `null` without a connection.
+ */
+export function sharedRuleSets(collaboration: CollaborationState): SharedRuleSets | null {
+  const connection = collaboration.connection;
+  return connection ? { synced: connection.synced, revision: connection.ruleSetsRevision } : null;
 }

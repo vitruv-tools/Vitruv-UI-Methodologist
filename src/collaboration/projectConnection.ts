@@ -11,6 +11,7 @@ import {
   UNAUTHORIZED_CLOSE_CODE,
   WRITEBACK_ERROR,
   PUBLISH,
+  RULE_SETS_REVISION,
   type PublishStatus,
 } from './document';
 import { ProjectDocument } from './projectDocument';
@@ -87,6 +88,11 @@ export interface ConnectionSnapshot {
    * reports it; `null` until it did. The same object while the status doesn't change.
    */
   publish: PublishStatus | null;
+  /**
+   * Changes whenever the project's constraint rule sets changed, as the server reports it; `null`
+   * until the first change. Compare it for equality only (see {@link RULE_SETS_REVISION}).
+   */
+  ruleSetsRevision: number | null;
   /**
    * The shared document. It is replaced when the connection starts again with a new document, which
    * is when {@link generation} changes. Everything built from the old one has to be built again.
@@ -247,7 +253,12 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       const shown = snapshot?.publish ?? null;
       return read && shown && samePublishStatus(read, shown) ? shown : read;
     };
-    const onStatus = () => update({ writebackError: readWritebackError(), publish: readPublish() });
+    const readRuleSetsRevision = () => {
+      const revision = status.get(RULE_SETS_REVISION);
+      return typeof revision === 'number' ? revision : null;
+    };
+    const onStatus = () =>
+      update({ writebackError: readWritebackError(), publish: readPublish(), ruleSetsRevision: readRuleSetsRevision() });
     status.observe(onStatus);
 
     // The provider applies what comes from the server; every other change is the user's. It is sent
@@ -355,6 +366,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
       synced: false,
       writebackError: null,
       publish: null,
+      ruleSetsRevision: null,
       failure: null,
     });
   }
@@ -371,6 +383,7 @@ export function createProjectConnection(options: ProjectConnectionOptions): Proj
     synced: false,
     writebackError: null,
     publish: null,
+    ruleSetsRevision: null,
     project: first.project,
     awareness: first.provider.awareness,
     generation: 0,

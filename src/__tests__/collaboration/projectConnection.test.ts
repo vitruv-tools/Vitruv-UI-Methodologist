@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 import * as Y from 'yjs';
-import { EPOCH, PUBLISH, STATUS, WRITEBACK_ERROR } from '../../collaboration/document';
+import { EPOCH, PUBLISH, RULE_SETS_REVISION, STATUS, WRITEBACK_ERROR } from '../../collaboration/document';
 import { createProjectConnection, type ProjectConnection, type ProjectConnectionOptions } from '../../collaboration/projectConnection';
 import { startFakeCollaborationServer, type FakeCollaborationServer } from './fakeCollaborationServer';
 import { buildDocument, copyOf } from './testDocuments';
@@ -518,6 +518,20 @@ describe('what the server reports', () => {
 
     status.set(PUBLISH, 'not a status');
     await vi.waitFor(() => expect(connection.getSnapshot().publish).toBeNull());
+  });
+
+  it('shows the revision of the rule sets, and ignores an invalid one', async () => {
+    const connection = await syncedConnection();
+    expect(connection.getSnapshot().ruleSetsRevision).toBeNull();
+    const status = server.room(ROOM).getMap(STATUS);
+
+    status.set(RULE_SETS_REVISION, 1);
+    await vi.waitFor(() => expect(connection.getSnapshot().ruleSetsRevision).toBe(1));
+    status.set(RULE_SETS_REVISION, 2);
+    await vi.waitFor(() => expect(connection.getSnapshot().ruleSetsRevision).toBe(2));
+
+    status.set(RULE_SETS_REVISION, 'not a revision');
+    await vi.waitFor(() => expect(connection.getSnapshot().ruleSetsRevision).toBeNull());
   });
 
   it('knows the epoch of the room', async () => {

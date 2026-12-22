@@ -982,3 +982,224 @@ describe('ConstraintsView predefined rule sets in a project', () => {
     expect(apiService.createRuleSet).not.toHaveBeenCalled();
   });
 });
+
+// ── Rule sets another user changes (#805) ─────────────────────────────────────
+
+describe('ConstraintsView when another user changes the rule sets', () => {
+  const otherNode = {
+    id: 'o1',
+    type: 'ecoreFile',
+    data: { fileName: 'other.ecore', fileContent: '<ecore:EPackage name="other"/>', domain: 'other' },
+    position: { x: 0, y: 0 },
+  };
+  const ocl = (name: string, body = 'true') => `context other::A inv ${name}:\n  ${body}`;
+  const savedSet = (id: number, name: string, ...rules: string[]) =>
+    ({ id, name, color: '#3b82f6', description: '', oclContent: rules.join('\n\n') });
+  const view = (shared: { synced: boolean; revision: number | null } | null, nodes: unknown[] = [otherNode]) => (
+    <ConstraintsView vsumId="42" canvasNodes={nodes as any} sharedRuleSets={shared} />
+  );
+  const loads = () => (apiService.getRuleSets as Mock).mock.calls.length;
+  const settle = () => act(async () => { await new Promise(r => setTimeout(r, 20)); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    (apiService.updateRuleSet as Mock).mockResolvedValue({});
+    (apiService.deleteRuleSet as Mock).mockResolvedValue({});
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'))]);
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('loads them again when the shared revision changes, with the added and without the deleted ones', async () => {
+    (apiService.getRuleSets as Mock).mockResolvedValue([
+      savedSet(9, 'Saved Set', ocl('SavedRule')),
+      savedSet(10, 'Old Set', ocl('OldRule')),
+    ]);
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Old Set');
+    (apiService.getRuleSets as Mock).mockResolvedValue([
+      savedSet(9, 'Saved Set', ocl('SavedRule'), ocl('AddedRule')),
+      savedSet(11, 'New Set From Other', ''),
+    ]);
+
+    rerender(view({ synced: true, revision: 1 }));
+
+    expect(await screen.findByText('AddedRule')).toBeInTheDocument();
+    expect(screen.getByText('New Set From Other')).toBeInTheDocument();
+    expect(screen.queryByText('Old Set')).not.toBeInTheDocument();
+    expect(loads()).toBe(2);
+  });
+
+  it('loads them again when the connection syncs after it was lost, but not while nothing changed', async () => {
+    const { rerender } = render(view({ synced: true, revision: 1 }));
+    await screen.findByText('Saved Set');
+    await settle();
+    expect(loads()).toBe(1);
+
+    rerender(view({ synced: true, revision: 1 }));
+    rerender(view({ synced: false, revision: 1 }));
+    await settle();
+    expect(loads()).toBe(1);
+
+    rerender(view({ synced: true, revision: 1 }));
+    await waitFor(() => expect(loads()).toBe(2));
+  });
+
+  it('loads them again once the connection first syncs, as they may have changed since the view loaded them', async () => {
+    const { rerender } = render(view({ synced: false, revision: null }));
+    await screen.findByText('Saved Set');
+
+    rerender(view({ synced: true, revision: 3 }));
+
+    await waitFor(() => expect(loads()).toBe(2));
+  });
+
+  it('keeps the draft of the open rule, and saving it afterwards updates the rule instead of adding it again', async () => {
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Editing: SavedRule');
+    fireEvent.change(screen.getByTestId('monaco-editor'), { target: { value: ocl('SavedRule', 'self.mine') } });
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'), ocl('AddedRule'))]);
+
+    rerender(view({ synced: true, revision: 1 }));
+    await screen.findByText('AddedRule');
+
+    expect(screen.getByTestId('monaco-editor')).toHaveValue(ocl('SavedRule', 'self.mine'));
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(apiService.updateRuleSet).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    const [, backendId, body] = (apiService.updateRuleSet as Mock).mock.calls[0];
+    expect(backendId).toBe(9);
+    expect(body.oclContent.match(/inv SavedRule/g)).toHaveLength(1);
+    expect(body.oclContent).toContain('self.mine');
+    expect(body.oclContent).toContain('inv AddedRule');
+  });
+
+  it('shows the other user\'s version of the open rule when the user did not change it', async () => {
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Editing: SavedRule');
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule', 'self.theirs'))]);
+
+    rerender(view({ synced: true, revision: 1 }));
+
+    await waitFor(() => expect(screen.getByTestId('monaco-editor')).toHaveValue(ocl('SavedRule', 'self.theirs')));
+    expect(screen.getByText('Editing: SavedRule')).toBeInTheDocument();
+  });
+
+  it('keeps the user\'s draft of the open rule when another user changed the same rule', async () => {
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Editing: SavedRule');
+    fireEvent.change(screen.getByTestId('monaco-editor'), { target: { value: ocl('SavedRule', 'self.mine') } });
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule', 'self.theirs'))]);
+
+    rerender(view({ synced: true, revision: 1 }));
+    await waitFor(() => expect(loads()).toBe(2));
+    await settle();
+
+    expect(screen.getByText('Editing: SavedRule')).toBeInTheDocument();
+    expect(screen.getByTestId('monaco-editor')).toHaveValue(ocl('SavedRule', 'self.mine'));
+  });
+
+  it('closes the open rule and says so when another user deleted it', async () => {
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'), ocl('KeptRule'))]);
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Editing: SavedRule');
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('KeptRule'))]);
+
+    rerender(view({ synced: true, revision: 1 }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('The rule you had open was deleted by another user.');
+    expect(screen.queryByText(/Editing:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('SavedRule')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Dismiss'));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('closes the open rule set and says so when another user deleted it', async () => {
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule')), savedSet(10, 'Other Set', '')]);
+    const { rerender } = render(view({ synced: true, revision: null }));
+    fireEvent.click(await screen.findByText('Other Set'));
+    expect(await screen.findByText('Rule Set: Other Set')).toBeInTheDocument();
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'))]);
+
+    rerender(view({ synced: true, revision: 1 }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('The rule set you had open was deleted by another user.');
+    expect(screen.queryByText('Rule Set: Other Set')).not.toBeInTheDocument();
+  });
+
+  it('waits for the user\'s own request before loading them again', async () => {
+    let finishUpdate: () => void = () => {};
+    (apiService.updateRuleSet as Mock).mockImplementation(() => new Promise<void>(resolve => { finishUpdate = resolve; }));
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Saved Set');
+    fireEvent.click(screen.getByText('Add rule'));
+    await waitFor(() => expect(apiService.updateRuleSet).toHaveBeenCalledTimes(1));
+
+    rerender(view({ synced: true, revision: 1 }));
+    await settle();
+    expect(loads()).toBe(1);
+
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'), ocl('NewInvariant'))]);
+    await act(async () => { finishUpdate(); });
+
+    await waitFor(() => expect(loads()).toBe(2));
+    await settle();
+    expect(screen.getAllByText('NewInvariant')).toHaveLength(1);
+  });
+
+  it('loads them again when the user changed something while they were loading, instead of dropping the change', async () => {
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Saved Set');
+    let answerLoad: (sets: unknown[]) => void = () => {};
+    (apiService.getRuleSets as Mock).mockImplementationOnce(() => new Promise(resolve => { answerLoad = resolve; }));
+    rerender(view({ synced: true, revision: 1 }));
+    await waitFor(() => expect(loads()).toBe(2));
+
+    fireEvent.click(screen.getByText('Add rule'));
+    await waitFor(() => expect(apiService.updateRuleSet).toHaveBeenCalledTimes(1));
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'), ocl('NewInvariant'))]);
+    await act(async () => { answerLoad([savedSet(9, 'Saved Set', ocl('SavedRule'))]); });
+
+    await waitFor(() => expect(loads()).toBe(3));
+    await settle();
+    expect(screen.getAllByText('NewInvariant')).toHaveLength(1);
+  });
+
+  it('replaces the offered predefined rule sets once another user saved rule sets', async () => {
+    const pfand = {
+      id: 'n1',
+      type: 'ecoreFile',
+      data: { fileName: 'pfandmodel.ecore', fileContent: '<ecore:EPackage name="pfand"/>', domain: 'pfand' },
+      position: { x: 0, y: 0 },
+    };
+    (apiService.getRuleSets as Mock).mockResolvedValue([]);
+    const { rerender } = render(view({ synced: true, revision: null }, [pfand]));
+    await screen.findByText('Crate Rules');
+    (apiService.getRuleSets as Mock).mockResolvedValue([savedSet(9, 'Saved Set', ocl('SavedRule'))]);
+
+    rerender(view({ synced: true, revision: 1 }, [pfand]));
+
+    expect(await screen.findByText('Saved Set')).toBeInTheDocument();
+    expect(screen.queryByText('Crate Rules')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Add rule'));
+    await waitFor(() => expect(apiService.updateRuleSet).toHaveBeenCalledWith(42, 9, expect.anything()));
+    expect(apiService.createRuleSet).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rule sets the user added that are not saved yet', async () => {
+    (apiService.createRuleSet as Mock).mockRejectedValue(new Error('Server error'));
+    const { rerender } = render(view({ synced: true, revision: null }));
+    await screen.findByText('Saved Set');
+    fireEvent.click(screen.getByText('New Set'));
+    await screen.findByText('New Rule Set');
+    await settle();
+
+    rerender(view({ synced: true, revision: 1 }));
+
+    await waitFor(() => expect(loads()).toBe(2));
+    await settle();
+    expect(screen.getByText('New Rule Set')).toBeInTheDocument();
+  });
+});

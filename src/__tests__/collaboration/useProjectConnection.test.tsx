@@ -14,6 +14,7 @@ function fakeConnection() {
     synced: false,
     writebackError: null,
     publish: null,
+    ruleSetsRevision: null,
     project: new ProjectDocument(new Y.Doc()),
     generation: 0,
     lostChanges: false,
