@@ -25,6 +25,7 @@ import {
   type UMLRelationship,
   type UMLVisibility,
 } from '../utils/ecoreToUml';
+import { parseMultiplicity } from '../utils/umlMultiplicity';
 
 /** A metamodel's entries in the shared document, as the UML panel shows them. */
 export interface UmlEntries {
@@ -184,15 +185,19 @@ function readAssociation(
 
 /**
  * The multiplicities as the panel reads them from the file the server writes, which leaves out
- * bounds with their default value (lower 0, upper 1).
+ * bounds with their default value (lower 0, upper 1). Default bounds are read as `0..1` instead of
+ * as no multiplicity only if the annotation says so, as the panel writes it for a chosen `0..1`.
  */
 function writtenMultiplicities(member: Y.Map<unknown>): Pick<UMLRelationship, 'sourceMultiplicity' | 'targetMultiplicity'> {
   const lower = numberOr(member.get('lower'), 0);
   const upper = numberOr(member.get('upper'), 1);
+  const stored = readStoredMultiplicity(member.get('extraChildren'));
+  const storedBounds = stored.target === undefined ? undefined : parseMultiplicity(stored.target);
+  const explicitDefault = storedBounds?.lower === '0' && storedBounds.upper === '1';
   const multiplicities = buildReferenceMultiplicities(
-    lower === 0 ? null : String(lower),
-    upper === 1 ? null : String(upper),
-    readStoredMultiplicity(member.get('extraChildren')),
+    lower === 0 && !explicitDefault ? null : String(lower),
+    upper === 1 && !explicitDefault ? null : String(upper),
+    stored,
   );
   return {
     ...(multiplicities.sourceMultiplicity === undefined ? {} : { sourceMultiplicity: multiplicities.sourceMultiplicity }),
