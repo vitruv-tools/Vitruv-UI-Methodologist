@@ -46,6 +46,13 @@ describe('mapEcoreFlowNode', () => {
     expect(mapEcoreFlowNode(ecoreNode('ecore-2'), options).selected).toBe(false);
   });
 
+  it('gives a selected model that can be grouped the Group action for its menu', () => {
+    const groupSelection = { count: 2, onGroup: vi.fn() };
+
+    expect(mapEcoreFlowNode(ecoreNode(), ecoreOptions({ groupSelection })).data.groupSelection).toBe(groupSelection);
+    expect(mapEcoreFlowNode(ecoreNode(), ecoreOptions()).data.groupSelection).toBeUndefined();
+  });
+
   it('is draggable for a viewer, so large models can be rearranged locally', () => {
     expect(mapEcoreFlowNode(ecoreNode(), ecoreOptions({ readOnly: true })).draggable).toBe(true);
   });

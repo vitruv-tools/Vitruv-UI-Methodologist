@@ -41,6 +41,8 @@ interface EcoreFileBoxData {
   keywords?: string;
   domain?: string;
   createdAt?: string;
+  /** Set while this box is one of several selected boxes that can be grouped by hand (#793). */
+  groupSelection?: { count: number; onGroup: () => void };
 }
 
 
@@ -448,6 +450,10 @@ export const EcoreFileBox: React.FC<NodeProps<EcoreFileBoxData>> = ({
           onRename={() => { setShowMenu(false); startRename(); }}
           onDelete={() => { setShowMenu(false); onRequestDelete?.(id); }}
           onShowDetails={handleShowDetails}
+          groupCount={data.groupSelection?.count}
+          onGroup={data.groupSelection
+            ? () => { setShowMenu(false); data.groupSelection?.onGroup(); }
+            : undefined}
           readOnly={readOnly}
         />,
         document.body,
@@ -475,6 +481,10 @@ interface ContextMenuProps {
   onRename: () => void;
   onDelete: () => void;
   onShowDetails?: () => void;
+  /** How many selected meta models {@link onGroup} groups. */
+  groupCount?: number;
+  /** Groups the selected meta models; only set while several are selected. */
+  onGroup?: () => void;
   readOnly?: boolean;
 }
 
@@ -483,6 +493,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
   canDownloadEcore, canDownloadGenModel, downloadingFile,
   onDownloadEcore, onDownloadGenModel,
   onOpenUML, onConnect, onRename, onDelete, onShowDetails,
+  groupCount, onGroup,
   readOnly = false,
 }) => {
   useEffect(() => {
@@ -530,6 +541,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
     {!readOnly && <CMItem icon={<ConnectIcon />} label="Add connection"  onClick={onConnect} />}
     {!readOnly && <CMItem icon={<EditIcon />}    label="Rename"          onClick={onRename} />}
     {onShowDetails && <CMItem icon={<InfoIcon />} label="Details" onClick={onShowDetails} />}
+    {onGroup && <CMItem icon={<GroupIcon />} label={`Group ${groupCount} metamodels`} onClick={onGroup} />}
 
     <div style={{ height: 1, background: '#f1f5f9', margin: '4px 2px' }} />
     <CMItem
@@ -617,6 +629,13 @@ const CardIcon = () => (
 );
 
 // ── small icons ───────────────────────────────────────────────────────────────
+
+const GroupIcon = () => (
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+    <rect x="5" y="1.5" width="9.5" height="9.5" rx="2" opacity="0.5" />
+    <rect x="1.5" y="5" width="9.5" height="9.5" rx="2" fill="#ffffff" />
+  </svg>
+);
 
 const UMLIcon = () => (
   <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

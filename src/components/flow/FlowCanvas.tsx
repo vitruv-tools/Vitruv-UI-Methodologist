@@ -2295,6 +2295,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // ── Render mapping ────────────────────────────────────────────────────────
 
+    const selectedBoxIds = selectedFileIds.filter(id => nodes.some(node => node.id === id && node.type === 'ecoreFile'));
+    const canGroupSelection = selectedBoxIds.length >= 2 && !addReactionMode && !umlModalOpen && !locked && vsumId !== undefined;
+    // Set once the groups are known further down; the menu of a selected box calls it (#793).
+    const groupSelectionRef = useRef<() => void>(() => undefined);
+    const groupSelectionFromMenu = useCallback(() => groupSelectionRef.current(), []);
     const mappedNodes = nodes.map(node => {
       if (node.type === 'editable') {
         return mapEditableFlowNode(node, !editable, handleLabelChange, removeNode, locked);
@@ -2318,6 +2323,9 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
           onEcoreFileRename: handleEcoreFileRename,
           handleShowDetails,
           handleConnectionStart: editable ? handleConnectionStart : undefined,
+          groupSelection: canGroupSelection && selectedBoxIds.includes(node.id)
+            ? { count: selectedBoxIds.length, onGroup: groupSelectionFromMenu }
+            : undefined,
         });
       }
       return node;
@@ -2509,12 +2517,11 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         : [...hideCollapsedMembers(nodes, collapsedMembers), ...groupNodes.filter(node => node.type === META_MODEL_GROUP_NODE_TYPE)]),
       [nodes, groupNodes, collapsedMembers],
     );
-    const selectedBoxIds = selectedFileIds.filter(id => nodes.some(node => node.id === id && node.type === 'ecoreFile'));
-    const canGroupSelection = selectedBoxIds.length >= 2 && !addReactionMode && !umlModalOpen && !locked && vsumId !== undefined;
     const { groupBoxes } = metaModelGroups;
     const handleGroupSelection = useCallback(() => {
       if (groupBoxes(selectedFileIdsRef.current)) clearFileSelection();
     }, [groupBoxes, clearFileSelection]);
+    groupSelectionRef.current = handleGroupSelection;
 
     const ecoreNodes = nodes.filter(n => n.type === 'ecoreFile');
     const linkedViewTypes = linkViewTypesToNodes(
@@ -2695,32 +2702,6 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
             targetPosition={connectionLinePositions.target}
             points={connectionPreviewPoints}
           />
-        )}
-
-        {canGroupSelection && (
-          <button
-            type="button"
-            onClick={handleGroupSelection}
-            aria-label={`Group and collapse ${selectedBoxIds.length} selected metamodels`}
-            style={{
-              position: 'absolute',
-              top: 12,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 10,
-              padding: '6px 12px',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              background: '#0f172a',
-              color: '#fff',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            }}
-          >
-            {`Group & Collapse (${selectedBoxIds.length})`}
-          </button>
         )}
 
         <CanvasMinimap
