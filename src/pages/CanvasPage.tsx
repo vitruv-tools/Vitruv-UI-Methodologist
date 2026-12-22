@@ -102,7 +102,7 @@ import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
 import { metaModelGroupsFromLayout, saveMetaModelGroups } from '../utils/metaModelGroupStorage';
 import { createMetaModelGroupAutoSave } from '../utils/metaModelGroupAutoSave';
 import type { MetaModelGroup } from '../utils/metaModelGroups';
-import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -1942,6 +1942,7 @@ export const CanvasPage: React.FC = () => {
         canvasNodes={constraintsNodes}
         onHighlightNode={setConstraintHighlightNodeId}
         filterNodeId={constraintFilterNodeId}
+        sharedRuleSets={sharedRuleSets(collaboration)}
       />
 
       <CanvasMetricsOverlay

@@ -10,7 +10,7 @@
  * relations  key → { backendId, sourceId, targetId, reactionFileId, fineGranular, softDeleted, softDeletedVia }
  * views      key → { backendId, name, description, fileStorageId, metaModelIds, softDeleted, softDeletedVia }
  * layout     { metaModels: metaModelId → { x, y }, reactions: …, vsumCircle: { cx, cy, r }, metaModelGroups: […], other stored keys }
- * status     { writebackError, epoch, publish: { running, startedBy, latestVersion } }
+ * status     { writebackError, epoch, publish: { running, startedBy, latestVersion }, ruleSetsRevision }
  * ```
  *
  * - `models`, `relations` and `views` are `Y.Map`s whose values are `Y.Map`s with the fields below, so
@@ -71,6 +71,15 @@ export const EPOCH = 'epoch';
  * The server loads it when the room opens and whenever a publish starts or ends; missing until then.
  */
 export const PUBLISH = 'publish';
+/**
+ * Field of {@link STATUS} that changes whenever the backend reports that the project's constraint
+ * rule sets changed: a count (1, 2, …), missing until the first change. The rule sets themselves
+ * aren't in the document; a client loads them again (`GET /api/v1/vsums/{id}/rule-sets`) when the
+ * value changes. Compare it for equality only: a new room (e.g. after a server restart) starts again
+ * at 1. A client also loads them again when it syncs after the connection was lost, as it may have
+ * missed changes meanwhile.
+ */
+export const RULE_SETS_REVISION = 'ruleSetsRevision';
 
 /** Whether a publish of the project is running, and the latest published version. */
 export interface PublishStatus {
