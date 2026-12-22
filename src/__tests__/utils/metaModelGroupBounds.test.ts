@@ -1,7 +1,8 @@
 import type { Node } from 'reactflow';
 import { describe, expect, it } from 'vitest';
 import { ECORE_FILE_BOX_SIZE } from '../../components/flow/flowCanvasConstants';
-import { GROUP_AREA_GAP, holdBlockedStackMoves, keepGroupAreasClear } from '../../utils/metaModelGroupBounds';
+import { GROUP_AREA_GAP, holdBlockedStackMoves, keepGroupAreasClear, spreadOutOverlappingMembers } from '../../utils/metaModelGroupBounds';
+import { ecoreRectsOverlap } from '../../components/flow/flowCanvasLayoutUtils';
 import {
   FRAME_PADDING,
   GROUP_STACK_DEPTH,
@@ -83,3 +84,25 @@ describe('holdBlockedStackMoves', () => {
     expect(held.dragging).toBe(false);
   });
 });
+
+describe('spreadOutOverlappingMembers', () => {
+  it('moves members that lie on top of each other to free places, and keeps the primary member', () => {
+    const nodes = [box('a', 100, 100), box('b', 100, 100), box('c', 110, 105), box('x', 900, 900)];
+
+    const moves = spreadOutOverlappingMembers(group(false, ['a', 'b', 'c']), nodes);
+
+    expect(moves.has('a')).toBe(false);
+    expect([...moves.keys()].sort()).toEqual(['b', 'c']);
+    const placed = [{ x: 100, y: 100 }, moves.get('b')!, moves.get('c')!, { x: 900, y: 900 }];
+    placed.forEach((p, i) => placed.forEach((q, j) => {
+      if (i < j) expect(ecoreRectsOverlap(p.x, p.y, q.x, q.y)).toBe(false);
+    }));
+  });
+
+  it('moves nothing when the members are already apart', () => {
+    const nodes = [box('a', 0), box('b', 2 * W + 100)];
+
+    expect(spreadOutOverlappingMembers(group(false), nodes).size).toBe(0);
+  });
+});
+

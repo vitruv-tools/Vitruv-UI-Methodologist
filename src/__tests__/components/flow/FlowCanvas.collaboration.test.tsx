@@ -295,6 +295,20 @@ describe('meta model groups', () => {
     expect(onMetaModelGroupsChange).not.toHaveBeenCalled();
   });
 
+  it('get boxes of their own when added at once, as with a meta model and its dependencies', () => {
+    const { ref } = renderCanvas({ vsumId: '42' });
+
+    act(() => {
+      for (const id of [11, 12, 13]) {
+        ref.current.addEcoreFile(`M${id}.ecore`, `<ecore:EPackage name="m${id}"/>`, { metaModelId: id, metaModelSourceId: id });
+      }
+    });
+
+    const positions = ['ecore-11', 'ecore-12', 'ecore-13']
+      .map(id => ref.current.getNodes().find((n: Node) => n.id === id).position);
+    expect(new Set(positions.map(p => `${p.x},${p.y}`)).size).toBe(3);
+  });
+
   it('are not written into the project by a viewer', () => {
     const collaboration = collaborationMock();
     const { ref } = renderCanvas({ collaboration, vsumId: '42', readOnly: true });

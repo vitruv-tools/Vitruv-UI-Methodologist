@@ -39,15 +39,21 @@ function sameEntries(a: Map<string, string>, b: Map<string, string>): boolean {
  *   doesn't update
  * @param onLocalChange called with the groups after the user changed them, e.g. to share them with
  *   the other users of the project; not for groups taken over with {@link replaceGroups}
+ * @param onExpand called after the user expanded a group, e.g. to spread out boxes that overlap
  */
 export function useMetaModelGroups(
   nodes: Node[],
   dependencyEdges: Edge[],
   projectId: string | number | null,
-  { onLocalChange }: { onLocalChange?: (groups: MetaModelGroup[]) => void } = {},
+  {
+    onLocalChange,
+    onExpand,
+  }: { onLocalChange?: (groups: MetaModelGroup[]) => void; onExpand?: (groupId: string) => void } = {},
 ) {
   const onLocalChangeRef = useRef(onLocalChange);
   onLocalChangeRef.current = onLocalChange;
+  const onExpandRef = useRef(onExpand);
+  onExpandRef.current = onExpand;
   const [groups, setGroups] = useState<MetaModelGroup[]>(() => loadMetaModelGroups(projectId));
   const groupsRef = useRef(groups);
   const projectRef = useRef(projectId);
@@ -79,6 +85,7 @@ export function useMetaModelGroups(
 
   const setCollapsed = useCallback((groupId: string, collapsed: boolean) => {
     changeGroups(current => setMetaModelGroupCollapsed(current, groupId, collapsed));
+    if (!collapsed) onExpandRef.current?.(groupId);
   }, [changeGroups]);
 
   const actions = useMemo<MetaModelGroupActions>(() => ({

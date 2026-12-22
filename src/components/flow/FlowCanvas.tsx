@@ -43,7 +43,7 @@ import {
   type MetaModelGroup,
   type ResolvedMetaModelGroup,
 } from '../../utils/metaModelGroups';
-import { holdBlockedStackMoves, keepGroupAreasClear } from '../../utils/metaModelGroupBounds';
+import { holdBlockedStackMoves, keepGroupAreasClear, spreadOutOverlappingMembers } from '../../utils/metaModelGroupBounds';
 import {
   buildDependencyEdgesFrom,
   DEPENDENCY_EDGE_TYPE,
@@ -2018,6 +2018,9 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       };
 
       addNode(newEcoreNode);
+      // Several boxes can be added at once, e.g. a meta model with its dependencies (#791); the next
+      // one has to see this one before the state catches up, or they all go to the same free place.
+      nodesRef.current = [...nodesRef.current, newEcoreNode];
       upsertVsumLayoutPosition(
         useProjectStore.getState().activeId,
         layoutIdentity,
@@ -2443,6 +2446,21 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       onLocalChange: groups => {
         if (writesToProject) collaborationRef.current?.pushMetaModelGroups(groups);
         else if (!readOnly) onMetaModelGroupsChangeRef.current?.(groups);
+      },
+      // Boxes that were added at once lie on top of each other until the group is first expanded.
+      onExpand: groupId => {
+        if (!editable) return;
+        const entry = metaModelGroupsRef.current.find(({ group }) => group.id === groupId);
+        if (!entry) return;
+        const moves = spreadOutOverlappingMembers(entry, nodesRef.current);
+        if (moves.size === 0) return;
+        const nextNodes = nodesRef.current.map(node => {
+          const position = moves.get(node.id);
+          return position ? { ...node, position, positionAbsolute: position } : node;
+        });
+        setNodes(nextNodes);
+        persistLayoutAfterDrag(nextNodes);
+        globalThis.setTimeout(() => recalculateEdgeHandles(), 100);
       },
     });
     metaModelGroupsRef.current = metaModelGroups.resolved;

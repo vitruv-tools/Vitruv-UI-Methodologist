@@ -9,6 +9,7 @@ import {
   memberRect,
   type ResolvedMetaModelGroup,
 } from './metaModelGroups';
+import { ecoreRectsOverlap, findFreeEcorePosition } from '../components/flow/flowCanvasLayoutUtils';
 
 /**
  * The area of a meta model group is a hard border, like the VSUM circle (#793): a box of another
@@ -166,3 +167,29 @@ export function holdBlockedStackMoves(changes: any[], resolved: ResolvedMetaMode
     return { ...change, position: { x: held.x, y: held.y }, positionAbsolute: { x: held.x, y: held.y } };
   });
 }
+
+/**
+ * Where the members of a group go when it is expanded, for those whose boxes lie on top of another
+ * box, e.g. because they were added at once and collapsed right away. The primary member stays;
+ * every other member that overlaps goes to the nearest free place. Returns only the boxes that move.
+ */
+export function spreadOutOverlappingMembers(
+  { primaryId, memberIds }: ResolvedMetaModelGroup,
+  nodes: Node[],
+): Map<string, Position> {
+  const members = new Set(memberIds);
+  const placed: { position: Position }[] = nodes.filter(node => !members.has(node.id) && isShownBox(node));
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const moves = new Map<string, Position>();
+  for (const id of [primaryId, ...memberIds.filter(member => member !== primaryId)]) {
+    const node = byId.get(id);
+    if (!node) continue;
+    const { x, y } = node.position;
+    const blocked = id !== primaryId && placed.some(other => ecoreRectsOverlap(x, y, other.position.x, other.position.y));
+    const position = blocked ? findFreeEcorePosition(placed, node.position) : node.position;
+    if (blocked) moves.set(id, position);
+    placed.push({ position });
+  }
+  return moves;
+}
+
