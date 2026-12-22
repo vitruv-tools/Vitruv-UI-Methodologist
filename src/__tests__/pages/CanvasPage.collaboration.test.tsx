@@ -110,7 +110,7 @@ const vsumDetails = (id: number, name: string, role?: string) => ({
   data: { id, name, role, metaModels: [], metaModelsRelation: [], createdAt: '', updatedAt: '' },
 });
 
-const off = (): CollaborationState => ({ enabled: false, connection: null, sync: null, holding: false, unavailable: false });
+const off = (): CollaborationState => ({ enabled: false, connection: null, sync: null, project: null, holding: false, unavailable: false });
 const connection = (changes: Partial<NonNullable<CollaborationState['connection']>> = {}) => ({
   status: 'connected' as const,
   synced: true,

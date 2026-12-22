@@ -2,6 +2,7 @@ import type { CanvasProjectLoadState } from '../utils/canvasProjectLoadState';
 import type { PublishStatus } from './document';
 import type { SharedRuleSets } from '../components/constraints/ruleSetReload';
 import type { CollaborationState } from './useCanvasCollaboration';
+import type { ProjectDocument } from './projectDocument';
 
 /**
  * What the canvas is given because of collaboration. Without the shared project there is nothing
@@ -14,6 +15,24 @@ export function canvasCollaborationProps<Save>(collaboration: CollaborationState
     collaboration: collaboration.sync ?? undefined,
     disableUndo: collaboration.enabled,
     onSaveChanges: collaboration.enabled ? undefined : saveChanges,
+  };
+}
+
+/**
+ * What the UML panels are given because of collaboration; `undefined` without a collaboration
+ * server, where they show the ecore files and save them with Save, as before. With one, a panel
+ * shows the metamodel in the shared document (`project`) and saves every edit there; it may only
+ * change it as far as the canvas may (`writable`). `project` is `null` until the canvas shows the
+ * shared project, and when it couldn't be joined: the panels can then only be looked at.
+ */
+export function umlPanelCollaboration(
+  collaboration: CollaborationState,
+  isViewOnly: boolean,
+): { project: ProjectDocument | null; writable: boolean } | undefined {
+  if (!collaboration.enabled) return undefined;
+  return {
+    project: collaboration.project,
+    writable: collaboration.project !== null && !isViewOnly && !collaboration.unavailable,
   };
 }
 

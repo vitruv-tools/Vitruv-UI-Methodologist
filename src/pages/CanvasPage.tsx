@@ -99,7 +99,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
-import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState } from '../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState, umlPanelCollaboration } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
   CollaborationStatus,
@@ -1848,6 +1848,7 @@ export const CanvasPage: React.FC = () => {
         onHome={navigateHome}
         onEcoreContentUpdated={handleUmlPanelEcoreContentUpdated}
         fetchEcoreFile={fetchEcoreFileById}
+        collaboration={umlPanelCollaboration(collaboration, isViewOnly)}
       />
 
       {/* Model drawer modal */}

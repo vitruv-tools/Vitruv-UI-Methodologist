@@ -3,6 +3,8 @@ import { FloatingUMLPanel } from './FloatingUMLPanel';
 import type { UmlDiagramSaveContext } from './UMLDiagram';
 import type { CanvasUmlPanelState } from '../../types/canvasTab';
 import { canvasUmlLayoutFileName, canvasUmlLayoutScope } from '../../utils/metaModelPreview';
+import type { ProjectDocument } from '../../collaboration/projectDocument';
+import type { UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
 
 interface CanvasUmlPanelLayerProps {
   panels: CanvasUmlPanelState[];
@@ -17,6 +19,25 @@ interface CanvasUmlPanelLayerProps {
   onHome: () => void;
   onEcoreContentUpdated: (panelId: string, content: string) => void;
   fetchEcoreFile: (fileId: number) => Promise<string>;
+  /**
+   * With a collaboration server: the shared document the panels show and change (`null` while it
+   * isn't available) and whether this user may change it. `undefined` without one.
+   */
+  collaboration?: { project: ProjectDocument | null; writable: boolean };
+}
+
+/** How a panel shows its metamodel: from the shared document, or from its file. */
+function panelMode(
+  panel: CanvasUmlPanelState,
+  collaboration: CanvasUmlPanelLayerProps['collaboration'],
+): { shared?: UmlSharedDocument; readOnly: boolean } {
+  if (collaboration === undefined) return { readOnly: false };
+  const sourceId = panel.metaModelSourceId ?? panel.metaModelId;
+  if (collaboration.project === null || sourceId === undefined) {
+    // In a project, edits are only saved through the shared document.
+    return { readOnly: true };
+  }
+  return { shared: { project: collaboration.project, sourceId, writable: collaboration.writable }, readOnly: false };
 }
 
 export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
@@ -32,9 +53,13 @@ export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
   onHome,
   onEcoreContentUpdated,
   fetchEcoreFile,
+  collaboration,
 }) => (
   <>
-    {panels.map((panel, idx) => (
+    {panels.map((panel, idx) => {
+      const { shared, readOnly } = panelMode(panel, collaboration);
+      const inProject = collaboration !== undefined;
+      return (
       <FloatingUMLPanel
         key={panel.id}
         id={panel.id}
@@ -42,9 +67,10 @@ export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
         fileName={panel.layoutStorageKey ?? canvasUmlLayoutFileName(panel)}
         layoutScopeId={panel.layoutScopeId ?? canvasUmlLayoutScope(activeProjectId)}
         ecoreContent={panel.ecoreContent}
-        saveContext={buildSaveContext(panel)}
-        viewOnly={viewOnly}
-        saveShortcutEnabled
+        saveContext={inProject ? undefined : buildSaveContext(panel)}
+        shared={shared}
+        viewOnly={viewOnly || readOnly}
+        saveShortcutEnabled={!inProject}
         initialTop={panel.top}
         initialRight={panel.right}
         panelWidth={panel.width}
@@ -57,6 +83,7 @@ export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
         onEcoreContentUpdated={content => onEcoreContentUpdated(panel.id, content)}
         zIndex={panelZBase + (topPanelId === panel.id ? panels.length : idx)}
       />
-    ))}
+      );
+    })}
   </>
 );

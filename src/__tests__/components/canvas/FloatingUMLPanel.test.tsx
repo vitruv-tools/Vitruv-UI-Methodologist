@@ -98,6 +98,15 @@ describe('FloatingUMLPanel', () => {
     expect(lastDiagramProps.ecoreContent).toBe('<xml/>');
   });
 
+  it('in a project, shows the shared document without Reload', () => {
+    const shared = { project: {} as never, sourceId: 12, writable: true };
+
+    render(<FloatingUMLPanel {...defaultProps} shared={shared} />);
+
+    expect(lastDiagramProps.shared).toBe(shared);
+    expect(screen.queryByTestId('uml-toolbar-reload')).not.toBeInTheDocument();
+  });
+
   it('calls onClose with the panel id when the back button is clicked', () => {
     const onClose = vi.fn();
     render(<FloatingUMLPanel {...defaultProps} onClose={onClose} />);

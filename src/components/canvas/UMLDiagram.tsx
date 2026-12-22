@@ -22,6 +22,8 @@ import { WORKSPACE_DOT_BACKGROUND } from './umlDiagramTheme';
 import {
   UMLDiagramConnectBanner,
   UMLDiagramEmptyState,
+  UMLDiagramLoadingState,
+  UMLDiagramReadOnlyBanner,
   UMLDiagramSaveMessageBanner,
   UMLDiagramSelectionBox,
   UMLDiagramSelectionCountBanner,
@@ -51,6 +53,7 @@ import { useUmlFocusLayout } from '../../hooks/useUmlFocusLayout';
 import { getUmlZoomTier } from './umlClassDetail';
 import { useUmlClassGroups } from '../../hooks/useUmlClassGroups';
 import { useUmlDiagramNavigation } from '../../hooks/useUmlDiagramNavigation';
+import { useUmlSharedDocument, type UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
 import { UMLPackageFrames, packageNodeToDiagramClass } from './UMLPackageGroups';
 import {
   getDiagramCursor,
@@ -99,6 +102,11 @@ interface UMLDiagramProps {
   interactive?: boolean;
   /** When set, enables persisting semantic UML edits back to the metamodel ecore file. */
   saveContext?: UmlDiagramSaveContext;
+  /**
+   * In a project: the diagram shows the metamodel's entries in the shared document instead of
+   * `ecoreContent`, and writes every edit into them right away. There is no Save and no undo.
+   */
+  shared?: UmlSharedDocument;
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
 }
 
@@ -106,8 +114,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   ecoreContent,
   fileName,
   layoutScopeId = 'default',
-  interactive = true,
+  interactive: interactiveProp = true,
   saveContext,
+  shared,
   onHistoryChange,
 }, ref) => {
   const parsed = useMemo(() => {
@@ -117,11 +126,30 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       classes: model.classes.map(c => ({ ...c, operations: c.operations ?? [] })),
     };
   }, [ecoreContent]);
+  // A shared diagram starts empty and shows the document's entries once they are read.
   const [classes, setClasses] = useState<UmlDiagramClass[]>(() => {
+    if (shared) return [];
     const base = fileName ? applyLayoutToUmlClasses(layoutScopeId, fileName, parsed.classes) : parsed.classes;
     return base.map(c => ({ ...c, operations: c.operations ?? [] }));
   });
-  const [relationships, setRelationships] = useState<UMLRelationship[]>(() => parsed.relationships);
+  const [relationships, setRelationships] = useState<UMLRelationship[]>(() => (shared ? [] : parsed.relationships));
+  const classesRef = useRef(classes);
+  classesRef.current = classes;
+  const relationshipsRef = useRef(relationships);
+  relationshipsRef.current = relationships;
+  const arrangeRef = useRef<(classes: UmlDiagramClass[], relationships: UMLRelationship[]) => void>(() => {});
+  const sharedView = useUmlSharedDocument({
+    shared,
+    classes,
+    relationships,
+    classesRef,
+    relationshipsRef,
+    setClasses,
+    setRelationships,
+    layOut: (laidOutClasses, laidOutRelationships) => arrangeRef.current(laidOutClasses, laidOutRelationships),
+  });
+  // A shared diagram can only be edited while the document lets this user edit it.
+  const interactive = interactiveProp && (!shared || sharedView?.editable === true);
   const classDetail = useUmlClassDetail(interactive);
   const { heightOf } = classDetail;
   const [originalEcore, setOriginalEcore] = useState(ecoreContent);
@@ -178,10 +206,6 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     setConnectMode(false);
     setConnectSourceId(null);
   }, [setSelectedClassIds, setSelectedRelId]);
-  const classesRef = useRef(classes);
-  classesRef.current = classes;
-  const relationshipsRef = useRef(relationships);
-  relationshipsRef.current = relationships;
   const flushPendingEditRef = useRef<() => void>(() => {});
   const cancelPrimaryEditRef = useRef<() => void>(() => {});
   const persistViewportLayoutRef = useRef<
@@ -201,7 +225,14 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     handleUndo,
     handleRedo,
     clearHistory,
-  } = useUmlDiagramUndo({ interactive, classesRef, relationshipsRef, applySnapshot, onHistoryChange });
+  } = useUmlDiagramUndo({
+    // In a project, undoing a snapshot would take back what others did meanwhile.
+    interactive: interactive && !shared,
+    classesRef,
+    relationshipsRef,
+    applySnapshot,
+    onHistoryChange,
+  });
 
   const getModel = useCallback((): UMLModel => ({
     classes: classesRef.current,
@@ -238,6 +269,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     layoutScopeId,
     onLayoutApplied: handleLayoutApplied,
   });
+  arrangeRef.current = (laidOutClasses, laidOutRelationships) => {
+    void arrange('initial', laidOutClasses, laidOutRelationships);
+  };
 
   const resetFromEcore = useCallback((content: string, preserveLivePositions = false) => {
     const livePositions = preserveLivePositions
@@ -291,12 +325,13 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
 
   // Re-apply saved layout when ecore content or file changes
   useEffect(() => {
+    if (shared) return;
     if (skipNextEcoreResetRef.current) {
       skipNextEcoreResetRef.current = false;
       return;
     }
     resetFromEcore(ecoreContent);
-  }, [ecoreContent, fileName, layoutScopeId, resetFromEcore]);
+  }, [ecoreContent, fileName, layoutScopeId, resetFromEcore, shared]);
 
   // ── viewport (pan + zoom) ──────────────────────────────────────────────────
   // A mouse-down on the free canvas (or anywhere else) commits the open inline
@@ -466,9 +501,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   const hasSemanticChanges = useCallback(() => semanticSnapshot !== initialSnapshotRef.current, [semanticSnapshot]);
 
   const isDirty = useCallback(() => {
+    // A shared diagram is saved with every edit.
+    if (shared) return false;
     return hasSemanticChanges()
       || hasMovedClasses(classesRef.current, savedPositionsRef.current);
-  }, [hasSemanticChanges]);
+  }, [hasSemanticChanges, shared]);
 
   const handleSave = useCallback(async () => {
     if (!saveContext || saving) return;
@@ -549,7 +586,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     groups.clearGroupingChanged();
     void arrange('user');
   }, [arrange, classDetail.clearBoxSizesChanged, groups.clearGroupingChanged, flushPendingEdit]);
-  useUmlArrangeOnDetailChange(classDetail.detailLevel, handleArrange);
+  // Positions in a project are everyone's: a level of detail, which is the user's own, doesn't move them.
+  useUmlArrangeOnDetailChange(classDetail.detailLevel, shared ? noop : handleArrange);
 
   // ── imperative handle ──────────────────────────────────────────────────────
   useImperativeHandle(ref, () => {
@@ -559,7 +597,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       fitToView,
       flushLayout: persistViewport,
       reloadLayout: () => {
-        if (!fileName) return;
+        if (!fileName || shared) return;
         savedPositionsRef.current = {
           ...savedPositionsRef.current,
           ...loadUmlLayout(layoutScopeId, fileName),
@@ -575,6 +613,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       isDirty,
       save: handleSave,
       reload: (content: string) => {
+        // A shared diagram shows the document, never a file.
+        if (shared) return;
         skipNextEcoreResetRef.current = true;
         resetFromEcore(content, false);
         restoreViewportAfterReload();
@@ -600,6 +640,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     reloadEdgeRoutes,
     resetFromEcore,
     restoreViewportAfterReload,
+    shared,
     tryEscape,
     zoomIn,
     zoomOut,
@@ -623,6 +664,10 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   });
 
   const validationIssues = useMemo(() => validateUmlModel({ classes, relationships }), [classes, relationships]);
+
+  if (shared && sharedView?.model === undefined) {
+    return <UMLDiagramLoadingState />;
+  }
 
   if (classes.length === 0) {
     return <UMLDiagramEmptyState interactive={interactive} onAddClass={addClass} />;
@@ -722,6 +767,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       {interactive && (
         <UMLDiagramToolbar
           connectMode={connectMode}
+          showUndo={!shared}
           canUndo={historyCanUndo}
           canRedo={historyCanRedo}
           canDelete={canDelete}
@@ -751,6 +797,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       />
       {selectionBox && <UMLDiagramSelectionBox {...selectionBox} />}
       {saveMessage && <UMLDiagramSaveMessageBanner message={saveMessage} />}
+      {!saveMessage && sharedView?.problems.length ? <UMLDiagramReadOnlyBanner problems={sharedView.problems} /> : null}
       {!saveMessage && layoutError && <UMLDiagramSaveMessageBanner message={layoutError} />}
       {interactive && multipleClassesSelected && (
         <UMLDiagramSelectionCountBanner count={selectedClassIds.length} />
@@ -779,6 +826,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
           rel={selectedRel}
           classes={classes}
           onUpdate={patch => updateRelationship(selectedRel.id, patch)}
+          commitLabelOnBlur={Boolean(shared)}
           onClose={() => setSelectedRelId(null)}
           onSwapEndpoints={() => updateRelationship(selectedRel.id, swappedRelationshipEnds(selectedRel))}
         />
@@ -800,3 +848,5 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
 });
 
 UMLDiagram.displayName = 'UMLDiagram';
+
+function noop(): void {}

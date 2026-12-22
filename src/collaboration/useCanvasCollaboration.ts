@@ -37,6 +37,11 @@ export interface CollaborationState {
   /** Set once the canvas shows the project as the shared document has it. */
   sync: CanvasSync | null;
   /**
+   * The shared document the canvas follows; set together with {@link sync}. The UML panels show and
+   * change the project's metamodels in it.
+   */
+  project: ProjectDocument | null;
+  /**
    * The canvas must wait, because it doesn't show the shared project yet and changes made now could
    * be taken away again.
    */
@@ -124,5 +129,12 @@ export function useCanvasCollaboration(options: UseCanvasCollaborationOptions): 
   }, [waiting, unavailableAfterMs, projectId, instanceId]);
 
   const unavailable = enabled && sync === null && (timedOut || (connection?.failure ?? null) !== null);
-  return { enabled, connection, sync, holding: enabled && sync === null && !unavailable, unavailable };
+  return {
+    enabled,
+    connection,
+    sync,
+    project: sync === null ? null : document,
+    holding: enabled && sync === null && !unavailable,
+    unavailable,
+  };
 }

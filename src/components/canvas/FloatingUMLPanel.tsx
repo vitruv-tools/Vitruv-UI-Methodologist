@@ -5,6 +5,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { UMLDiagram, UMLDiagramHandle, UmlDiagramSaveContext, WORKSPACE_DOT_BACKGROUND } from './UMLDiagram';
 import { DIAGRAM_TOP_INSET_VAR } from './umlDiagramTheme';
+import type { UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
 
 interface FloatingUMLPanelProps {
   id: string;
@@ -13,6 +14,11 @@ interface FloatingUMLPanelProps {
   layoutScopeId: string;
   ecoreContent: string;
   saveContext?: UmlDiagramSaveContext;
+  /**
+   * In a project: the diagram shows and changes the metamodel in the shared document, live for
+   * everyone. There is nothing to reload or save, so Reload is left out.
+   */
+  shared?: UmlSharedDocument;
   /** Legacy props — no longer used, kept for call-site compatibility */
   initialTop?: number;
   initialRight?: number;
@@ -84,7 +90,7 @@ const RefreshIcon = () => (
 );
 
 export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
-  id, title, fileName, layoutScopeId, ecoreContent, saveContext, zIndex = MODAL_Z_INDEX, onClose,
+  id, title, fileName, layoutScopeId, ecoreContent, saveContext, shared, zIndex = MODAL_Z_INDEX, onClose,
   onHome, onRefresh, ecoreFileId, fetchEcoreFile, onEcoreContentUpdated, refreshing = false,
   viewOnly = false, saveShortcutEnabled = false,
 }) => {
@@ -410,17 +416,21 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           {title}
         </span>
 
-        <ToolbarDivider />
+        {!shared && (
+          <>
+            <ToolbarDivider />
 
-        <ToolbarBtn
-          title="Reload diagram"
-          label="Reload"
-          data-testid="uml-toolbar-reload"
-          onClick={() => { void handleRefresh(); }}
-          spinning={showSpinner}
-        >
-          <RefreshIcon />
-        </ToolbarBtn>
+            <ToolbarBtn
+              title="Reload diagram"
+              label="Reload"
+              data-testid="uml-toolbar-reload"
+              onClick={() => { void handleRefresh(); }}
+              spinning={showSpinner}
+            >
+              <RefreshIcon />
+            </ToolbarBtn>
+          </>
+        )}
         {refreshMessage && (
           <span
             data-testid="uml-reload-message"
@@ -448,6 +458,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           fileName={fileName}
           layoutScopeId={layoutScopeId}
           saveContext={saveContext}
+          shared={shared}
           interactive={!viewOnly}
         />
 
