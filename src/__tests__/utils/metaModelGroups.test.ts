@@ -24,6 +24,8 @@ import {
 import { DEPENDENCY_EDGE_TYPE } from '../../utils/ecoreDependencies';
 import {
   loadMetaModelGroups,
+  metaModelGroupsEqual,
+  metaModelGroupsFromLayout,
   metaModelGroupStorageKey,
   sanitizeMetaModelGroups,
   saveMetaModelGroups,
@@ -247,3 +249,20 @@ describe('metaModelGroupStorage', () => {
     expect(loadMetaModelGroups(7)).toEqual([]);
   });
 });
+
+describe('meta model groups in the V-SUM layout', () => {
+  it('reads the groups, or nothing from a layout without groups', () => {
+    expect(metaModelGroupsFromLayout({ metaModelGroups: [group()] })).toEqual([group()]);
+    expect(metaModelGroupsFromLayout({ metaModelGroups: 'broken' })).toEqual([]);
+    expect(metaModelGroupsFromLayout({ positions: {} })).toBeUndefined();
+    expect(metaModelGroupsFromLayout(null)).toBeUndefined();
+    expect(metaModelGroupsFromLayout([])).toBeUndefined();
+  });
+
+  it('compares groups regardless of their order', () => {
+    const other = group({ id: 'g2', memberKeys: ['mm:20', 'mm:21'], primaryKey: 'mm:20' });
+    expect(metaModelGroupsEqual([group(), other], [other, group()])).toBe(true);
+    expect(metaModelGroupsEqual([group()], [group({ collapsed: false })])).toBe(false);
+  });
+});
+

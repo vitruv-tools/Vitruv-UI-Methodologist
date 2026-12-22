@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Edge, Node } from 'reactflow';
-import { loadMetaModelGroups, saveMetaModelGroups } from '../../utils/metaModelGroupStorage';
+import { loadMetaModelGroups, metaModelGroupsEqual, saveMetaModelGroups } from '../../utils/metaModelGroupStorage';
 import {
   addMetaModelGroup,
   choosePrimaryMember,
@@ -120,5 +120,19 @@ export function useMetaModelGroups(nodes: Node[], dependencyEdges: Edge[], proje
     if (keys.length > 0) changeGroups(current => withoutMembers(current, keys));
   }, [changeGroups]);
 
-  return { resolved, collapsedMembers, actions, setCollapsed, groupBoxes, groupLibraryMetaModels, forgetBoxes };
+  /** Takes over the groups saved with the project, e.g. once its V-SUM layout is loaded. */
+  const replaceGroups = useCallback((next: MetaModelGroup[]) => {
+    changeGroups(current => (metaModelGroupsEqual(current, next) ? current : next));
+  }, [changeGroups]);
+
+  return {
+    resolved,
+    collapsedMembers,
+    actions,
+    setCollapsed,
+    groupBoxes,
+    groupLibraryMetaModels,
+    forgetBoxes,
+    replaceGroups,
+  };
 }

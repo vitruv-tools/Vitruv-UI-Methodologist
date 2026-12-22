@@ -40,6 +40,7 @@ import {
   META_MODEL_GROUP_FRAME_NODE_TYPE,
   META_MODEL_GROUP_NODE_TYPE,
   rerouteEdgesForGroups,
+  type MetaModelGroup,
   type ResolvedMetaModelGroup,
 } from '../../utils/metaModelGroups';
 import {
@@ -339,6 +340,8 @@ export interface FlowCanvasHandle {
   groupLibraryMetaModels?: (primaryLibraryId: number, memberLibraryIds: number[]) => string | undefined;
   /** Collapses or expands a meta model group. */
   setMetaModelGroupCollapsed?: (groupId: string, collapsed: boolean) => void;
+  /** Takes over the meta model groups saved in the project's V-SUM layout. */
+  replaceMetaModelGroups?: (groups: MetaModelGroup[]) => void;
   /** Moves metamodel boxes, keyed by library ID, because other users moved them. */
   setEcorePositions: (positions: ReadonlyMap<number, SharedPosition>) => void;
   /** Shows a relation that another user added or changed. */
@@ -978,7 +981,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     /** The meta model groups on the canvas; set where they are worked out, further below. */
     const metaModelGroupsRef = useRef<ResolvedMetaModelGroup[]>([]);
-    const metaModelGroupApiRef = useRef<Pick<ReturnType<typeof useMetaModelGroups>, 'groupLibraryMetaModels' | 'setCollapsed' | 'forgetBoxes'> | null>(null);
+    const metaModelGroupApiRef = useRef<Pick<ReturnType<typeof useMetaModelGroups>, 'groupLibraryMetaModels' | 'setCollapsed' | 'forgetBoxes' | 'replaceGroups'> | null>(null);
 
     const onNodesChange = useCallback((rawChanges: any) => {
       // Moving a collapsed group's stack moves its members; nothing else changes the group nodes.
@@ -2249,6 +2252,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         metaModelGroupApiRef.current?.groupLibraryMetaModels(primaryLibraryId, memberLibraryIds),
       setMetaModelGroupCollapsed: (groupId: string, collapsed: boolean) =>
         metaModelGroupApiRef.current?.setCollapsed(groupId, collapsed),
+      replaceMetaModelGroups: (groups: MetaModelGroup[]) => metaModelGroupApiRef.current?.replaceGroups(groups),
       setEcorePositions,
       upsertReactionRelation,
       removeReactionRelation,

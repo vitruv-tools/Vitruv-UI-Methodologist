@@ -91,4 +91,15 @@ describe('useMetaModelGroups', () => {
     rerender({ current: [a, b], project: '7' });
     expect(result.current.resolved).toHaveLength(1);
   });
+
+  it('takes over the groups saved with the project', () => {
+    const { result } = renderGroups([a, b, c]);
+    const saved = [{ id: 'saved', primaryKey: 'mm:3', memberKeys: ['mm:2', 'mm:3'], collapsed: false }];
+
+    act(() => result.current.replaceGroups(saved));
+
+    expect(result.current.resolved[0].primaryId).toBe('c');
+    expect(loadMetaModelGroups(7)).toEqual(saved);
+  });
 });
+

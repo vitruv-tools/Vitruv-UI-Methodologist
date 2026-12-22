@@ -99,6 +99,7 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
+import { metaModelGroupsFromLayout, saveMetaModelGroups } from '../utils/metaModelGroupStorage';
 import { canvasCollaborationProps, sharedPublishStatus, shownLoadState } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
@@ -1187,6 +1188,12 @@ export const CanvasPage: React.FC = () => {
       setProjectLoadState({ status: 'hydrating' });
 
       const details: VsumDetails = response.data;
+      // The groups saved in the project's V-SUM layout replace the ones kept in this browser (#794).
+      const savedGroups = metaModelGroupsFromLayout(details.layout);
+      if (savedGroups !== undefined) {
+        saveMetaModelGroups(vsumId, savedGroups);
+        flowCanvasRef.current?.replaceMetaModelGroups?.(savedGroups);
+      }
       setVsumName(details.name);
       updateTabName(vsumId, details.name);
       setDrawerModels((details.metaModels || []).map(m => metaModelToDrawerModel(m, true)));

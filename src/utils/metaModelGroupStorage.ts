@@ -66,3 +66,25 @@ export function saveMetaModelGroups(projectId: VsumLayoutProjectId, groups: Meta
     /* quota / private browsing */
   }
 }
+
+/** Key of the meta model groups in the V-SUM layout the backend stores for a project (#794). */
+const LAYOUT_GROUPS_KEY = 'metaModelGroups';
+
+/** The groups stored in a project's V-SUM layout, or undefined if it has none yet. */
+export function metaModelGroupsFromLayout(layout: unknown): MetaModelGroup[] | undefined {
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return undefined;
+  const raw = (layout as Record<string, unknown>)[LAYOUT_GROUPS_KEY];
+  return raw === undefined ? undefined : sanitizeMetaModelGroups(raw);
+}
+
+const canonicalGroups = (groups: MetaModelGroup[]): string => JSON.stringify(
+  [...groups]
+    .map(group => ({ ...group, memberKeys: [...group.memberKeys].sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id, primaryKey, memberKeys, collapsed }) => [id, primaryKey, memberKeys, collapsed]),
+);
+
+/** Whether two lists hold the same groups, in any order. */
+export function metaModelGroupsEqual(a: MetaModelGroup[], b: MetaModelGroup[]): boolean {
+  return a.length === b.length && canonicalGroups(a) === canonicalGroups(b);
+}

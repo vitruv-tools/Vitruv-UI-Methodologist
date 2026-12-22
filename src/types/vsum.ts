@@ -62,6 +62,8 @@ export interface VsumDetails extends Vsum {
   metaModelsRelation?: VsumMetaModelRelation[];
   /** NeoJoin views stored for the VSUM; the build turns each one into a view type. */
   views?: VsumView[];
+  /** Free-form diagram layout the backend keeps for the project; holds the meta model groups. */
+  layout?: Record<string, unknown> | null;
 }
 
 export interface ApiResponse<T> {
