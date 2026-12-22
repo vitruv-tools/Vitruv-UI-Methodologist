@@ -51,7 +51,7 @@ export function readEcoreReferences(ecore: string): EcoreReferences {
     if (name === 'EPackage') collectTopLevelNames(element, topLevelNames);
     collectLocations(element, externalLocations);
   }
-  for (const location of [...externalLocations.keys()]) {
+  for (const location of externalLocations.keys()) {
     if (isInternal(location, declaredNsUris)) externalLocations.delete(location);
   }
   return { declaredNsUris, topLevelNames, externalLocations };
@@ -155,7 +155,7 @@ interface MetaModelBox {
 
 function toBoxes(sources: DependencySource[], cache: DependencyReferenceCache): MetaModelBox[] {
   const ids = new Set(sources.map(source => source.id));
-  for (const id of [...cache.keys()]) {
+  for (const id of cache.keys()) {
     if (!ids.has(id)) cache.delete(id);
   }
   return sources.map(source => {

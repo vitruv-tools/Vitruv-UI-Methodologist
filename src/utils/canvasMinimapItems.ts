@@ -201,17 +201,27 @@ export function minimapEdgeSegments(
   for (const edge of visible) {
     if (routed.has(edge.id)) continue;
     if (edge.type === 'reactions' || edge.type === 'fine-granular-reaction') continue;
-    const src = endpointIndex.get(edge.source) ?? items.find(i => i.id === edge.source);
-    const tgt = endpointIndex.get(edge.target) ?? items.find(i => i.id === edge.target);
-    if (!src || !tgt || src.id === tgt.id) continue;
-    paths.push({
-      id: edge.id,
-      points: [
-        { x: src.x + src.width / 2, y: src.y + src.height / 2 },
-        { x: tgt.x + tgt.width / 2, y: tgt.y + tgt.height / 2 },
-      ],
-      ...(edge.type === DEPENDENCY_EDGE_TYPE ? { dependency: true } : {}),
-    });
+    const path = straightEdgePath(edge, items, endpointIndex);
+    if (path) paths.push(path);
   }
   return paths;
+}
+
+/** A straight line between the centres of an edge's ends, or `null` if they aren't both shown. */
+function straightEdgePath(
+  edge: Edge,
+  items: CanvasMinimapItem[],
+  endpointIndex: Map<string, CanvasMinimapItem>,
+): MinimapEdgePath | null {
+  const src = endpointIndex.get(edge.source) ?? items.find(i => i.id === edge.source);
+  const tgt = endpointIndex.get(edge.target) ?? items.find(i => i.id === edge.target);
+  if (!src || !tgt || src.id === tgt.id) return null;
+  return {
+    id: edge.id,
+    points: [
+      { x: src.x + src.width / 2, y: src.y + src.height / 2 },
+      { x: tgt.x + tgt.width / 2, y: tgt.y + tgt.height / 2 },
+    ],
+    ...(edge.type === DEPENDENCY_EDGE_TYPE ? { dependency: true } : {}),
+  };
 }

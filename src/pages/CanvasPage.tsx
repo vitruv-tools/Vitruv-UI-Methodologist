@@ -529,14 +529,6 @@ export const CanvasPage: React.FC = () => {
       ),
     [],
   );
-  const handleMetaModelGroupsChange = useCallback(
-    (groups: MetaModelGroup[]) => {
-      if (activeProjectId !== undefined && Number.isFinite(activeProjectId)) {
-        void autoSaveMetaModelGroups(activeProjectId, groups);
-      }
-    },
-    [activeProjectId, autoSaveMetaModelGroups],
-  );
   const [projectLoadState, setProjectLoadState] = useState<CanvasProjectLoadState>({ status: 'loading' });
 
   const navAccess = React.useMemo(() => {
@@ -605,6 +597,15 @@ export const CanvasPage: React.FC = () => {
   const collaborative = collaboration.enabled;
   const collaborativeRef = useRef(collaborative);
   collaborativeRef.current = collaborative;
+  const handleMetaModelGroupsChange = useCallback(
+    (groups: MetaModelGroup[]) => {
+      if (collaborativeRef.current) return;
+      if (activeProjectId !== undefined && Number.isFinite(activeProjectId)) {
+        void autoSaveMetaModelGroups(activeProjectId, groups);
+      }
+    },
+    [activeProjectId, autoSaveMetaModelGroups],
+  );
   const collaborationStatus = collaborationStatusProps(collaboration);
   const shownState = shownLoadState(collaboration, projectLoadState);
 
@@ -1863,7 +1864,7 @@ export const CanvasPage: React.FC = () => {
         initialLocked={activeInstanceId ? sessionsRef.current.get(activeInstanceId)?.locked : undefined}
         vsumId={activeProjectId?.toString()}
         {...canvasProps}
-        onMetaModelGroupsChange={collaborative ? undefined : handleMetaModelGroupsChange}
+        onMetaModelGroupsChange={handleMetaModelGroupsChange}
         awareness={collaboration.connection?.awareness ?? null}
         cursorName={cursorDisplayName({ givenName: user?.givenName, familyName: user?.familyName, username: user?.username })}
         canvasMode={canvasMode}

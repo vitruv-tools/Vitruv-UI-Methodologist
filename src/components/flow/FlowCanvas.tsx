@@ -282,6 +282,20 @@ const nodeTypes = {
   [META_MODEL_GROUP_NODE_TYPE]: MetaModelGroupNode,
   [META_MODEL_GROUP_FRAME_NODE_TYPE]: MetaModelGroupFrame,
 };
+/**
+ * The selected meta model boxes that can be grouped by hand (#793); none while anything in
+ * `blocked` is true, e.g. in add-reaction mode or on a locked canvas.
+ */
+function groupableSelection(nodes: Node[], selectedFileIds: string[], { blocked }: { blocked: unknown[] }): string[] {
+  if (blocked.some(Boolean)) return [];
+  return selectedFileIds.filter(id => nodes.some(node => node.id === id && node.type === 'ecoreFile'));
+}
+
+/** The shown nodes with the extra ones appended; the same array if there are none, so memos hold. */
+function withExtraNodes(shown: Node[], ...extras: Node[][]): Node[] {
+  return extras.every(extra => extra.length === 0) ? shown : [...shown, ...extras.flat()];
+}
+
 const edgeTypes = {
   uml: UMLRelationship,
   reactions: ReactionRelationship,
@@ -2295,8 +2309,10 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // ── Render mapping ────────────────────────────────────────────────────────
 
-    const selectedBoxIds = selectedFileIds.filter(id => nodes.some(node => node.id === id && node.type === 'ecoreFile'));
-    const canGroupSelection = selectedBoxIds.length >= 2 && !addReactionMode && !umlModalOpen && !locked && vsumId !== undefined;
+    const selectedBoxIds = groupableSelection(nodes, selectedFileIds, {
+      blocked: [addReactionMode, umlModalOpen, locked, vsumId === undefined],
+    });
+    const canGroupSelection = selectedBoxIds.length >= 2;
     // Set once the groups are known further down; the menu of a selected box calls it (#793).
     const groupSelectionRef = useRef<() => void>(() => undefined);
     const groupSelectionFromMenu = useCallback(() => groupSelectionRef.current(), []);
@@ -2491,9 +2507,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         : current));
     }, [collapsedMembers, setEdges]);
     const shownNodes = hideCollapsedMembers(mappedNodes, collapsedMembers);
-    const drawnNodes = groupNodes.length > 0 || deletedNodes.length > 0
-      ? [...shownNodes, ...groupNodes, ...deletedNodes]
-      : shownNodes;
+    const drawnNodes = withExtraNodes(shownNodes, groupNodes, deletedNodes);
     const groupedEdges = useMemo(
       () => rerouteEdgesForGroups(
         [...dependencyEdges, ...mappedEdges],

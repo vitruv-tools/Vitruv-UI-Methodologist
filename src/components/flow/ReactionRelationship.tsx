@@ -121,7 +121,7 @@ function routableRect(node: Node | undefined): Rect | null {
 function ecoreRectOf(node: Node | undefined): Rect | null {
   // A relation to a collapsed meta model group ends at the front card of its stack, which has the
   // size and handles of a meta model box (#793).
-  if (node && node.type === META_MODEL_GROUP_NODE_TYPE) {
+  if (node?.type === META_MODEL_GROUP_NODE_TYPE) {
     return {
       x: node.position.x,
       y: node.position.y + GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,

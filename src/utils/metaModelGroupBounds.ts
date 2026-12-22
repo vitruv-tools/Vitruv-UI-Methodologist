@@ -87,7 +87,7 @@ function pushedOut(rect: Rect, area: Rect): Position {
     { x: rect.x, y: area.y + area.height + GROUP_AREA_GAP },
   ];
   const distance = (option: Position) => Math.abs(option.x - rect.x) + Math.abs(option.y - rect.y);
-  return options.reduce((best, option) => (distance(option) < distance(best) ? option : best));
+  return options.reduce((best, option) => (distance(option) < distance(best) ? option : best), options[0]);
 }
 
 /** The boxes on the canvas that count as obstacles: meta model boxes that are shown. */

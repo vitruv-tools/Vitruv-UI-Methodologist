@@ -15,9 +15,12 @@ import {
   withoutMembers,
 } from '../../utils/metaModelGroups';
 
+/** A new group id; `randomUUID` needs a secure context, `getRandomValues` does not. */
 function newGroupId(): string {
-  return globalThis.crypto?.randomUUID?.()
-    ?? `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const uuid = globalThis.crypto.randomUUID?.();
+  if (uuid) return uuid;
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return `group-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function sameEntries(a: Map<string, string>, b: Map<string, string>): boolean {

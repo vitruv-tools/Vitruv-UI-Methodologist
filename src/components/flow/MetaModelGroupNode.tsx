@@ -99,8 +99,7 @@ export const MetaModelGroupNode: React.FC<NodeProps<MetaModelGroupNodeData>> = (
           }}
         />
       ))}
-      <div
-        role="group"
+      <fieldset
         aria-label={`${name} (Group), ${metaModelCount(memberCount)}`}
         style={{
           position: 'absolute',
@@ -109,6 +108,8 @@ export const MetaModelGroupNode: React.FC<NodeProps<MetaModelGroupNodeData>> = (
           width: ECORE_FILE_BOX_SIZE.width,
           height: ECORE_FILE_BOX_SIZE.height,
           boxSizing: 'border-box',
+          margin: 0,
+          minWidth: 0,
           borderRadius: 16,
           background: color,
           border: `2px solid ${border}`,
@@ -147,7 +148,7 @@ export const MetaModelGroupNode: React.FC<NodeProps<MetaModelGroupNodeData>> = (
             ×
           </button>
         </div>
-      </div>
+      </fieldset>
     </div>
   );
 };

@@ -36,6 +36,23 @@ describe('useMetaModelGroups', () => {
     expect(loadMetaModelGroups(7)).toEqual([{ id: groupId, primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true }]);
   });
 
+  it('makes group ids from secure random values where randomUUID is missing, as over plain HTTP', () => {
+    const randomUUID = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(undefined as never);
+    try {
+      const { result } = renderGroups([a, b, c]);
+      let first: string | undefined;
+      let second: string | undefined;
+      act(() => { first = result.current.groupBoxes(['a', 'b']); });
+      act(() => { second = result.current.groupBoxes(['b', 'c']); });
+
+      expect(first).toMatch(/^group-[0-9a-f]{32}$/);
+      expect(second).toMatch(/^group-[0-9a-f]{32}$/);
+      expect(second).not.toBe(first);
+    } finally {
+      randomUUID.mockRestore();
+    }
+  });
+
   it('groups library meta models before their boxes are on the canvas', () => {
     const { result, rerender } = renderGroups([]);
 
