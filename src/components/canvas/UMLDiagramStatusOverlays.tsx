@@ -57,6 +57,53 @@ export const UMLDiagramEmptyState: FC<UMLDiagramEmptyStateProps> = ({
   </div>
 );
 
+/** Shown while a project's metamodel isn't in the shared document yet, e.g. right after it was added. */
+export const UMLDiagramLoadingState: FC = () => (
+  <output
+    data-testid="uml-diagram-loading"
+    style={{
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      height: '100%', color: '#9ca3af', fontSize: 13,
+      ...WORKSPACE_DOT_BACKGROUND,
+    }}
+  >
+    Loading the metamodel…
+  </output>
+);
+
+export interface UMLDiagramReadOnlyBannerProps {
+  /** Why the metamodel can't be edited, as the shared document says. */
+  problems: string[];
+}
+
+/** Says why a project's metamodel can only be looked at. */
+export const UMLDiagramReadOnlyBanner: FC<UMLDiagramReadOnlyBannerProps> = ({ problems }) => (
+  <div
+    role="note"
+    data-testid="uml-diagram-read-only"
+    style={{
+      position: 'absolute',
+      bottom: 16,
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: 50,
+      padding: '8px 16px',
+      borderRadius: 8,
+      background: '#fffbeb',
+      border: '1px solid #fde68a',
+      color: '#92400e',
+      fontSize: 13,
+      fontWeight: 600,
+      boxShadow: '0 4px 16px rgba(0,0,0,0.1)',
+      maxWidth: 'min(560px, 90vw)',
+      textAlign: 'center',
+      pointerEvents: 'none',
+    }}
+  >
+    This metamodel can only be viewed here: {problems.join(', ')}
+  </div>
+);
+
 export interface UMLDiagramConnectBannerProps {
   connectSourceId: string | null;
 }

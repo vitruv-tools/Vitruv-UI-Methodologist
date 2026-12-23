@@ -1,4 +1,4 @@
-import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState } from '../../collaboration/canvasCollaborationProps';
+import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState, umlPanelCollaboration } from '../../collaboration/canvasCollaborationProps';
 
 const sync = { pushLocalChanges: vi.fn() } as never;
 const state = (overrides: object) => ({ enabled: true, connection: null, sync, holding: false, unavailable: false, ...overrides }) as never;
@@ -59,5 +59,23 @@ describe('sharedRuleSets', () => {
 
   it('gives none without a connection', () => {
     expect(sharedRuleSets(state({ connection: null }))).toBeNull();
+  });
+});
+
+describe('umlPanelCollaboration', () => {
+  const project = {} as never;
+
+  it('without collaboration, leaves the UML panels as they were', () => {
+    expect(umlPanelCollaboration(state({ enabled: false, project: null }), false)).toBeUndefined();
+  });
+
+  it('gives the UML panels the shared document, writable as far as the canvas is', () => {
+    expect(umlPanelCollaboration(state({ project }), false)).toEqual({ project, writable: true });
+    expect(umlPanelCollaboration(state({ project }), true)).toEqual({ project, writable: false });
+  });
+
+  it('gives them no document while the canvas does not show the shared project', () => {
+    expect(umlPanelCollaboration(state({ project: null, holding: true }), false)).toEqual({ project: null, writable: false });
+    expect(umlPanelCollaboration(state({ project: null, unavailable: true }), false)).toEqual({ project: null, writable: false });
   });
 });

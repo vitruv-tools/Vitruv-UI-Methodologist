@@ -11,6 +11,10 @@
  * views      key → { backendId, name, description, fileStorageId, metaModelIds, softDeleted, softDeletedVia }
  * layout     { metaModels: metaModelId → { x, y }, reactions: …, vsumCircle: { cx, cy, r }, metaModelGroups: […], other stored keys }
  * status     { writebackError, epoch, publish: { running, startedBy, latestVersion }, ruleSetsRevision }
+ * package     metaModelId → { name, nsURI, nsPrefix, editable, problems, extraAttributes, extraChildren }
+ * classifiers metaModelId → classifierId → { kind, name, description, abstract, interface, supertypes,
+ *                                            attributes, references, operations, literals, …, softDeleted, softDeletedVia }
+ * umlLayout   metaModelId → classifierId → { x, y }
  * ```
  *
  * - `models`, `relations` and `views` are `Y.Map`s whose values are `Y.Map`s with the fields below, so
@@ -34,6 +38,10 @@
  *   (`projectMetaModelId`, `ecoreFileId`, `genModelFileId`).
  * - A change that adds a metamodel, or restores a deleted one, is written back right away, so that
  *   the backend creates the project's copy and the server can fill in its IDs for the other users.
+ * - The contents of each live metamodel (its ecore) are in `package`, `classifiers` and `umlLayout`,
+ *   keyed by library metamodel ID like `models`; see {@link PackageFields}. The server loads them
+ *   with the project, and when a metamodel is added or restored and the backend has its copy, so a
+ *   metamodel that was just added has none for a moment. A soft-deleted metamodel keeps them.
  */
 
 /** Top-level map of the metamodels, keyed by library metamodel ID. Values: {@link ModelFields}. */
@@ -46,6 +54,14 @@ export const VIEWS = 'views';
 export const LAYOUT = 'layout';
 /** Top-level map the server reports in. Never written back. */
 export const STATUS = 'status';
+/** Top-level map of the metamodels' packages, keyed by library metamodel ID. Values: {@link PackageFields}. */
+export const PACKAGE = 'package';
+/**
+ * Top-level map of the metamodels' classifiers, keyed by library metamodel ID. Values: `Y.Map`s of
+ * the metamodel's classifiers by classifier ID, whose values are {@link ClassifierFields}.
+ */
+export const CLASSIFIERS = 'classifiers';
+
 
 /** Map in {@link LAYOUT} with the positions of the metamodels, keyed by library metamodel ID. */
 export const LAYOUT_META_MODELS = 'metaModels';
@@ -207,3 +223,129 @@ export interface VsumCircle {
 
 /** The values `softDeleted` and `softDeletedVia` of an element that isn't deleted. */
 export const NOT_DELETED: SoftDeletable = { softDeleted: false, softDeletedVia: null };
+
+/** An XML element of an ecore file, as plain JSON. */
+export interface ExtraElement {
+  name: string;
+  attributes: { name: string; value: string }[];
+  children: ExtraElement[];
+}
+
+/**
+ * The parts of an ecore element the entries don't model (e.g. `ordered`, or annotations such as the
+ * UML visibility), as plain JSON. The server writes them back unchanged; clients keep them as they
+ * are, apart from the annotations they own.
+ */
+export interface ExtraFields {
+  extraAttributes: { name: string; value: string }[];
+  extraChildren: ExtraElement[];
+}
+
+/**
+ * A reference to an element of the same metamodel by its ID (a classifier, or a reference for
+ * `opposite`), or to anything else as written in the ecore, e.g.
+ * `ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString`. `fallback` is the element's
+ * path when the ecore was read (`Person`, `Person/friends`); the server writes it instead if the
+ * element no longer exists, so the reference shows up as broken.
+ */
+export type ElementRefValue =
+  | { kind: 'local'; id: string; fallback: string }
+  | { kind: 'external'; href: string };
+
+/** Lower and upper bound; `upper` is `-1` if unbounded. */
+export interface BoundsFields {
+  lower: number;
+  upper: number;
+}
+
+/**
+ * Fields of a metamodel's package (a `Y.Map` in {@link PACKAGE}). Set by the server only.
+ *
+ * A metamodel the entries can't represent without losing something (e.g. one with sub-packages or
+ * generic types) has `editable: false`: clients show it read-only, and the server never writes it
+ * back. If its ecore can't be read at all, it has no classifiers, and `problems` says why.
+ */
+export interface PackageFields extends ExtraFields {
+  name: string;
+  nsURI: string;
+  nsPrefix: string;
+  editable: boolean;
+  /** Why the metamodel isn't editable, e.g. `sub-packages`; empty if it is. */
+  problems: string[];
+}
+
+/**
+ * Fields of a classifier (a `Y.Map` in the metamodel's map in {@link CLASSIFIERS}). Members are
+ * `Y.Array`s of `Y.Map`s, so that users can add members at the same time and change different
+ * members, or different fields of one, without losing a change. Descriptions are `Y.Text`s, edited
+ * character by character, and read back as strings; every other field is replaced as a whole.
+ *
+ * `softDeletedVia` of a member is the ID of its classifier if it was deleted together with it, so
+ * restoring the classifier restores exactly these members.
+ */
+export interface ClassifierFields extends SoftDeletable, ExtraFields {
+  kind: 'class' | 'enum' | 'dataType';
+  name: string;
+  description: string;
+  /** Classes only. */
+  abstract: boolean;
+  /** Classes only. */
+  interface: boolean;
+  /** Classes only. */
+  supertypes: ElementRefValue[];
+  /** Classes only. A `Y.Array` of {@link AttributeFields}. */
+  attributes: AttributeFields[];
+  /** Classes only. A `Y.Array` of {@link ReferenceFields}. */
+  references: ReferenceFields[];
+  /** Classes only. A `Y.Array` of {@link OperationFields}. */
+  operations: OperationFields[];
+  /** Enums only. A `Y.Array` of {@link LiteralFields}. */
+  literals: LiteralFields[];
+}
+
+/** Fields of an attribute (a `Y.Map` in {@link ClassifierFields.attributes}). */
+export interface AttributeFields extends SoftDeletable, ExtraFields, BoundsFields {
+  id: string;
+  name: string;
+  type: ElementRefValue | null;
+  /** A `Y.Text`. */
+  description: string;
+}
+
+/** Fields of a reference (a `Y.Map` in {@link ClassifierFields.references}). */
+export interface ReferenceFields extends SoftDeletable, ExtraFields, BoundsFields {
+  id: string;
+  name: string;
+  target: ElementRefValue | null;
+  containment: boolean;
+  opposite: ElementRefValue | null;
+  /** A `Y.Text`. */
+  description: string;
+}
+
+/**
+ * Fields of an operation (a `Y.Map` in {@link ClassifierFields.operations}). Its parameters are one
+ * value, replaced as a whole.
+ */
+export interface OperationFields extends SoftDeletable, ExtraFields, BoundsFields {
+  id: string;
+  name: string;
+  returnType: ElementRefValue | null;
+  parameters: ParameterValue[];
+  /** A `Y.Text`. */
+  description: string;
+}
+
+/** A parameter of an operation. */
+export interface ParameterValue extends ExtraFields, BoundsFields {
+  id: string;
+  name: string;
+  type: ElementRefValue | null;
+}
+
+/** Fields of an enum literal (a `Y.Map` in {@link ClassifierFields.literals}). */
+export interface LiteralFields extends SoftDeletable, ExtraFields {
+  id: string;
+  name: string;
+  value: number;
+}
