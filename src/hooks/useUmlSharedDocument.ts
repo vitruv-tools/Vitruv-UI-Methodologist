@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProjectDocument } from '../collaboration/projectDocument';
 import { UmlSync, type UmlView } from '../collaboration/umlSync';
 import type { UMLRelationship } from '../utils/ecoreToUml';
+import { applyUmlDiagramLayout } from '../utils/umlClassLayout';
+import { applyLayoutToUmlClasses, hasSavedUmlLayout } from '../utils/umlLayoutStorage';
 import type { UmlDiagramClass } from '../components/canvas/umlDiagramTypes';
 
 /** A metamodel of a project whose UML diagram is the project's shared document. */
@@ -17,37 +19,49 @@ export interface UmlSharedDocument {
 export interface UseUmlSharedDocumentOptions {
   /** `undefined` outside projects: the diagram then shows its ecore file, as before. */
   shared: UmlSharedDocument | undefined;
+  /** Where this browser keeps the class positions, as for a diagram opened from its file. */
+  layoutScopeId: string;
+  fileName: string | undefined;
   classes: UmlDiagramClass[];
   relationships: UMLRelationship[];
   classesRef: React.MutableRefObject<UmlDiagramClass[]>;
   relationshipsRef: React.MutableRefObject<UMLRelationship[]>;
   setClasses: React.Dispatch<React.SetStateAction<UmlDiagramClass[]>>;
   setRelationships: React.Dispatch<React.SetStateAction<UMLRelationship[]>>;
-  /** Lays out the classes of a diagram whose classes have no positions yet. */
-  layOut: (classes: UmlDiagramClass[], relationships: UMLRelationship[]) => void;
+  /**
+   * Called when the diagram is shown the first time, like after opening a file: `hasSavedLayout`
+   * tells whether this browser has positions for it, otherwise it should be laid out.
+   */
+  onLoaded: (classes: UmlDiagramClass[], relationships: UMLRelationship[], hasSavedLayout: boolean) => void;
 }
 
 /**
  * Shows a metamodel's entries in the shared document in the UML diagram, and writes every change of
- * the diagram into them right away (see {@link UmlSync}). Returns what the diagram shows: whether it
- * is loading, editable, and why not; `undefined` outside projects.
+ * the diagram into them right away (see {@link UmlSync}). Class positions stay this browser's own:
+ * a class keeps where it is shown, and one that arrives gets its saved position, or the one opening
+ * the metamodel's file would give it. Returns what the diagram shows: whether it is loading,
+ * editable, and why not; `undefined` outside projects.
  */
 export function useUmlSharedDocument({
   shared,
+  layoutScopeId,
+  fileName,
   classes,
   relationships,
   classesRef,
   relationshipsRef,
   setClasses,
   setRelationships,
-  layOut,
+  onLoaded,
 }: UseUmlSharedDocumentOptions): UmlView | undefined {
   const [view, setView] = useState<UmlView | undefined>(undefined);
   const syncRef = useRef<UmlSync | null>(null);
-  const layOutRef = useRef(layOut);
-  layOutRef.current = layOut;
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
   const writableRef = useRef(shared?.writable ?? false);
   writableRef.current = shared?.writable ?? false;
+  const layoutRef = useRef({ layoutScopeId, fileName });
+  layoutRef.current = { layoutScopeId, fileName };
 
   const project = shared?.project;
   const sourceId = shared?.sourceId;
@@ -56,24 +70,23 @@ export function useUmlSharedDocument({
       setView(undefined);
       return undefined;
     }
-    let laidOut = false;
+    let loaded = false;
     const umlSync = new UmlSync(project, sourceId, {
       read: () => ({ classes: classesRef.current, relationships: relationshipsRef.current }),
       show: (next) => {
         setView(next);
         if (next.model === undefined) return;
-        const nextClasses = next.model.classes.map(cls => ({ ...cls, operations: cls.operations ?? [] }));
+        const { layoutScopeId: scope, fileName: file } = layoutRef.current;
+        const nextClasses = placed(next.model.classes, next.model.relationships, classesRef.current, scope, file);
         // The refs are what the sync reads: they must show this right away, before React renders,
         // or a change arriving meanwhile would be compared with what the diagram showed before.
         classesRef.current = nextClasses;
         relationshipsRef.current = next.model.relationships;
         setClasses(nextClasses);
         setRelationships(next.model.relationships);
-        if (!laidOut && next.unplaced.length > 0) {
-          // Classes without positions are laid out once; the positions are then written, unless
-          // the diagram is read-only.
-          laidOut = true;
-          layOutRef.current(nextClasses, next.model.relationships);
+        if (!loaded) {
+          loaded = true;
+          onLoadedRef.current(nextClasses, next.model.relationships, file !== undefined && hasSavedUmlLayout(scope, file));
         }
       },
     }, writableRef.current);
@@ -96,4 +109,25 @@ export function useUmlSharedDocument({
   }, [classes, relationships]);
 
   return view;
+}
+
+/**
+ * The classes of the document with this browser's positions: where a class is shown now, else its
+ * saved position, else where opening the metamodel's file would put it.
+ */
+function placed(
+  classes: UmlDiagramClass[],
+  relationships: UMLRelationship[],
+  shown: UmlDiagramClass[],
+  layoutScopeId: string,
+  fileName: string | undefined,
+): UmlDiagramClass[] {
+  const initial = classes.map(cls => ({ ...cls, operations: cls.operations ?? [] }));
+  applyUmlDiagramLayout(initial, relationships);
+  const saved = fileName ? applyLayoutToUmlClasses(layoutScopeId, fileName, initial) : initial;
+  const shownById = new Map(shown.map(cls => [cls.id, cls]));
+  return saved.map(cls => {
+    const current = shownById.get(cls.id);
+    return current ? { ...cls, x: current.x, y: current.y } : cls;
+  });
 }

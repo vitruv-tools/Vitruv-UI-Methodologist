@@ -15,13 +15,12 @@ const CLASSIFIERS_INPUT: ClassifierInput[] = [
     id: 'car',
     name: 'Car',
     description: 'A car.',
-    position: { x: 10, y: 20 },
     attributes: [{ id: 'doors', name: 'doors', type: builtIn('EInt'), extraChildren: [OTHER_ANNOTATION] }],
     operations: [{ id: 'drive', name: 'drive', returnType: null, parameters: [] }],
     references: [{ id: 'wheels', name: 'wheels', target: local('wheel', 'Wheel'), containment: true, upper: -1 }],
   },
-  { id: 'wheel', name: 'Wheel', position: { x: 300, y: 20 } },
-  { id: 'vehicle', name: 'Vehicle', position: { x: 10, y: 300 } },
+  { id: 'wheel', name: 'Wheel' },
+  { id: 'vehicle', name: 'Vehicle' },
 ];
 
 function project(input: ClassifierInput[] = CLASSIFIERS_INPUT, pkg: { editable?: boolean } = {}): ProjectDocument {
@@ -50,17 +49,26 @@ const cls = (model: UMLModel, id: string) => model.classes.find(c => c.id === id
 const rel = (model: UMLModel, id: string) => model.relationships.find(r => r.id === id)!;
 
 describe('writing classes', () => {
-  it('writes a rename, flags, description and a move, and shows them as written', () => {
+  it('writes a rename, flags and description, and shows them as written', () => {
     const p = project();
 
     const after = edit(p, model => {
-      Object.assign(cls(model, 'car'), { name: 'Auto', isAbstract: true, isInterface: true, documentation: 'An auto.', x: 50, y: 60 });
+      Object.assign(cls(model, 'car'), { name: 'Auto', isAbstract: true, isInterface: true, documentation: 'An auto.' });
     });
 
     expect(shown(p)).toEqual(after);
   });
 
-  it('adds a class with its members and position', () => {
+  it('writes nothing when a class is moved: each browser keeps its own positions', () => {
+    const p = project();
+    const before = Y.encodeStateAsUpdate(p.doc);
+
+    edit(p, model => { Object.assign(cls(model, 'car'), { x: 50, y: 60 }); });
+
+    expect(Y.encodeStateAsUpdate(p.doc)).toEqual(before);
+  });
+
+  it('adds a class with its members', () => {
     const p = project();
 
     const after = edit(p, model => {
@@ -72,8 +80,8 @@ describe('writing classes', () => {
         documentation: 'Makes it go.',
         attributes: [{ id: 'hp', name: 'hp', type: 'Int', visibility: '-', documentation: 'Power.' }],
         operations: [{ id: 'start', name: 'start', returnType: 'Boolean', visibility: '#' }],
-        x: 500,
-        y: 500,
+        x: 0,
+        y: 0,
       });
     });
 

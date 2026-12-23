@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { CLASSIFIERS, PACKAGE, UML_LAYOUT, type ElementRefValue, type ExtraElement } from '../../collaboration/document';
+import { CLASSIFIERS, PACKAGE, type ElementRefValue, type ExtraElement } from '../../collaboration/document';
 
 /** Builders for a metamodel's entries in the shared document, as the server's `setContents` fills them. */
 
@@ -57,7 +57,6 @@ export interface ClassifierInput {
   references?: Fields[];
   operations?: Fields[];
   softDeleted?: boolean;
-  position?: { x: number; y: number };
 }
 
 /** A document with the entries of metamodel 12. */
@@ -80,7 +79,6 @@ export function addEntries(doc: Y.Doc, classifiers: ClassifierInput[], pkg: { ed
       extraChildren: [],
     })));
     const byId = new Y.Map<unknown>();
-    const layout = new Y.Map<unknown>();
     for (const input of classifiers) {
       byId.set(input.id, new Y.Map<unknown>(Object.entries({
         kind: input.kind ?? 'class',
@@ -98,9 +96,7 @@ export function addEntries(doc: Y.Doc, classifiers: ClassifierInput[], pkg: { ed
         extraAttributes: [],
         extraChildren: [],
       })));
-      if (input.position) layout.set(input.id, input.position);
     }
     doc.getMap(CLASSIFIERS).set('12', byId);
-    doc.getMap(UML_LAYOUT).set('12', layout);
   }, 'server');
 }

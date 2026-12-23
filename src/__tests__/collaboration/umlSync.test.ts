@@ -11,7 +11,6 @@ const INPUT: ClassifierInput[] = [
   {
     id: 'car',
     name: 'Car',
-    position: { x: 10, y: 20 },
     attributes: [{ id: 'doors', name: 'doors', type: builtIn('EInt') }],
     references: [{ id: 'wheels', name: 'wheels', target: local('wheel', 'Wheel') }],
   },
@@ -71,7 +70,7 @@ describe('showing the document', () => {
     const { panel } = started(p);
 
     expect(panel.views).toHaveLength(1);
-    expect(panel.lastView).toMatchObject({ editable: true, problems: [], unplaced: ['wheel'] });
+    expect(panel.lastView).toMatchObject({ editable: true, problems: [] });
     expect(panel.model).toEqual(p.readUmlModel(12)!.model);
   });
 
@@ -79,7 +78,7 @@ describe('showing the document', () => {
     const p = project({ withEntries: false });
     const { panel } = started(p);
 
-    expect(panel.lastView).toEqual({ model: undefined, editable: false, problems: [], unplaced: [] });
+    expect(panel.lastView).toEqual({ model: undefined, editable: false, problems: [] });
 
     addEntries(p.doc, INPUT);
 
@@ -124,10 +123,22 @@ describe('writing the user’s changes', () => {
     const p = project();
     const { panel, umlSync } = started(p);
 
-    panel.edit(model => { cls(model, 'car').name = 'Auto'; cls(model, 'car').x = 99; });
+    panel.edit(model => { cls(model, 'car').name = 'Auto'; });
     umlSync.pushLocalChanges();
 
-    expect(cls(p.readUmlModel(12)!.model, 'car')).toMatchObject({ name: 'Auto', x: 99 });
+    expect(cls(p.readUmlModel(12)!.model, 'car')).toMatchObject({ name: 'Auto' });
+    expect(panel.views).toHaveLength(1);
+  });
+
+  it('writes nothing, and shows nothing again, when the user only moved classes', () => {
+    const p = project();
+    const { panel, umlSync } = started(p);
+    const before = Y.encodeStateAsUpdate(p.doc);
+
+    panel.edit(model => { cls(model, 'car').x = 99; });
+    umlSync.pushLocalChanges();
+
+    expect(Y.encodeStateAsUpdate(p.doc)).toEqual(before);
     expect(panel.views).toHaveLength(1);
   });
 
@@ -222,7 +233,7 @@ describe('when the panel is read-only', () => {
 });
 
 describe('comparing diagrams', () => {
-  it('ignores the order of classes and arrows, empty texts and where a class came from', () => {
+  it('ignores the order of classes and arrows, positions, empty texts and where a class came from', () => {
     const a: UMLModel = {
       classes: [
         { id: 'b', name: 'B', isAbstract: false, isInterface: false, attributes: [], operations: [], x: 0, y: 0 },
@@ -234,7 +245,7 @@ describe('comparing diagrams', () => {
 
     expect(sameUmlModel(a, b)).toBe(true);
     expect(sameUmlModel(a, renamed(a, 'a', 'Z'))).toBe(false);
-    expect(sameUmlModel(a, { ...a, classes: a.classes.map(c => ({ ...c, x: c.x + 1 })) })).toBe(false);
+    expect(sameUmlModel(a, { ...a, classes: a.classes.map(c => ({ ...c, x: c.x + 1 })) })).toBe(true);
   });
 });
 

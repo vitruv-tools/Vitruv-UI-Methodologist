@@ -2,10 +2,8 @@ import * as Y from 'yjs';
 import {
   CLASSIFIERS,
   PACKAGE,
-  UML_LAYOUT,
   type ElementRefValue,
   type ExtraElement,
-  type Position,
 } from './document';
 import {
   buildReferenceMultiplicities,
@@ -33,14 +31,13 @@ export interface UmlEntries {
    * The live classes and what the panel shows of them, with the document's IDs: a class's ID is its
    * classifier ID, a member's ID is the member's, and an association's ID is that of the reference
    * (or class-typed attribute) it stands for. Inheritance arrows get {@link supertypeRelationshipId}.
+   * Classes are at `0, 0`: each browser keeps its own positions.
    */
   model: UMLModel;
   /** Whether users may edit the metamodel; `false` if the entries can't represent all of it. */
   editable: boolean;
   /** Why the metamodel isn't editable; empty if it is. */
   problems: string[];
-  /** IDs of the classes without a position in the document; they are at `0, 0` in {@link model}. */
-  unplaced: string[];
 }
 
 /** ID of the inheritance arrow from a class to one of its supertypes. */
@@ -49,7 +46,7 @@ export function supertypeRelationshipId(classId: string, supertypeId: string): s
 }
 
 /**
- * Reads a metamodel's entries (`package`, `classifiers` and `umlLayout`) as the UML panel's model.
+ * Reads a metamodel's entries (`package` and `classifiers`) as the UML panel's model.
  * Returns `undefined` while the document has no entries for it, e.g. right after it was added.
  *
  * The panel shows what the ecore file the server would write shows when it is opened: classes
@@ -63,22 +60,16 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
     return undefined;
   }
   const classifiers = mapOf(doc.getMap(CLASSIFIERS).get(key));
-  const layout = mapOf(doc.getMap(UML_LAYOUT).get(key));
 
   const live = [...classifiers].filter(
     (entry): entry is [string, Y.Map<unknown>] =>
       entry[1] instanceof Y.Map && entry[1].get('kind') === 'class' && entry[1].get('softDeleted') !== true,
   );
   const classIds = new Set(live.map(([id]) => id));
-  const unplaced: string[] = [];
   const classes: UMLClass[] = [];
   const relationships: UMLRelationship[] = [];
 
   for (const [id, classifier] of live) {
-    const position = layout.get(id);
-    if (!isPosition(position)) {
-      unplaced.push(id);
-    }
     const description = text(classifier.get('description'));
     classes.push({
       id,
@@ -88,8 +79,8 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
       ...(description ? { documentation: description } : {}),
       attributes: liveMembers(classifier.get('attributes')).flatMap(readAttribute),
       operations: liveMembers(classifier.get('operations')).map(readOperation),
-      x: isPosition(position) ? position.x : 0,
-      y: isPosition(position) ? position.y : 0,
+      x: 0,
+      y: 0,
     });
     relationships.push(...readSupertypes(id, classifier, classIds));
   }
@@ -111,7 +102,6 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
     model: { classes, relationships },
     editable: pkg.get('editable') === true,
     problems: Array.isArray(pkg.get('problems')) ? (pkg.get('problems') as unknown[]).map(String) : [],
-    unplaced,
   };
 }
 
@@ -258,11 +248,6 @@ function localId(value: unknown): string | undefined {
 function isExternal(value: unknown): value is { kind: 'external'; href: string } {
   const ref = value as ElementRefValue | null | undefined;
   return ref?.kind === 'external' && typeof ref.href === 'string';
-}
-
-function isPosition(value: unknown): value is Position {
-  const position = value as Position | null | undefined;
-  return typeof position?.x === 'number' && typeof position.y === 'number';
 }
 
 /** A string field or `Y.Text`, read as a string. */

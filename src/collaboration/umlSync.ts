@@ -10,15 +10,16 @@ export interface UmlView {
   editable: boolean;
   /** Why the metamodel itself isn't editable (from the document); empty if it is. */
   problems: string[];
-  /** IDs of the classes without a position yet; the panel lays them out, and the positions are written. */
-  unplaced: string[];
 }
 
 /** What {@link UmlSync} needs from the UML panel. */
 export interface UmlPanelPort {
   /** The diagram the panel shows now, with the user's changes. */
   read(): UMLModel;
-  /** Makes the panel show this instead of what it shows. */
+  /**
+   * Makes the panel show this instead of what it shows. Its classes are at `0, 0`: the panel keeps
+   * its own positions.
+   */
   show(view: UmlView): void;
 }
 
@@ -93,7 +94,7 @@ export class UmlSync {
   /**
    * Writes what the user changed in the panel since it last matched the document. If the document
    * then reads differently from the panel (e.g. a new inheritance arrow gets the ID of its
-   * supertype entry), the panel is made to show the document.
+   * supertype entry), the panel is made to show the document. Moving classes writes nothing.
    */
   pushLocalChanges(): void {
     const known = this.known;
@@ -145,13 +146,12 @@ export class UmlSync {
 
   private viewOf(entries: UmlEntries | undefined): UmlView {
     if (entries === undefined) {
-      return { model: undefined, editable: false, problems: [], unplaced: [] };
+      return { model: undefined, editable: false, problems: [] };
     }
     return {
       model: entries.model,
       editable: this.writable && entries.editable,
       problems: entries.problems,
-      unplaced: entries.unplaced,
     };
   }
 
@@ -161,9 +161,9 @@ export class UmlSync {
 }
 
 /**
- * Whether two diagrams show the same: the same classes, members and arrows with the same fields and
- * positions, in any order of classes and arrows. An empty text counts as none, and where a class
- * comes from in a file (`originId`, `packagePath`) doesn't count.
+ * Whether two diagrams show the same: the same classes, members and arrows with the same fields, in
+ * any order of classes and arrows. Positions don't count, since each browser keeps its own; nor do
+ * where a class comes from in a file (`originId`, `packagePath`). An empty text counts as none.
  */
 export function sameUmlModel(a: UMLModel, b: UMLModel): boolean {
   return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
@@ -172,7 +172,7 @@ export function sameUmlModel(a: UMLModel, b: UMLModel): boolean {
 function normalize(model: UMLModel): unknown {
   const byId = <T extends { id: string }>(items: readonly T[]) => [...items].sort((x, y) => (x.id < y.id ? -1 : Number(x.id > y.id)));
   return {
-    classes: byId(model.classes).map(({ originId: _origin, packagePath: _path, attributes, operations, ...cls }) => ({
+    classes: byId(model.classes).map(({ originId: _origin, packagePath: _path, x: _x, y: _y, attributes, operations, ...cls }) => ({
       ...withoutEmpty(cls),
       attributes: attributes.map(({ originId: _attributeOrigin, ...attribute }) => withoutEmpty(attribute)),
       operations: (operations ?? []).map(({ originId: _operationOrigin, ...operation }) => withoutEmpty(operation)),

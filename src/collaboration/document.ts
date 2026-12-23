@@ -61,11 +61,7 @@ export const PACKAGE = 'package';
  * the metamodel's classifiers by classifier ID, whose values are {@link ClassifierFields}.
  */
 export const CLASSIFIERS = 'classifiers';
-/**
- * Top-level map of the class positions in the UML diagram, keyed by library metamodel ID. Values:
- * `Y.Map`s of {@link Position}s by classifier ID.
- */
-export const UML_LAYOUT = 'umlLayout';
+
 
 /** Map in {@link LAYOUT} with the positions of the metamodels, keyed by library metamodel ID. */
 export const LAYOUT_META_MODELS = 'metaModels';

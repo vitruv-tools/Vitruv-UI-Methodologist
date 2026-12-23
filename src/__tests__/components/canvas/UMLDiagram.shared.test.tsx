@@ -3,17 +3,19 @@
 vi.mock('../../../components/canvas/UMLDiagramMinimap', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlDiagramMinimapMock());
 vi.mock('../../../utils/umlDiagramGeometry', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlDiagramGeometryMock());
 
+import { createRef, type RefObject } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { UMLDiagram } from '../../../components/canvas/UMLDiagram';
+import { UMLDiagram, type UMLDiagramHandle } from '../../../components/canvas/UMLDiagram';
 import { ProjectDocument } from '../../../collaboration/projectDocument';
 import type { UmlSharedDocument } from '../../../hooks/useUmlSharedDocument';
 import type { UMLModel } from '../../../utils/ecoreToUml';
+import { buildUmlLayoutPayload, hasSavedUmlLayout, saveUmlLayout } from '../../../utils/umlLayoutStorage';
 import { buildDocument } from '../../collaboration/testDocuments';
 import { addEntries, builtIn, type ClassifierInput } from '../../collaboration/umlTestEntries';
 
 const INPUT: ClassifierInput[] = [
-  { id: 'car', name: 'Car', position: { x: 0, y: 0 }, attributes: [{ id: 'doors', name: 'doors', type: builtIn('EInt') }] },
-  { id: 'wheel', name: 'Wheel', position: { x: 400, y: 0 } },
+  { id: 'car', name: 'Car', attributes: [{ id: 'doors', name: 'doors', type: builtIn('EInt') }] },
+  { id: 'wheel', name: 'Wheel' },
 ];
 
 function project({ withEntries = true, editable = true, problems = [] as string[] } = {}): ProjectDocument {
@@ -22,9 +24,10 @@ function project({ withEntries = true, editable = true, problems = [] as string[
   return new ProjectDocument(doc);
 }
 
-function renderShared(p: ProjectDocument, overrides: Partial<UmlSharedDocument> = {}) {
+function renderShared(p: ProjectDocument, overrides: Partial<UmlSharedDocument> = {}, ref = createRef<UMLDiagramHandle>()) {
   return render(
     <UMLDiagram
+      ref={ref}
       ecoreContent=""
       fileName="cars.ecore"
       interactive
@@ -32,6 +35,9 @@ function renderShared(p: ProjectDocument, overrides: Partial<UmlSharedDocument> 
     />,
   );
 }
+
+const positions = (ref: RefObject<UMLDiagramHandle | null>) =>
+  Object.fromEntries(ref.current!.getModel().classes.map(c => [c.name, { x: c.x, y: c.y }]));
 
 function classBox(className: string): HTMLElement | undefined {
   return screen.queryAllByRole('group').find(candidate => (
@@ -49,6 +55,7 @@ function renamed(model: UMLModel, id: string, name: string): UMLModel {
 describe('UMLDiagram in a project', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it('shows the classes of the shared document, without Save, Undo and Redo', () => {
@@ -125,5 +132,42 @@ describe('UMLDiagram in a project', () => {
 
     expect(screen.getByTestId('uml-diagram-read-only')).toHaveTextContent('sub-packages');
     expect(screen.queryByTitle('Add class')).not.toBeInTheDocument();
+  });
+
+  describe('class positions', () => {
+    const saved = { Car: { x: 100, y: 50 }, Wheel: { x: 500, y: 50 } };
+    const saveLayout = () => saveUmlLayout('default', 'cars.ecore', buildUmlLayoutPayload(
+      Object.entries(saved).map(([name, position]) => ({ id: name, name, ...position })),
+    ));
+
+    it('shows the classes where this browser saved them', () => {
+      saveLayout();
+      const ref = createRef<UMLDiagramHandle>();
+
+      renderShared(project(), {}, ref);
+
+      expect(positions(ref)).toEqual(saved);
+    });
+
+    it('keeps the classes where they are when another user changes the metamodel', () => {
+      saveLayout();
+      const p = project();
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(p, {}, ref);
+
+      act(() => p.changeUmlModel(12, p.readUmlModel(12)!.model, renamed(p.readUmlModel(12)!.model, 'wheel', 'Tire')));
+
+      expect(positions(ref)).toEqual({ Car: saved.Car, Tire: saved.Wheel });
+    });
+
+    it('keeps this browser\'s positions when the layout is kept, since there is no Save', () => {
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(project(), {}, ref);
+      expect(hasSavedUmlLayout('default', 'cars.ecore')).toBe(false);
+
+      act(() => ref.current!.flushLayout());
+
+      expect(hasSavedUmlLayout('default', 'cars.ecore')).toBe(true);
+    });
   });
 });

@@ -12,19 +12,18 @@ describe('reading a metamodel for the UML panel', () => {
     expect(readUmlEntries(entries([]), 13)).toBeUndefined();
   });
 
-  it('shows the classes with their IDs, flags, description and positions', () => {
+  it('shows the classes with their IDs, flags and description, at 0, 0', () => {
     const doc = entries([
-      { id: 'c1', name: 'Car', abstract: true, description: 'A car.', position: { x: 10, y: 20 } },
+      { id: 'c1', name: 'Car', abstract: true, description: 'A car.' },
       { id: 'c2', name: 'Drivable', interface: true },
     ]);
 
-    const { model, unplaced, editable, problems } = read(doc);
+    const { model, editable, problems } = read(doc);
 
     expect(model.classes).toEqual([
-      { id: 'c1', name: 'Car', isAbstract: true, isInterface: false, documentation: 'A car.', attributes: [], operations: [], x: 10, y: 20 },
+      { id: 'c1', name: 'Car', isAbstract: true, isInterface: false, documentation: 'A car.', attributes: [], operations: [], x: 0, y: 0 },
       { id: 'c2', name: 'Drivable', isAbstract: false, isInterface: true, attributes: [], operations: [], x: 0, y: 0 },
     ]);
-    expect(unplaced).toEqual(['c2']);
     expect(editable).toBe(true);
     expect(problems).toEqual([]);
   });

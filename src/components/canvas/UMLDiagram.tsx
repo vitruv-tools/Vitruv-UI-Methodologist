@@ -137,16 +137,24 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   classesRef.current = classes;
   const relationshipsRef = useRef(relationships);
   relationshipsRef.current = relationships;
-  const arrangeRef = useRef<(classes: UmlDiagramClass[], relationships: UMLRelationship[]) => void>(() => {});
+  const sharedLoadedRef = useRef<(
+    classes: UmlDiagramClass[],
+    relationships: UMLRelationship[],
+    hasSavedLayout: boolean,
+  ) => void>(() => {});
   const sharedView = useUmlSharedDocument({
     shared,
+    layoutScopeId,
+    fileName,
     classes,
     relationships,
     classesRef,
     relationshipsRef,
     setClasses,
     setRelationships,
-    layOut: (laidOutClasses, laidOutRelationships) => arrangeRef.current(laidOutClasses, laidOutRelationships),
+    onLoaded: (loadedClasses, loadedRelationships, hasSavedLayout) => (
+      sharedLoadedRef.current(loadedClasses, loadedRelationships, hasSavedLayout)
+    ),
   });
   // A shared diagram can only be edited while the document lets this user edit it.
   const interactive = interactiveProp && (!shared || sharedView?.editable === true);
@@ -269,8 +277,15 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     layoutScopeId,
     onLayoutApplied: handleLayoutApplied,
   });
-  arrangeRef.current = (laidOutClasses, laidOutRelationships) => {
-    void arrange('initial', laidOutClasses, laidOutRelationships);
+  // A shared diagram is shown like one opened from its file: with this browser's saved layout, or
+  // laid out if there is none.
+  sharedLoadedRef.current = (loadedClasses, loadedRelationships, hasSavedLayout) => {
+    if (hasSavedLayout) {
+      reloadEdgeRoutes();
+    } else {
+      clearEdgeRoutes();
+      void arrange('initial', loadedClasses, loadedRelationships);
+    }
   };
 
   const resetFromEcore = useCallback((content: string, preserveLivePositions = false) => {
@@ -586,8 +601,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     groups.clearGroupingChanged();
     void arrange('user');
   }, [arrange, classDetail.clearBoxSizesChanged, groups.clearGroupingChanged, flushPendingEdit]);
-  // Positions in a project are everyone's: a level of detail, which is the user's own, doesn't move them.
-  useUmlArrangeOnDetailChange(classDetail.detailLevel, shared ? noop : handleArrange);
+  useUmlArrangeOnDetailChange(classDetail.detailLevel, handleArrange);
 
   // ── imperative handle ──────────────────────────────────────────────────────
   useImperativeHandle(ref, () => {
@@ -595,7 +609,13 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       zoomIn,
       zoomOut,
       fitToView,
-      flushLayout: persistViewport,
+      // Without Save, a shared diagram keeps this browser's class positions whenever the layout is kept.
+      flushLayout: shared
+        ? () => {
+          persistLayout();
+          persistEdgeRoutes();
+        }
+        : persistViewport,
       reloadLayout: () => {
         if (!fileName || shared) return;
         savedPositionsRef.current = {
@@ -636,6 +656,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     historyCanUndo,
     isDirty,
     layoutScopeId,
+    persistEdgeRoutes,
+    persistLayout,
     persistViewport,
     reloadEdgeRoutes,
     resetFromEcore,
@@ -848,5 +870,3 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
 });
 
 UMLDiagram.displayName = 'UMLDiagram';
-
-function noop(): void {}

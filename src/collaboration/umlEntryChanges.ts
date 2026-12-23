@@ -3,7 +3,6 @@ import { randomUniqueSuffix } from '../utils/secureRandom';
 import {
   CLASSIFIERS,
   PACKAGE,
-  UML_LAYOUT,
   type ElementRefValue,
   type ExtraElement,
 } from './document';
@@ -53,9 +52,7 @@ export function writeUmlChanges(doc: Y.Doc, sourceId: number, before: UMLModel, 
   if (!(pkg instanceof Y.Map) || pkg.get('editable') !== true || !(classifiers instanceof Y.Map)) {
     return;
   }
-  const layout = doc.getMap(UML_LAYOUT).get(key);
-  const writer = new UmlEntryWriter(classifiers, layout instanceof Y.Map ? layout : undefined, before, after);
-  writer.write();
+  new UmlEntryWriter(classifiers, before, after).write();
 }
 
 class UmlEntryWriter {
@@ -64,7 +61,6 @@ class UmlEntryWriter {
 
   constructor(
     private readonly classifiers: Element,
-    private readonly layout: Element | undefined,
     private readonly before: UMLModel,
     private readonly after: UMLModel,
   ) {
@@ -80,9 +76,6 @@ class UmlEntryWriter {
         this.addClass(cls);
       } else {
         this.patchClass(element, cls, previous);
-      }
-      if (previous?.x !== cls.x || previous?.y !== cls.y) {
-        this.setPosition(cls);
       }
     }
     this.writeRelationships();
@@ -184,13 +177,6 @@ class UmlEntryWriter {
           member.set('softDeletedVia', null);
         }
       }
-    }
-  }
-
-  private setPosition(cls: UMLClass): void {
-    const current = this.layout?.get(cls.id) as { x?: unknown; y?: unknown } | undefined;
-    if (this.layout !== undefined && (current?.x !== cls.x || current?.y !== cls.y)) {
-      this.layout.set(cls.id, { x: cls.x, y: cls.y });
     }
   }
 
