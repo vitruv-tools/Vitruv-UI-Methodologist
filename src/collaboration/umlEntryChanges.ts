@@ -445,12 +445,13 @@ function extraChildren(member: Element): ExtraElement[] {
  */
 function patchText(element: Element, field: string, next: string | undefined, previous: string | undefined | null): void {
   const nextText = next ?? '';
-  const current = element.get(field);
-  if (!(current instanceof Y.Text)) {
+  const value = element.get(field);
+  if (!(value instanceof Y.Text)) {
     element.set(field, new Y.Text(nextText));
     return;
   }
-  const before = previous === null ? current.toString() : previous ?? '';
+  const current: Y.Text = value;
+  const before = previous === null ? current.toJSON() : previous ?? '';
   if (before === nextText) return;
   let start = 0;
   while (start < before.length && start < nextText.length && before[start] === nextText[start]) start++;

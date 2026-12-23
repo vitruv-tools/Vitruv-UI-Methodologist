@@ -129,12 +129,12 @@ export class UmlSync {
     const entries = this.project.readUmlModel(this.sourceId);
     const view = this.viewOf(entries);
     this.known = entries?.model;
-    const shownModel = panel ?? this.shown?.model;
-    const same = this.shown !== undefined
-      && view.editable === this.shown.editable
-      && sameList(view.problems, this.shown.problems)
+    const shown = this.shown;
+    const shownModel = panel ?? shown?.model;
+    const same = shown?.editable === view.editable
+      && sameList(view.problems, shown.problems)
       && (view.model === undefined
-        ? this.shown.model === undefined
+        ? shown.model === undefined
         : shownModel !== undefined && sameUmlModel(view.model, shownModel));
     if (same && !force) {
       this.shown = { ...view, model: shownModel };

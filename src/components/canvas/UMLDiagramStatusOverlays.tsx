@@ -59,8 +59,7 @@ export const UMLDiagramEmptyState: FC<UMLDiagramEmptyStateProps> = ({
 
 /** Shown while a project's metamodel isn't in the shared document yet, e.g. right after it was added. */
 export const UMLDiagramLoadingState: FC = () => (
-  <div
-    role="status"
+  <output
     data-testid="uml-diagram-loading"
     style={{
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -69,7 +68,7 @@ export const UMLDiagramLoadingState: FC = () => (
     }}
   >
     Loading the metamodel…
-  </div>
+  </output>
 );
 
 export interface UMLDiagramReadOnlyBannerProps {

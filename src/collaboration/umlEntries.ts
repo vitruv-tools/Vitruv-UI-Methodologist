@@ -66,43 +66,50 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
       entry[1] instanceof Y.Map && entry[1].get('kind') === 'class' && entry[1].get('softDeleted') !== true,
   );
   const classIds = new Set(live.map(([id]) => id));
-  const classes: UMLClass[] = [];
-  const relationships: UMLRelationship[] = [];
-
-  for (const [id, classifier] of live) {
-    const description = text(classifier.get('description'));
-    classes.push({
-      id,
-      name: text(classifier.get('name')),
-      isAbstract: classifier.get('abstract') === true,
-      isInterface: classifier.get('interface') === true,
-      ...(description ? { documentation: description } : {}),
-      attributes: liveMembers(classifier.get('attributes')).flatMap(readAttribute),
-      operations: liveMembers(classifier.get('operations')).map(readOperation),
-      x: 0,
-      y: 0,
-    });
-    relationships.push(...readSupertypes(id, classifier, classIds));
-  }
   // Inheritance first, then references, then class-typed attributes, as when an ecore is opened.
-  for (const [id, classifier] of live) {
-    for (const reference of liveMembers(classifier.get('references'))) {
-      const association = readAssociation(id, reference, reference.get('target'), classIds);
-      if (association) relationships.push(association);
-    }
-  }
-  for (const [id, classifier] of live) {
-    for (const attribute of liveMembers(classifier.get('attributes'))) {
-      const association = readAssociation(id, attribute, attribute.get('type'), classIds);
-      if (association) relationships.push({ ...association, type: 'association' });
-    }
-  }
+  const relationships: UMLRelationship[] = [
+    ...live.flatMap(([id, classifier]) => readSupertypes(id, classifier, classIds)),
+    ...live.flatMap(([id, classifier]) => readAssociations(id, classifier, 'references', classIds)),
+    ...live.flatMap(([id, classifier]) => readAssociations(id, classifier, 'attributes', classIds)),
+  ];
 
   return {
-    model: { classes, relationships },
+    model: { classes: live.map(([id, classifier]) => readClass(id, classifier)), relationships },
     editable: pkg.get('editable') === true,
-    problems: Array.isArray(pkg.get('problems')) ? (pkg.get('problems') as unknown[]).map(String) : [],
+    problems: strings(pkg.get('problems')),
   };
+}
+
+function readClass(id: string, classifier: Y.Map<unknown>): UMLClass {
+  const description = text(classifier.get('description'));
+  return {
+    id,
+    name: text(classifier.get('name')),
+    isAbstract: classifier.get('abstract') === true,
+    isInterface: classifier.get('interface') === true,
+    ...(description ? { documentation: description } : {}),
+    attributes: liveMembers(classifier.get('attributes')).flatMap(readAttribute),
+    operations: liveMembers(classifier.get('operations')).map(readOperation),
+    x: 0,
+    y: 0,
+  };
+}
+
+/**
+ * The arrows of a class's references, or of its class-typed attributes, to other live classes. An
+ * attribute can't contain anything, so its arrow is always an association.
+ */
+function readAssociations(
+  classId: string,
+  classifier: Y.Map<unknown>,
+  field: 'references' | 'attributes',
+  classIds: Set<string>,
+): UMLRelationship[] {
+  return liveMembers(classifier.get(field)).flatMap((member) => {
+    const association = readAssociation(classId, member, member.get(field === 'references' ? 'target' : 'type'), classIds);
+    if (association === undefined) return [];
+    return [field === 'attributes' ? { ...association, type: 'association' as const } : association];
+  });
 }
 
 function readSupertypes(classId: string, classifier: Y.Map<unknown>, classIds: Set<string>): UMLRelationship[] {
@@ -252,8 +259,13 @@ function isExternal(value: unknown): value is { kind: 'external'; href: string }
 
 /** A string field or `Y.Text`, read as a string. */
 function text(value: unknown): string {
-  if (value instanceof Y.Text) return value.toString();
+  if (value instanceof Y.Text) return value.toJSON();
   return typeof value === 'string' ? value : '';
+}
+
+/** The strings of a list; anything else in it is left out. */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
 function numberOr(value: unknown, fallback: number): number {

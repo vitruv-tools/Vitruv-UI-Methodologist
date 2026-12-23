@@ -24,15 +24,14 @@ export interface UseUmlSharedDocumentOptions {
   fileName: string | undefined;
   classes: UmlDiagramClass[];
   relationships: UMLRelationship[];
-  classesRef: React.MutableRefObject<UmlDiagramClass[]>;
-  relationshipsRef: React.MutableRefObject<UMLRelationship[]>;
+  classesRef: React.RefObject<UmlDiagramClass[]>;
+  relationshipsRef: React.RefObject<UMLRelationship[]>;
   setClasses: React.Dispatch<React.SetStateAction<UmlDiagramClass[]>>;
   setRelationships: React.Dispatch<React.SetStateAction<UMLRelationship[]>>;
-  /**
-   * Called when the diagram is shown the first time, like after opening a file: `hasSavedLayout`
-   * tells whether this browser has positions for it, otherwise it should be laid out.
-   */
-  onLoaded: (classes: UmlDiagramClass[], relationships: UMLRelationship[], hasSavedLayout: boolean) => void;
+  /** Called when the diagram is shown the first time, and this browser has positions for it. */
+  onLoadedWithSavedLayout: () => void;
+  /** Called when the diagram is shown the first time without positions: it should be laid out. */
+  onLoadedWithoutLayout: (classes: UmlDiagramClass[], relationships: UMLRelationship[]) => void;
 }
 
 /**
@@ -52,12 +51,13 @@ export function useUmlSharedDocument({
   relationshipsRef,
   setClasses,
   setRelationships,
-  onLoaded,
+  onLoadedWithSavedLayout,
+  onLoadedWithoutLayout,
 }: UseUmlSharedDocumentOptions): UmlView | undefined {
   const [view, setView] = useState<UmlView | undefined>(undefined);
   const syncRef = useRef<UmlSync | null>(null);
-  const onLoadedRef = useRef(onLoaded);
-  onLoadedRef.current = onLoaded;
+  const onLoadedRef = useRef({ onLoadedWithSavedLayout, onLoadedWithoutLayout });
+  onLoadedRef.current = { onLoadedWithSavedLayout, onLoadedWithoutLayout };
   const writableRef = useRef(shared?.writable ?? false);
   writableRef.current = shared?.writable ?? false;
   const layoutRef = useRef({ layoutScopeId, fileName });
@@ -86,7 +86,11 @@ export function useUmlSharedDocument({
         setRelationships(next.model.relationships);
         if (!loaded) {
           loaded = true;
-          onLoadedRef.current(nextClasses, next.model.relationships, file !== undefined && hasSavedUmlLayout(scope, file));
+          if (file !== undefined && hasSavedUmlLayout(scope, file)) {
+            onLoadedRef.current.onLoadedWithSavedLayout();
+          } else {
+            onLoadedRef.current.onLoadedWithoutLayout(nextClasses, next.model.relationships);
+          }
         }
       },
     }, writableRef.current);

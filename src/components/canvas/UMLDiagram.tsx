@@ -137,11 +137,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   classesRef.current = classes;
   const relationshipsRef = useRef(relationships);
   relationshipsRef.current = relationships;
-  const sharedLoadedRef = useRef<(
-    classes: UmlDiagramClass[],
-    relationships: UMLRelationship[],
-    hasSavedLayout: boolean,
-  ) => void>(() => {});
+  // Set once the layout functions exist, further down.
+  const sharedLoadedRef = useRef({
+    withSavedLayout: () => {},
+    withoutLayout: (_classes: UmlDiagramClass[], _relationships: UMLRelationship[]) => {},
+  });
   const sharedView = useUmlSharedDocument({
     shared,
     layoutScopeId,
@@ -152,8 +152,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     relationshipsRef,
     setClasses,
     setRelationships,
-    onLoaded: (loadedClasses, loadedRelationships, hasSavedLayout) => (
-      sharedLoadedRef.current(loadedClasses, loadedRelationships, hasSavedLayout)
+    onLoadedWithSavedLayout: () => sharedLoadedRef.current.withSavedLayout(),
+    onLoadedWithoutLayout: (loadedClasses, loadedRelationships) => (
+      sharedLoadedRef.current.withoutLayout(loadedClasses, loadedRelationships)
     ),
   });
   // A shared diagram can only be edited while the document lets this user edit it.
@@ -279,13 +280,12 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   });
   // A shared diagram is shown like one opened from its file: with this browser's saved layout, or
   // laid out if there is none.
-  sharedLoadedRef.current = (loadedClasses, loadedRelationships, hasSavedLayout) => {
-    if (hasSavedLayout) {
-      reloadEdgeRoutes();
-    } else {
+  sharedLoadedRef.current = {
+    withSavedLayout: reloadEdgeRoutes,
+    withoutLayout: (loadedClasses, loadedRelationships) => {
       clearEdgeRoutes();
       void arrange('initial', loadedClasses, loadedRelationships);
-    }
+    },
   };
 
   const resetFromEcore = useCallback((content: string, preserveLivePositions = false) => {
