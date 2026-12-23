@@ -6,6 +6,7 @@ import { ThemeToggle } from '../ui/ThemeToggle';
 import { UMLDiagram, UMLDiagramHandle, UmlDiagramSaveContext, WORKSPACE_DOT_BACKGROUND } from './UMLDiagram';
 import { DIAGRAM_TOP_INSET_VAR } from './umlDiagramTheme';
 import type { UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
+import type { Awareness } from 'y-protocols/awareness';
 
 interface FloatingUMLPanelProps {
   id: string;
@@ -42,6 +43,8 @@ interface FloatingUMLPanelProps {
   viewOnly?: boolean;
   /** When true, Cmd/Ctrl+S saves the diagram instead of opening the browser's "Save Page As" dialog. */
   saveShortcutEnabled?: boolean;
+  awareness?: Awareness | null;
+  cursorName?: string;
 }
 
 const PAGE_TOOLBAR_TOP = 12;
@@ -92,7 +95,7 @@ const RefreshIcon = () => (
 export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
   id, title, fileName, layoutScopeId, ecoreContent, saveContext, shared, zIndex = MODAL_Z_INDEX, onClose,
   onHome, onRefresh, ecoreFileId, fetchEcoreFile, onEcoreContentUpdated, refreshing = false,
-  viewOnly = false, saveShortcutEnabled = false,
+  viewOnly = false, saveShortcutEnabled = false, awareness = null, cursorName = 'User',
 }) => {
   const diagramRef = useRef<UMLDiagramHandle>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -460,6 +463,8 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           saveContext={saveContext}
           shared={shared}
           interactive={!viewOnly}
+          awareness={awareness}
+          cursorName={cursorName}
         />
 
         <div style={{

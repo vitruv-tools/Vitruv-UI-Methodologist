@@ -114,6 +114,9 @@ export interface UMLRelationLineProps {
   showLabel?: boolean;
   /** Fade the line out, e.g. when it is outside the highlighted neighborhood. */
   dimmed?: boolean;
+  /** The arrow is deleted, or points to a deleted class. */
+  faded?: boolean;
+  problem?: boolean;
 }
 
 export const UMLRelationLine = ({
@@ -123,8 +126,10 @@ export const UMLRelationLine = ({
   state,
   showLabel = true,
   dimmed = false,
+  faded = false,
+  problem = false,
 }: UMLRelationLineProps) => {
-  const strokeColor = UML_RELATION_EDGE_COLORS[state];
+  const strokeColor = problem ? '#dc2626' : faded ? '#9ca3af' : UML_RELATION_EDGE_COLORS[state];
   const strokeWidth = UML_RELATION_EDGE_WIDTHS[state];
   const haloPath = bridgedPolylinePathD(points, bridges);
   const { x: midpointX, y: midpointY } = polylineMidpoint(points);
@@ -134,7 +139,7 @@ export const UMLRelationLine = ({
       data-rel-line
       data-testid="uml-relation-line"
       data-rel-dimmed={dimmed || undefined}
-      opacity={dimmed ? 0.15 : 1}
+      opacity={dimmed ? 0.15 : faded ? 0.55 : 1}
       style={{ pointerEvents: 'none' }}
     >
       <path
@@ -152,6 +157,7 @@ export const UMLRelationLine = ({
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"
+        strokeDasharray={faded || problem ? '6 4' : undefined}
       />
       {showLabel && rel.label && (
         <text

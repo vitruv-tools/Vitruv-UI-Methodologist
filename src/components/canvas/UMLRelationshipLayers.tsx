@@ -34,6 +34,8 @@ export interface UMLRelationshipBaseLayerProps {
   showLabels?: boolean;
   /** When set, all other relationships are dimmed. */
   highlightedRelationshipIds?: ReadonlySet<string> | null;
+  /** Classes that are deleted, so arrows to them are shown as a problem. */
+  deletedClassIds?: ReadonlySet<string>;
 }
 
 /** Memoized: panning the diagram does not redraw it. */
@@ -46,6 +48,7 @@ export const UMLRelationshipBaseLayer = memo(({
   onBackgroundClick,
   showLabels = true,
   highlightedRelationshipIds,
+  deletedClassIds,
 }: UMLRelationshipBaseLayerProps) => (
   <svg
     aria-hidden="true"
@@ -76,6 +79,8 @@ export const UMLRelationshipBaseLayer = memo(({
           state={state}
           showLabel={showLabels}
           dimmed={isDimmed(rel.id, highlightedRelationshipIds)}
+          faded={rel.deleted === true}
+          problem={rel.deleted !== true && Boolean(deletedClassIds?.has(rel.targetId) || deletedClassIds?.has(rel.sourceId))}
         />
       );
     })}
@@ -100,6 +105,8 @@ export interface UMLRelationshipOverlayLayersProps {
   showMultiplicities?: boolean;
   /** When set, all other relationships are dimmed. */
   highlightedRelationshipIds?: ReadonlySet<string> | null;
+  /** Classes that are deleted, so arrows to them are shown as a problem. */
+  deletedClassIds?: ReadonlySet<string>;
 }
 
 /** Memoized: panning the diagram does not redraw it. */
@@ -115,6 +122,7 @@ export const UMLRelationshipOverlayLayers = memo(({
   onRelationshipMouseLeave,
   showMultiplicities = true,
   highlightedRelationshipIds,
+  deletedClassIds,
 }: UMLRelationshipOverlayLayersProps) => (
   <>
     <svg

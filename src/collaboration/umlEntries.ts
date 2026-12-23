@@ -28,10 +28,11 @@ import { parseMultiplicity } from '../utils/umlMultiplicity';
 /** A metamodel's entries in the shared document, as the UML panel shows them. */
 export interface UmlEntries {
   /**
-   * The live classes and what the panel shows of them, with the document's IDs: a class's ID is its
+   * The classes and what the panel shows of them, with the document's IDs: a class's ID is its
    * classifier ID, a member's ID is the member's, and an association's ID is that of the reference
    * (or class-typed attribute) it stands for. Inheritance arrows get {@link supertypeRelationshipId}.
-   * Classes are at `0, 0`: each browser keeps its own positions.
+   * Classes are at `0, 0`: the panel places them from the document's `umlLayout`. Deleted classes
+   * and members are included and marked `deleted`.
    */
   model: UMLModel;
   /** Whether users may edit the metamodel; `false` if the entries can't represent all of it. */
@@ -51,7 +52,8 @@ export function supertypeRelationshipId(classId: string, supertypeId: string): s
  *
  * The panel shows what the ecore file the server would write shows when it is opened: classes
  * (enums and data types aren't shown), attributes of a built-in type, operations, and references
- * and class-typed attributes to another live class as arrows. Deleted elements are left out.
+ * and class-typed attributes to another class as arrows. Deleted classes and members stay in the
+ * model, marked `deleted`, so the panel can grey them out until they are restored.
  */
 export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undefined {
   const key = String(sourceId);
@@ -61,20 +63,20 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
   }
   const classifiers = mapOf(doc.getMap(CLASSIFIERS).get(key));
 
-  const live = [...classifiers].filter(
+  const classes = [...classifiers].filter(
     (entry): entry is [string, Y.Map<unknown>] =>
-      entry[1] instanceof Y.Map && entry[1].get('kind') === 'class' && entry[1].get('softDeleted') !== true,
+      entry[1] instanceof Y.Map && entry[1].get('kind') === 'class',
   );
-  const classIds = new Set(live.map(([id]) => id));
+  const classIds = new Set(classes.map(([id]) => id));
   // Inheritance first, then references, then class-typed attributes, as when an ecore is opened.
   const relationships: UMLRelationship[] = [
-    ...live.flatMap(([id, classifier]) => readSupertypes(id, classifier, classIds)),
-    ...live.flatMap(([id, classifier]) => readAssociations(id, classifier, 'references', classIds)),
-    ...live.flatMap(([id, classifier]) => readAssociations(id, classifier, 'attributes', classIds)),
+    ...classes.flatMap(([id, classifier]) => readSupertypes(id, classifier, classIds)),
+    ...classes.flatMap(([id, classifier]) => readAssociations(id, classifier, 'references', classIds)),
+    ...classes.flatMap(([id, classifier]) => readAssociations(id, classifier, 'attributes', classIds)),
   ];
 
   return {
-    model: { classes: live.map(([id, classifier]) => readClass(id, classifier)), relationships },
+    model: { classes: classes.map(([id, classifier]) => readClass(id, classifier)), relationships },
     editable: pkg.get('editable') === true,
     problems: strings(pkg.get('problems')),
   };
@@ -82,16 +84,18 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
 
 function readClass(id: string, classifier: Y.Map<unknown>): UMLClass {
   const description = text(classifier.get('description'));
+  const deleted = isDeleted(classifier);
   return {
     id,
     name: text(classifier.get('name')),
     isAbstract: classifier.get('abstract') === true,
     isInterface: classifier.get('interface') === true,
     ...(description ? { documentation: description } : {}),
-    attributes: liveMembers(classifier.get('attributes')).flatMap(readAttribute),
-    operations: liveMembers(classifier.get('operations')).map(readOperation),
+    attributes: shownMembers(classifier.get('attributes')).flatMap(member => readAttribute(member, deleted)),
+    operations: shownMembers(classifier.get('operations')).map(member => readOperation(member, deleted)),
     x: 0,
     y: 0,
+    ...(deleted ? { deleted: true } : {}),
   };
 }
 
@@ -105,10 +109,12 @@ function readAssociations(
   field: 'references' | 'attributes',
   classIds: Set<string>,
 ): UMLRelationship[] {
-  return liveMembers(classifier.get(field)).flatMap((member) => {
+  return shownMembers(classifier.get(field)).flatMap((member) => {
     const association = readAssociation(classId, member, member.get(field === 'references' ? 'target' : 'type'), classIds);
     if (association === undefined) return [];
-    return [field === 'attributes' ? { ...association, type: 'association' as const } : association];
+    const deleted = isDeleted(classifier) || isDeleted(member);
+    const shown = field === 'attributes' ? { ...association, type: 'association' as const } : association;
+    return [deleted ? { ...shown, deleted: true } : shown];
   });
 }
 
@@ -126,35 +132,40 @@ function readSupertypes(classId: string, classifier: Y.Map<unknown>, classIds: S
       sourceId: classId,
       targetId,
       type: 'inheritance',
+      ...(isDeleted(classifier) ? { deleted: true } : {}),
     });
   }
   return relationships;
 }
 
 /** An attribute of a built-in type; others (class-typed ones are arrows, enums) aren't shown. */
-function readAttribute(attribute: Y.Map<unknown>): UMLAttribute[] {
+function readAttribute(attribute: Y.Map<unknown>, classDeleted: boolean): UMLAttribute[] {
   const type = attribute.get('type');
   const typeName = isExternal(type) ? parseTypeName(type.href) : undefined;
   if (typeName === undefined || !isPrimitiveAttributeType(typeName)) return [];
   const description = text(attribute.get('description'));
+  const deleted = classDeleted || isDeleted(attribute);
   return [{
     id: text(attribute.get('id')),
     name: text(attribute.get('name')),
     type: normalizeAttributeTypeDisplay(typeName),
     visibility: readVisibility(attribute.get('extraChildren')),
     ...(description ? { documentation: description } : {}),
+    ...(deleted ? { deleted: true } : {}),
   }];
 }
 
-function readOperation(operation: Y.Map<unknown>): UMLOperation {
+function readOperation(operation: Y.Map<unknown>, classDeleted: boolean): UMLOperation {
   const returnType = operation.get('returnType');
   const description = text(operation.get('description'));
+  const deleted = classDeleted || isDeleted(operation);
   return {
     id: text(operation.get('id')),
     name: text(operation.get('name')),
     returnType: normalizeOperationReturnType(isExternal(returnType) ? parseTypeName(returnType.href) : 'EVoid'),
     visibility: readVisibility(operation.get('extraChildren')),
     ...(description ? { documentation: description } : {}),
+    ...(deleted ? { deleted: true } : {}),
   };
 }
 
@@ -235,12 +246,14 @@ function attributeOf(element: ExtraElement, name: string): string | undefined {
   return Array.isArray(element.attributes) ? element.attributes.find(attribute => attribute?.name === name)?.value : undefined;
 }
 
-/** The members of a classifier (a `Y.Array` of `Y.Map`s) that aren't deleted. */
-function liveMembers(value: unknown): Y.Map<unknown>[] {
+/** The members of a classifier (a `Y.Array` of `Y.Map`s), including deleted ones. */
+function shownMembers(value: unknown): Y.Map<unknown>[] {
   if (!(value instanceof Y.Array)) return [];
-  return value.toArray().filter(
-    (member): member is Y.Map<unknown> => member instanceof Y.Map && member.get('softDeleted') !== true,
-  );
+  return value.toArray().filter((member): member is Y.Map<unknown> => member instanceof Y.Map);
+}
+
+function isDeleted(element: Y.Map<unknown>): boolean {
+  return element.get('softDeleted') === true;
 }
 
 function mapOf(value: unknown): Y.Map<unknown> {

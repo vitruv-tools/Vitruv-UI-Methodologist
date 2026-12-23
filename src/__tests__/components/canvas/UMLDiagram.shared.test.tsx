@@ -9,22 +9,38 @@ import { UMLDiagram, type UMLDiagramHandle } from '../../../components/canvas/UM
 import { ProjectDocument } from '../../../collaboration/projectDocument';
 import type { UmlSharedDocument } from '../../../hooks/useUmlSharedDocument';
 import type { UMLModel } from '../../../utils/ecoreToUml';
-import { buildUmlLayoutPayload, hasSavedUmlLayout, saveUmlLayout } from '../../../utils/umlLayoutStorage';
+import { hasSavedUmlLayout, loadUmlViewport, saveUmlLayout, buildUmlLayoutPayload } from '../../../utils/umlLayoutStorage';
 import { buildDocument } from '../../collaboration/testDocuments';
 import { addEntries, builtIn, type ClassifierInput } from '../../collaboration/umlTestEntries';
+import { Awareness } from 'y-protocols/awareness';
 
 const INPUT: ClassifierInput[] = [
   { id: 'car', name: 'Car', attributes: [{ id: 'doors', name: 'doors', type: builtIn('EInt') }] },
   { id: 'wheel', name: 'Wheel' },
 ];
 
-function project({ withEntries = true, editable = true, problems = [] as string[] } = {}): ProjectDocument {
+function project({
+  withEntries = true,
+  editable = true,
+  problems = [] as string[],
+  positions,
+}: {
+  withEntries?: boolean;
+  editable?: boolean;
+  problems?: string[];
+  positions?: Record<string, { x: number; y: number }>;
+} = {}): ProjectDocument {
   const doc = buildDocument({ models: [{ id: 12, name: 'cars' }] });
-  if (withEntries) addEntries(doc, INPUT, { editable, problems });
+  if (withEntries) addEntries(doc, INPUT, { editable, problems, positions });
   return new ProjectDocument(doc);
 }
 
-function renderShared(p: ProjectDocument, overrides: Partial<UmlSharedDocument> = {}, ref = createRef<UMLDiagramHandle>()) {
+function renderShared(
+  p: ProjectDocument,
+  overrides: Partial<UmlSharedDocument> = {},
+  ref = createRef<UMLDiagramHandle>(),
+  awareness: Awareness | null = null,
+) {
   return render(
     <UMLDiagram
       ref={ref}
@@ -32,6 +48,8 @@ function renderShared(p: ProjectDocument, overrides: Partial<UmlSharedDocument> 
       fileName="cars.ecore"
       interactive
       shared={{ project: p, sourceId: 12, writable: true, ...overrides }}
+      awareness={awareness}
+      cursorName="Me Myself"
     />,
   );
 }
@@ -47,6 +65,15 @@ function classBox(className: string): HTMLElement | undefined {
 }
 
 const shownNames = (p: ProjectDocument) => p.readUmlModel(12)!.model.classes.map(c => c.name);
+
+/** jsdom's PointerEvent drops client coordinates; a bubbling mouse event named pointermove keeps them. */
+function pointerMove(element: HTMLElement, clientX: number, clientY: number) {
+  fireEvent(element, new MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX, clientY }));
+}
+
+function localUmlEditing(awareness: Awareness) {
+  return (awareness.getLocalState() as { umlEditing: { classifierId?: string; field?: string } | null } | null)?.umlEditing;
+}
 
 function renamed(model: UMLModel, id: string, name: string): UMLModel {
   return { ...model, classes: model.classes.map(c => (c.id === id ? { ...c, name } : c)) };
@@ -90,15 +117,71 @@ describe('UMLDiagram in a project', () => {
     expect(shownNames(p)).toHaveLength(3);
   });
 
-  it('only marks a deleted class as deleted in the document', () => {
+  it('greys out a deleted class and keeps it in the document', () => {
     const p = project();
     renderShared(p);
 
     fireEvent.click(classBox('Wheel')!);
     fireEvent.click(screen.getByTitle('Delete selected class or connection'));
 
+    expect(shownNames(p)).toEqual(['Car', 'Wheel']);
+    expect(classBox('Wheel')).toBeDefined();
+    expect(screen.getAllByTestId('uml-deleted-badge').length).toBeGreaterThan(0);
+    expect(p.readUmlModel(12)!.model.classes.find(c => c.id === 'wheel')?.deleted).toBe(true);
+  });
+
+  it('lets an editor restore a deleted class, or delete it permanently after confirming', () => {
+    const p = project();
+    renderShared(p);
+
+    fireEvent.click(classBox('Wheel')!);
+    fireEvent.click(screen.getByTitle('Delete selected class or connection'));
+    fireEvent.click(classBox('Wheel')!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+
+    expect(p.readUmlModel(12)!.model.classes.find(c => c.id === 'wheel')?.deleted).not.toBe(true);
+    expect(screen.queryByTestId('uml-deleted-badge')).not.toBeInTheDocument();
+
+    fireEvent.click(classBox('Wheel')!);
+    fireEvent.click(screen.getByTitle('Delete selected class or connection'));
+    fireEvent.click(classBox('Wheel')!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete permanently' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+
     expect(shownNames(p)).toEqual(['Car']);
     expect(classBox('Wheel')).toBeUndefined();
+  });
+
+  it('shows a deleted class to a viewer, without Restore or Delete permanently', () => {
+    const p = project();
+    const before = p.readUmlModel(12)!.model;
+    const after = structuredClone(before);
+    after.classes.find(c => c.id === 'wheel')!.deleted = true;
+    p.changeUmlModel(12, before, after);
+    renderShared(p, { writable: false });
+
+    expect(classBox('Wheel')).toBeDefined();
+    expect(screen.getAllByTestId('uml-deleted-badge').length).toBeGreaterThan(0);
+    fireEvent.click(classBox('Wheel')!);
+    expect(screen.queryByRole('menuitem', { name: 'Restore' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete permanently' })).not.toBeInTheDocument();
+  });
+
+  it('keeps an arrow to a deleted class and lists it as a warning', () => {
+    const p = project();
+    const before = p.readUmlModel(12)!.model;
+    const after = structuredClone(before);
+    after.relationships.push({ id: 'wheels', sourceId: 'car', targetId: 'wheel', type: 'composition', label: 'wheels' });
+    p.changeUmlModel(12, before, after);
+    renderShared(p);
+
+    fireEvent.click(classBox('Wheel')!);
+    fireEvent.click(screen.getByTitle('Delete selected class or connection'));
+
+    expect(p.readUmlModel(12)!.model.relationships).toEqual([
+      expect.objectContaining({ id: 'wheels', targetId: 'wheel' }),
+    ]);
+    expect(screen.getByText(/A connection points to deleted class "Wheel"/)).toBeInTheDocument();
   });
 
   it('shows the changes of other users right away', () => {
@@ -135,39 +218,143 @@ describe('UMLDiagram in a project', () => {
   });
 
   describe('class positions', () => {
-    const saved = { Car: { x: 100, y: 50 }, Wheel: { x: 500, y: 50 } };
-    const saveLayout = () => saveUmlLayout('default', 'cars.ecore', buildUmlLayoutPayload(
-      Object.entries(saved).map(([name, position]) => ({ id: name, name, ...position })),
-    ));
+    const saved = { car: { x: 100, y: 50 }, wheel: { x: 500, y: 50 } };
+    const savedByName = { Car: saved.car, Wheel: saved.wheel };
 
-    it('shows the classes where this browser saved them', () => {
-      saveLayout();
+    it('shows the classes where the document has them, not where this browser saved them', () => {
+      saveUmlLayout('default', 'cars.ecore', buildUmlLayoutPayload(
+        [{ id: 'Car', name: 'Car', x: 1, y: 2 }, { id: 'Wheel', name: 'Wheel', x: 3, y: 4 }],
+      ));
       const ref = createRef<UMLDiagramHandle>();
 
-      renderShared(project(), {}, ref);
+      renderShared(project({ positions: saved }), {}, ref);
 
-      expect(positions(ref)).toEqual(saved);
+      expect(positions(ref)).toEqual(savedByName);
     });
 
     it('keeps the classes where they are when another user changes the metamodel', () => {
-      saveLayout();
-      const p = project();
+      const p = project({ positions: saved });
       const ref = createRef<UMLDiagramHandle>();
       renderShared(p, {}, ref);
 
       act(() => p.changeUmlModel(12, p.readUmlModel(12)!.model, renamed(p.readUmlModel(12)!.model, 'wheel', 'Tire')));
 
-      expect(positions(ref)).toEqual({ Car: saved.Car, Tire: saved.Wheel });
+      expect(positions(ref)).toEqual({ Car: saved.car, Tire: saved.wheel });
     });
 
-    it('keeps this browser\'s positions when the layout is kept, since there is no Save', () => {
+    it('writes a move into the document while the class is dragged', () => {
+      const p = project({ positions: saved });
       const ref = createRef<UMLDiagramHandle>();
-      renderShared(project(), {}, ref);
+      renderShared(p, {}, ref);
+
+      fireEvent.mouseDown(classBox('Car')!, { clientX: 100, clientY: 100, button: 0 });
+      fireEvent.mouseMove(window, { clientX: 140, clientY: 130 });
+
+      expect(p.readUmlLayout(12).get('car')).toEqual({ x: 140, y: 80 });
+
+      fireEvent.mouseUp(window, { clientX: 140, clientY: 130 });
+    });
+
+    it('shows a move of another user right away', () => {
+      const p = project({ positions: saved });
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(p, {}, ref);
+
+      act(() => p.moveUmlClasses(12, new Map([['car', { x: 220, y: 60 }]])));
+
+      expect(positions(ref).Car).toEqual({ x: 220, y: 60 });
+    });
+
+    it('lets viewers see positions live, but not move classes', () => {
+      const p = project({ positions: saved });
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(p, { writable: false }, ref);
+
+      fireEvent.mouseDown(classBox('Car')!, { clientX: 100, clientY: 100, button: 0 });
+      fireEvent.mouseMove(window, { clientX: 180, clientY: 180 });
+      fireEvent.mouseUp(window, { clientX: 180, clientY: 180 });
+
+      expect(p.readUmlLayout(12).get('car')).toEqual(saved.car);
+
+      act(() => p.moveUmlClasses(12, new Map([['car', { x: 10, y: 20 }]])));
+      expect(positions(ref).Car).toEqual({ x: 10, y: 20 });
+    });
+
+    it('keeps zoom and scroll in this browser, and does not store class positions locally', () => {
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(project({ positions: saved }), {}, ref);
       expect(hasSavedUmlLayout('default', 'cars.ecore')).toBe(false);
 
       act(() => ref.current!.flushLayout());
 
-      expect(hasSavedUmlLayout('default', 'cars.ecore')).toBe(true);
+      expect(hasSavedUmlLayout('default', 'cars.ecore')).toBe(false);
+      expect(loadUmlViewport('default', 'cars.ecore')).not.toBeNull();
+    });
+  });
+
+  describe('presence', () => {
+    it('shows the cursor, selection and editing mark of another user in this metamodel', () => {
+      const p = project({ positions: { car: { x: 100, y: 50 }, wheel: { x: 500, y: 50 } } });
+      const awareness = new Awareness(p.doc);
+      awareness.states.set(7, {
+        user: { name: 'Ahmed Ibrahim', color: '#3cb44b' },
+        umlCursor: { metaModelId: 12, x: 40, y: 50 },
+        umlEditing: { metaModelId: 12, classifierId: 'car', field: 'class' },
+      });
+      awareness.states.set(8, {
+        user: { name: 'Other Panel', color: '#4363d8' },
+        umlCursor: { metaModelId: 99, x: 1, y: 2 },
+        umlEditing: { metaModelId: 99, classifierId: 'car', field: 'name' },
+      });
+
+      renderShared(p, {}, createRef<UMLDiagramHandle>(), awareness);
+
+      expect(screen.getByTestId('remote-cursor-initials')).toHaveTextContent('AI');
+      expect(screen.getByTestId('uml-remote-selection-initials')).toHaveTextContent('AI');
+      expect(screen.queryByText('Other Panel')).not.toBeInTheDocument();
+    });
+
+    it('shows the name of the user editing a field, and a viewer never publishes an editing mark', () => {
+      const p = project();
+      const awareness = new Awareness(p.doc);
+      awareness.states.set(7, {
+        user: { name: 'Ahmed Ibrahim', color: '#3cb44b' },
+        umlEditing: { metaModelId: 12, classifierId: 'car', memberId: 'doors', field: 'attribute' },
+      });
+      renderShared(p, { writable: false }, createRef<UMLDiagramHandle>(), awareness);
+
+      expect(screen.getByTestId('uml-remote-editing')).toHaveTextContent('Ahmed Ibrahim');
+
+      fireEvent.click(classBox('Car')!);
+      expect(localUmlEditing(awareness)).toBeNull();
+    });
+
+    it('publishes the selected class and the field an editor is changing', () => {
+      const p = project();
+      const awareness = new Awareness(p.doc);
+      renderShared(p, {}, createRef<UMLDiagramHandle>(), awareness);
+
+      fireEvent.click(classBox('Car')!);
+      expect(localUmlEditing(awareness)).toMatchObject({ classifierId: 'car', field: 'class' });
+
+      fireEvent.click(screen.getByRole('button', { name: /Class name: Car/ }));
+      expect(localUmlEditing(awareness)).toMatchObject({ classifierId: 'car', field: 'name' });
+    });
+
+    it('publishes the local cursor in diagram coordinates and clears it when the pointer leaves', () => {
+      const p = project();
+      const awareness = new Awareness(p.doc);
+      renderShared(p, {}, createRef<UMLDiagramHandle>(), awareness);
+
+      const canvas = screen.getByLabelText('UML diagram canvas');
+      act(() => pointerMove(canvas, 80, 90));
+      expect((awareness.getLocalState() as { umlCursor: { metaModelId: number } | null }).umlCursor?.metaModelId)
+        .toBe(12);
+
+      act(() => {
+        fireEvent.pointerLeave(canvas);
+      });
+      expect((awareness.getLocalState() as { umlCursor: unknown }).umlCursor).toBeNull();
     });
   });
 });

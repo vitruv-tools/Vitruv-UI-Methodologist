@@ -14,11 +14,13 @@ import {
   relationshipMultiplicitySelectOptions,
   UML_RELATIONSHIP_MULTIPLICITY_LABELS,
 } from '../../utils/umlMultiplicity';
+import type { RemoteUmlEditing } from '../../collaboration/umlPresence';
 import { DIAGRAM_HINT_TOP, UML } from './umlDiagramTheme';
 import {
   UML_RELATIONSHIP_TYPE_LABELS,
   type UmlDiagramClass,
 } from './umlDiagramTypes';
+import { remoteEditingOf, UmlRemoteEditingField, type UmlClassRemotePresence } from './UmlRemotePresenceMarks';
 
 const panelInputStyle: CSSProperties = {
   width: '100%',
@@ -187,6 +189,7 @@ export interface ClassEditPanelProps {
   onRemoveParent: (parentId: string) => void;
   onDelete: () => void;
   onClose: () => void;
+  remotePresence?: UmlClassRemotePresence;
 }
 
 function SupertypeEditor({
@@ -268,6 +271,7 @@ export const ClassEditPanel = ({
   onRemoveParent,
   onDelete,
   onClose,
+  remotePresence,
 }: ClassEditPanelProps) => (
   <DiagramEditPanelShell
     panelDataAttr="class"
@@ -292,25 +296,43 @@ export const ClassEditPanel = ({
     </div>
     <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px' }}>
       <label htmlFor={`class-edit-name-${cls.id}`} style={panelLabelStyle}>Class name</label>
-      <ClassNameField
-        id={`class-edit-name-${cls.id}`}
-        name={cls.name}
-        onCommit={name => onUpdate({ name })}
-      />
-      <PanelCheckboxField
-        id={`class-edit-abstract-${cls.id}`}
-        label="Abstract class"
-        checked={cls.isAbstract}
-        onChange={checked => onUpdate({ isAbstract: checked })}
-        style={{ ...panelLabelStyle, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', fontSize: 12 }}
-      />
-      <PanelCheckboxField
-        id={`class-edit-interface-${cls.id}`}
-        label="Interface"
-        checked={cls.isInterface}
-        onChange={checked => onUpdate({ isInterface: checked })}
-        style={{ ...panelLabelStyle, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', fontSize: 12, marginBottom: 14 }}
-      />
+      <UmlRemoteEditingField
+        classId={cls.id}
+        field="name"
+        editor={remoteEditingOf(remotePresence, 'name')}
+      >
+        <ClassNameField
+          id={`class-edit-name-${cls.id}`}
+          name={cls.name}
+          onCommit={name => onUpdate({ name })}
+        />
+      </UmlRemoteEditingField>
+      <UmlRemoteEditingField
+        classId={cls.id}
+        field="abstract"
+        editor={remoteEditingOf(remotePresence, 'abstract')}
+      >
+        <PanelCheckboxField
+          id={`class-edit-abstract-${cls.id}`}
+          label="Abstract class"
+          checked={cls.isAbstract}
+          onChange={checked => onUpdate({ isAbstract: checked })}
+          style={{ ...panelLabelStyle, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', fontSize: 12 }}
+        />
+      </UmlRemoteEditingField>
+      <UmlRemoteEditingField
+        classId={cls.id}
+        field="interface"
+        editor={remoteEditingOf(remotePresence, 'interface')}
+      >
+        <PanelCheckboxField
+          id={`class-edit-interface-${cls.id}`}
+          label="Interface"
+          checked={cls.isInterface}
+          onChange={checked => onUpdate({ isInterface: checked })}
+          style={{ ...panelLabelStyle, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', fontSize: 12, marginBottom: 14 }}
+        />
+      </UmlRemoteEditingField>
       <SupertypeEditor
         cls={cls}
         classes={classes}
@@ -318,11 +340,17 @@ export const ClassEditPanel = ({
         onAddParent={onAddParent}
         onRemoveParent={onRemoveParent}
       />
-      <DocumentationField
-        id={`class-edit-documentation-${cls.id}`}
-        value={cls.documentation}
-        onChange={documentation => onUpdate({ documentation })}
-      />
+      <UmlRemoteEditingField
+        classId={cls.id}
+        field="documentation"
+        editor={remoteEditingOf(remotePresence, 'documentation')}
+      >
+        <DocumentationField
+          id={`class-edit-documentation-${cls.id}`}
+          value={cls.documentation}
+          onChange={documentation => onUpdate({ documentation })}
+        />
+      </UmlRemoteEditingField>
       <button
         type="button"
         onClick={onDelete}
@@ -357,6 +385,7 @@ export interface RelationshipEditPanelProps {
    * with one made from its type and target, which must not show up while the user is typing.
    */
   commitLabelOnBlur?: boolean;
+  remoteEditing?: readonly RemoteUmlEditing[];
 }
 
 /** The connection name, changed when the field is left or Enter is pressed. It may be empty. */
@@ -406,6 +435,7 @@ export const RelationshipEditPanel = ({
   onSwapEndpoints,
   onClose,
   commitLabelOnBlur = false,
+  remoteEditing,
 }: RelationshipEditPanelProps) => (
   <DiagramEditPanelShell
     panelDataAttr="rel"
@@ -511,6 +541,12 @@ export const RelationshipEditPanel = ({
       </select>
 
       <label htmlFor={`rel-edit-label-${rel.id}`} style={panelLabelStyle}>Connection name</label>
+      <UmlRemoteEditingField
+        classId={rel.sourceId}
+        memberId={rel.id}
+        field="label"
+        editor={remoteEditing?.find(item => item.field === 'label' && item.memberId === rel.id)}
+      >
       {commitLabelOnBlur ? (
         <ConnectionNameField
           id={`rel-edit-label-${rel.id}`}
@@ -526,16 +562,30 @@ export const RelationshipEditPanel = ({
           style={{ ...panelInputStyle, marginBottom: 14 }}
         />
       )}
+      </UmlRemoteEditingField>
 
       {rel.type !== 'inheritance' && (
-        <DocumentationField
-          id={`rel-edit-documentation-${rel.id}`}
-          value={rel.documentation}
-          onChange={documentation => onUpdate({ documentation })}
-        />
+        <UmlRemoteEditingField
+          classId={rel.sourceId}
+          memberId={rel.id}
+          field="documentation"
+          editor={remoteEditing?.find(item => item.field === 'documentation' && item.memberId === rel.id)}
+        >
+          <DocumentationField
+            id={`rel-edit-documentation-${rel.id}`}
+            value={rel.documentation}
+            onChange={documentation => onUpdate({ documentation })}
+          />
+        </UmlRemoteEditingField>
       )}
 
       <label htmlFor={`rel-edit-type-${rel.id}`} style={panelLabelStyle}>Type</label>
+      <UmlRemoteEditingField
+        classId={rel.sourceId}
+        memberId={rel.id}
+        field="type"
+        editor={remoteEditing?.find(item => item.field === 'type' && item.memberId === rel.id)}
+      >
       <select
         id={`rel-edit-type-${rel.id}`}
         value={rel.type}
@@ -546,6 +596,7 @@ export const RelationshipEditPanel = ({
           <option key={type} value={type}>{UML_RELATIONSHIP_TYPE_LABELS[type]}</option>
         ))}
       </select>
+      </UmlRemoteEditingField>
 
       {rel.type !== 'inheritance' && (
         <>

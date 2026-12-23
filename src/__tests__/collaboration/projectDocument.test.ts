@@ -4,6 +4,7 @@ import { LAYOUT, LAYOUT_META_MODELS, LAYOUT_REACTIONS, MODELS, RELATIONS } from 
 import { LOCAL_ORIGIN, ProjectDocument } from '../../collaboration/projectDocument';
 import { pairKey, type ProjectChanges, type ProjectState } from '../../collaboration/projectState';
 import { buildDocument, copyOf, sync } from './testDocuments';
+import { addEntries } from './umlTestEntries';
 
 const LOW_CODE = { id: 5, sourceId: 'a', targetId: 'b', lowCodeReactionRequestBase: { name: 'x' } };
 
@@ -106,6 +107,33 @@ describe('renaming and moving', () => {
 
     expect(changed).toEqual(['2']);
     expect(p.read().models.get(2)?.position).toEqual({ x: 150, y: 20 });
+  });
+});
+
+describe('UML class positions', () => {
+  it('moves classes, and changes only the positions that differ', () => {
+    const doc = buildDocument({ models: [{ id: 12, name: 'cars' }] });
+    addEntries(doc, [{ id: 'car', name: 'Car' }, { id: 'wheel', name: 'Wheel' }], {
+      positions: { car: { x: 0, y: 0 }, wheel: { x: 10, y: 10 } },
+    });
+    const p = new ProjectDocument(doc);
+
+    p.moveUmlClasses(12, new Map([['car', { x: 0, y: 0 }], ['wheel', { x: 40, y: 50 }]]));
+
+    expect(p.readUmlLayout(12).get('car')).toEqual({ x: 0, y: 0 });
+    expect(p.readUmlLayout(12).get('wheel')).toEqual({ x: 40, y: 50 });
+  });
+
+  it('stores only missing positions when seeding the layout', () => {
+    const doc = buildDocument({ models: [{ id: 12, name: 'cars' }] });
+    addEntries(doc, [{ id: 'car', name: 'Car' }, { id: 'wheel', name: 'Wheel' }], {
+      positions: { car: { x: 1, y: 2 } },
+    });
+    const p = new ProjectDocument(doc);
+
+    expect(p.seedUmlLayout(12, new Map([['car', { x: 9, y: 9 }], ['wheel', { x: 3, y: 4 }]]))).toBe(true);
+    expect(p.readUmlLayout(12).get('car')).toEqual({ x: 1, y: 2 });
+    expect(p.readUmlLayout(12).get('wheel')).toEqual({ x: 3, y: 4 });
   });
 });
 

@@ -78,7 +78,7 @@ describe('showing the document', () => {
     const p = project({ withEntries: false });
     const { panel } = started(p);
 
-    expect(panel.lastView).toEqual({ model: undefined, editable: false, problems: [] });
+    expect(panel.lastView).toEqual({ model: undefined, positions: new Map(), editable: false, problems: [] });
 
     addEntries(p.doc, INPUT);
 
@@ -130,7 +130,7 @@ describe('writing the user’s changes', () => {
     expect(panel.views).toHaveLength(1);
   });
 
-  it('writes nothing, and shows nothing again, when the user only moved classes', () => {
+  it('writes nothing for a semantic no-op when the user only moved classes', () => {
     const p = project();
     const { panel, umlSync } = started(p);
     const before = Y.encodeStateAsUpdate(p.doc);
@@ -140,6 +140,32 @@ describe('writing the user’s changes', () => {
 
     expect(Y.encodeStateAsUpdate(p.doc)).toEqual(before);
     expect(panel.views).toHaveLength(1);
+  });
+
+  it('writes a class move into umlLayout, and shows a move of another user', () => {
+    const alice = project();
+    const bob = new ProjectDocument(new Y.Doc());
+    exchange(alice, bob);
+    const { panel, umlSync } = started(alice);
+
+    umlSync.moveClasses(new Map([['car', { x: 40, y: 50 }]]));
+    expect(alice.readUmlLayout(12).get('car')).toEqual({ x: 40, y: 50 });
+
+    bob.moveUmlClasses(12, new Map([['wheel', { x: 80, y: 90 }]]));
+    exchange(alice, bob);
+
+    expect(panel.lastView.positions.get('wheel')).toEqual({ x: 80, y: 90 });
+  });
+
+  it('stores positions that are still missing, and leaves stored ones as they are', () => {
+    const p = project();
+    addEntries(p.doc, INPUT, { positions: { car: { x: 1, y: 2 } } });
+    const { umlSync } = started(p);
+
+    umlSync.seedPositions(new Map([['car', { x: 9, y: 9 }], ['wheel', { x: 3, y: 4 }]]));
+
+    expect(p.readUmlLayout(12).get('car')).toEqual({ x: 1, y: 2 });
+    expect(p.readUmlLayout(12).get('wheel')).toEqual({ x: 3, y: 4 });
   });
 
   it('shows the document again when it reads differently from what the panel wrote', () => {

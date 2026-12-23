@@ -91,12 +91,17 @@ describe('writing classes', () => {
   it('only marks a deleted class as deleted, and its members as deleted with it', () => {
     const p = project();
 
-    const after = edit(p, model => {
-      model.classes = model.classes.filter(c => c.id !== 'car');
-      model.relationships = model.relationships.filter(r => r.sourceId !== 'car');
+    edit(p, model => {
+      const car = cls(model, 'car');
+      car.deleted = true;
+      car.attributes.forEach(attribute => { attribute.deleted = true; });
+      car.operations.forEach(operation => { operation.deleted = true; });
+      model.relationships.forEach(relationship => {
+        if (relationship.sourceId === 'car') relationship.deleted = true;
+      });
     });
 
-    expect(shown(p)).toEqual(after);
+    expect(cls(shown(p), 'car').deleted).toBe(true);
     expect(classifier(p, 'car').get('softDeleted')).toBe(true);
     expect(classifier(p, 'car').get('softDeletedVia')).toBeNull();
     for (const field of ['attributes', 'operations', 'references']) {
@@ -104,15 +109,53 @@ describe('writing classes', () => {
     }
   });
 
-  it('deletes the arrows of other classes to a deleted class on their own', () => {
+  it('keeps the arrows of other classes to a deleted class', () => {
     const p = project();
 
     edit(p, model => {
-      model.classes = model.classes.filter(c => c.id !== 'wheel');
-      model.relationships = model.relationships.filter(r => r.targetId !== 'wheel');
+      cls(model, 'wheel').deleted = true;
     });
 
-    expect(memberMap(p, 'car', 'references', 'wheels').toJSON()).toMatchObject({ softDeleted: true, softDeletedVia: null });
+    expect(memberMap(p, 'car', 'references', 'wheels').get('softDeleted')).not.toBe(true);
+    expect(shown(p).relationships).toEqual([
+      expect.objectContaining({ id: 'wheels', targetId: 'wheel' }),
+    ]);
+  });
+
+  it('restores a class with the members deleted with it, and deletes it permanently', () => {
+    const p = project();
+    edit(p, model => { cls(model, 'wheel').deleted = true; });
+
+    p.restoreUmlClass(12, 'wheel');
+    expect(cls(shown(p), 'wheel').deleted).not.toBe(true);
+
+    edit(p, model => { cls(model, 'wheel').deleted = true; });
+    p.deleteUmlClassPermanently(12, 'wheel');
+    expect(shown(p).classes.map(c => c.id)).not.toContain('wheel');
+    expect(memberMaps(p, 'car', 'references').map(m => m.get('id'))).not.toContain('wheels');
+  });
+
+  it('restoring a class leaves members that were deleted on their own', () => {
+    const p = project();
+    edit(p, model => { cls(model, 'car').attributes[0].deleted = true; });
+    edit(p, model => { cls(model, 'car').deleted = true; });
+
+    p.restoreUmlClass(12, 'car');
+
+    expect(cls(shown(p), 'car').deleted).not.toBe(true);
+    expect(cls(shown(p), 'car').attributes[0].deleted).toBe(true);
+    expect(cls(shown(p), 'car').operations[0].deleted).not.toBe(true);
+    expect(memberMap(p, 'car', 'attributes', 'doors').toJSON()).toMatchObject({ softDeleted: true, softDeletedVia: null });
+  });
+
+  it('does not restore a member while its class is deleted', () => {
+    const p = project();
+    edit(p, model => { cls(model, 'car').deleted = true; });
+
+    p.restoreUmlMember(12, 'car', 'doors');
+
+    expect(cls(shown(p), 'car').deleted).toBe(true);
+    expect(cls(shown(p), 'car').attributes[0].deleted).toBe(true);
   });
 });
 
@@ -130,7 +173,7 @@ describe('writing attributes and operations', () => {
     expect(memberMap(p, 'car', 'attributes', 'doors').get('extraChildren')).toEqual([OTHER_ANNOTATION, visibility('-')]);
 
     const afterDelete = edit(p, model => {
-      cls(model, 'car').attributes = cls(model, 'car').attributes.filter(a => a.id !== 'vin');
+      cls(model, 'car').attributes.find(a => a.id === 'vin')!.deleted = true;
     });
 
     expect(shown(p)).toEqual(afterDelete);
@@ -229,6 +272,7 @@ describe('writing arrows', () => {
 
     expect(memberMap(p, 'car', 'references', 'wheels').get('softDeleted')).toBe(true);
     expect(shown(p).relationships).toEqual([
+      expect.objectContaining({ id: 'wheels', sourceId: 'car', targetId: 'wheel', deleted: true }),
       expect.objectContaining({ sourceId: 'wheel', targetId: 'car', type: 'composition', label: 'wheels' }),
     ]);
   });
@@ -244,16 +288,19 @@ describe('writing arrows', () => {
     expect(memberMap(p, 'car', 'attributes', 'spare').get('softDeleted')).toBe(true);
     expect(shown(p).relationships).toEqual([
       expect.objectContaining({ sourceId: 'car', targetId: 'wheel', type: 'composition', label: 'spare' }),
+      expect.objectContaining({ id: 'spare', deleted: true }),
     ]);
   });
 
   it('deletes an association by marking its reference as deleted', () => {
     const p = project();
 
-    edit(p, model => { model.relationships = []; });
+    edit(p, model => { rel(model, 'wheels').deleted = true; });
 
     expect(memberMap(p, 'car', 'references', 'wheels').toJSON()).toMatchObject({ softDeleted: true, softDeletedVia: null });
-    expect(shown(p).relationships).toEqual([]);
+    expect(shown(p).relationships).toEqual([
+      expect.objectContaining({ id: 'wheels', deleted: true }),
+    ]);
   });
 });
 
@@ -306,6 +353,23 @@ describe('writing next to other users', () => {
     exchange(alice, bob);
 
     expect(cls(shown(alice), 'wheel').attributes.map(a => a.id).sort()).toEqual(['brand', 'size']);
+  });
+
+  it('keeps an edit of a class another user deleted, so Restore brings it back', () => {
+    const { alice, bob } = twoUsers();
+    const aliceBefore = shown(alice);
+
+    edit(bob, model => { cls(model, 'wheel').deleted = true; });
+    exchange(alice, bob);
+    const aliceAfter = structuredClone(aliceBefore);
+    cls(aliceAfter, 'wheel').name = 'Tire';
+    alice.changeUmlModel(12, aliceBefore, aliceAfter);
+    exchange(alice, bob);
+
+    expect(cls(shown(alice), 'wheel')).toMatchObject({ name: 'Tire', deleted: true });
+    alice.restoreUmlClass(12, 'wheel');
+    expect(cls(shown(alice), 'wheel')).toMatchObject({ name: 'Tire' });
+    expect(cls(shown(alice), 'wheel').deleted).not.toBe(true);
   });
 });
 

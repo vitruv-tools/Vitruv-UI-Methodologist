@@ -52,6 +52,12 @@ export interface UseUmlDiagramViewportOptions {
   isWheelTarget?: (target: EventTarget | null) => boolean;
   /** Height of a class box as shown; defaults to the full box with all members. */
   getBoxHeight?: UmlClassBoxHeightFn;
+  /**
+   * Whether the diagram already has class positions, so the first view restores the saved viewport
+   * instead of fitting. Defaults to whether this browser saved a layout. In a project, class
+   * positions come from the shared document.
+   */
+  hasSavedLayout?: boolean;
 }
 
 /** Wheel delta in pixels; Shift+wheel on a mouse scrolls horizontally. */
@@ -117,6 +123,7 @@ export function useUmlDiagramViewport({
   isPanTarget,
   isWheelTarget,
   getBoxHeight = getUmlClassBoxHeight,
+  hasSavedLayout,
 }: UseUmlDiagramViewportOptions): UseUmlDiagramViewportResult {
   const [vx, setVx] = useState(0);
   const [vy, setVy] = useState(0);
@@ -328,14 +335,14 @@ export function useUmlDiagramViewport({
   useEffect(() => {
     if (didInitialFitRef.current || classes.length === 0) return;
     const timer = setTimeout(() => {
-      const hasSaved = fileName
+      const hasSaved = hasSavedLayout ?? (fileName
         ? hasSavedUmlLayout(layoutScopeId, fileName)
-        : false;
+        : false);
       if (!hasSaved) fitToViewRef.current();
       didInitialFitRef.current = true;
     }, INITIAL_FIT_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [classes.length, fileName, layoutScopeId]);
+  }, [classes.length, fileName, hasSavedLayout, layoutScopeId]);
 
   useEffect(() => {
     viewRef.current = { x: vx, y: vy, scale: vscale };

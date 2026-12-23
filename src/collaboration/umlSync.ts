@@ -1,11 +1,18 @@
 import type { ProjectDocument } from './projectDocument';
 import type { UmlEntries } from './umlEntries';
+import { sameUmlLayout, type UmlLayoutPositions } from './umlLayout';
+import type { Position } from './document';
 import type { UMLModel } from '../utils/ecoreToUml';
 
 /** What the UML panel shows of a metamodel in a project. */
 export interface UmlView {
   /** The diagram; `undefined` while the document has no entries for the metamodel yet. */
   model: UMLModel | undefined;
+  /**
+   * Class positions in the document, by classifier ID. Empty while none are stored: the panel then
+   * lays the classes out, and the first user who may edit stores those positions.
+   */
+  positions: UmlLayoutPositions;
   /** Whether the user may change it: the metamodel is editable, and so is the project for this user. */
   editable: boolean;
   /** Why the metamodel itself isn't editable (from the document); empty if it is. */
@@ -17,8 +24,8 @@ export interface UmlPanelPort {
   /** The diagram the panel shows now, with the user's changes. */
   read(): UMLModel;
   /**
-   * Makes the panel show this instead of what it shows. Its classes are at `0, 0`: the panel keeps
-   * its own positions.
+   * Makes the panel show this instead of what it shows. The classes of `model` are at `0, 0`; the
+   * panel places them from `positions`.
    */
   show(view: UmlView): void;
 }
@@ -36,6 +43,11 @@ export interface UmlPanelPort {
  * so a change another user made meanwhile is kept. Before a change of another user is shown, what
  * the user changed and didn't push yet is written first, so it isn't lost.
  *
+ * **Positions.** Class positions are read from and written to the document's `umlLayout`, like the
+ * canvas does with `layout.metaModels`. A move is written while the class is dragged, so the others
+ * see it live. Classes without a position are laid out by the panel; {@link seedPositions} stores
+ * those positions if they are still missing.
+ *
  * Nothing is written while the panel is read-only: for viewers and while the connection is
  * unavailable ({@link setWritable}), and for metamodels the document marks as not editable. Changes
  * the panel shows anyway are replaced with the document's at the next change.
@@ -43,6 +55,8 @@ export interface UmlPanelPort {
 export class UmlSync {
   /** What panel and document agree on; `undefined` while the document has no entries. */
   private known: UMLModel | undefined;
+  /** Positions the panel and document last agreed on. */
+  private knownPositions: UmlLayoutPositions = new Map();
   /** What the panel was told last; `undefined` before it was told anything. */
   private shown: UmlView | undefined;
   private stopListening: (() => void) | undefined;
@@ -72,6 +86,7 @@ export class UmlSync {
     this.stopListening?.();
     this.stopListening = undefined;
     this.known = undefined;
+    this.knownPositions = new Map();
     this.shown = undefined;
   }
 
@@ -94,7 +109,8 @@ export class UmlSync {
   /**
    * Writes what the user changed in the panel since it last matched the document. If the document
    * then reads differently from the panel (e.g. a new inheritance arrow gets the ID of its
-   * supertype entry), the panel is made to show the document. Moving classes writes nothing.
+   * supertype entry), the panel is made to show the document. Moving a class is {@link moveClasses};
+   * storing positions of classes that have none yet is {@link seedPositions}.
    */
   pushLocalChanges(): void {
     const known = this.known;
@@ -108,6 +124,38 @@ export class UmlSync {
       this.writing = false;
     }
     this.refresh({ panel });
+  }
+
+  /**
+   * Writes the positions of classes the user moved. Called while a class is dragged, so the others
+   * see it live, and after the user arranges the diagram.
+   */
+  moveClasses(positions: ReadonlyMap<string, Position>): void {
+    if (this.stopListening === undefined || this.known === undefined || !this.canWrite()) return;
+    if (positions.size === 0) return;
+    this.writing = true;
+    try {
+      this.project.moveUmlClasses(this.sourceId, positions);
+    } finally {
+      this.writing = false;
+    }
+    this.refresh({ panel: this.panel.read() });
+  }
+
+  /**
+   * Stores positions of classes that have none yet. Used after the automatic layout of a metamodel
+   * that was never placed, so everyone sees the same layout. Positions already in the document
+   * stay.
+   */
+  seedPositions(positions: ReadonlyMap<string, Position>): void {
+    if (this.stopListening === undefined || this.known === undefined || !this.canWrite()) return;
+    this.writing = true;
+    try {
+      this.project.seedUmlLayout(this.sourceId, positions);
+    } finally {
+      this.writing = false;
+    }
+    this.refresh();
   }
 
   /** Another user or the server changed the document: keep what the user did, then show it. */
@@ -129,10 +177,12 @@ export class UmlSync {
     const entries = this.project.readUmlModel(this.sourceId);
     const view = this.viewOf(entries);
     this.known = entries?.model;
+    this.knownPositions = view.positions;
     const shown = this.shown;
     const shownModel = panel ?? shown?.model;
     const same = shown?.editable === view.editable
       && sameList(view.problems, shown.problems)
+      && sameUmlLayout(view.positions, shown.positions)
       && (view.model === undefined
         ? shown.model === undefined
         : shownModel !== undefined && sameUmlModel(view.model, shownModel));
@@ -146,10 +196,11 @@ export class UmlSync {
 
   private viewOf(entries: UmlEntries | undefined): UmlView {
     if (entries === undefined) {
-      return { model: undefined, editable: false, problems: [] };
+      return { model: undefined, positions: new Map(), editable: false, problems: [] };
     }
     return {
       model: entries.model,
+      positions: this.project.readUmlLayout(this.sourceId),
       editable: this.writable && entries.editable,
       problems: entries.problems,
     };
@@ -160,10 +211,23 @@ export class UmlSync {
   }
 }
 
+/** Positions of the panel's classes that differ from those in the document. */
+export function movedUmlPositions(known: UmlLayoutPositions, panel: UMLModel): Map<string, Position> {
+  const moved = new Map<string, Position>();
+  for (const cls of panel.classes) {
+    if (!Number.isFinite(cls.x) || !Number.isFinite(cls.y)) continue;
+    const current = known.get(cls.id);
+    if (current === undefined || current.x !== cls.x || current.y !== cls.y) {
+      moved.set(cls.id, { x: cls.x, y: cls.y });
+    }
+  }
+  return moved;
+}
+
 /**
  * Whether two diagrams show the same: the same classes, members and arrows with the same fields, in
- * any order of classes and arrows. Positions don't count, since each browser keeps its own; nor do
- * where a class comes from in a file (`originId`, `packagePath`). An empty text counts as none.
+ * any order of classes and arrows. Positions are compared separately, from `umlLayout`. Where a
+ * class comes from in a file (`originId`, `packagePath`) is left out. An empty text counts as none.
  */
 export function sameUmlModel(a: UMLModel, b: UMLModel): boolean {
   return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
