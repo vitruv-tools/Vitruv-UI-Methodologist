@@ -29,6 +29,9 @@ import {
   type ProjectState,
 } from './projectState';
 import { readViews as readViewList, sameViews, type ViewInput, type ViewState } from './viewState';
+import { readUmlEntries, type UmlEntries } from './umlEntries';
+import { writeUmlChanges } from './umlEntryChanges';
+import type { UMLModel } from '../utils/ecoreToUml';
 
 /**
  * Origin of the changes this client makes to the document. The canvas already shows them, so they
@@ -387,6 +390,24 @@ export class ProjectDocument {
         }
       }
     });
+  }
+
+  /**
+   * A metamodel's entries as the UML panel shows them; `undefined` while the document has none for
+   * it, e.g. right after it was added.
+   */
+  readUmlModel(sourceId: number): UmlEntries | undefined {
+    return readUmlEntries(this.doc, sourceId);
+  }
+
+  /**
+   * Writes what the user changed in a metamodel's UML diagram: what differs between `before`, what
+   * the panel showed when it last matched the document, and `after`, what it shows now (see
+   * {@link writeUmlChanges}). One transaction. The canvas's undo leaves it alone. Nothing is
+   * written if the metamodel isn't editable.
+   */
+  changeUmlModel(sourceId: number, before: UMLModel, after: UMLModel): void {
+    this.write('change a metamodel', () => writeUmlChanges(this.doc, sourceId, before, after), { undoable: false });
   }
 
   /** Sets entries of the reaction layout; an entry given as `undefined` is removed. */

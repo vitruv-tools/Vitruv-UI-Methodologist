@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ClassEditPanel } from '../../../components/canvas/UMLDiagramEditPanels';
+import { ClassEditPanel, RelationshipEditPanel } from '../../../components/canvas/UMLDiagramEditPanels';
+import type { UMLRelationship } from '../../../utils/ecoreToUml';
 import type { UmlDiagramClass } from '../../../components/canvas/umlDiagramTypes';
 
 const makeClass = (name: string): UmlDiagramClass => ({
@@ -131,5 +132,59 @@ describe('ClassEditPanel class name input', () => {
     rerenderWith(makeClass('Person'));
 
     expect(input().value).toBe('Person');
+  });
+});
+
+describe('RelationshipEditPanel connection name', () => {
+  const rel: UMLRelationship = { id: 'r', sourceId: 'a', targetId: 'b', type: 'association', label: 'owner' };
+  const classes: UmlDiagramClass[] = ['a', 'b'].map(id => ({
+    id, name: id.toUpperCase(), isAbstract: false, isInterface: false, attributes: [], operations: [], x: 0, y: 0,
+  }));
+
+  function renderPanel(commitLabelOnBlur: boolean) {
+    const onUpdate = vi.fn();
+    render(
+      <RelationshipEditPanel
+        rel={rel}
+        classes={classes}
+        onUpdate={onUpdate}
+        onSwapEndpoints={vi.fn()}
+        onClose={vi.fn()}
+        commitLabelOnBlur={commitLabelOnBlur}
+      />,
+    );
+    return { onUpdate, field: screen.getByLabelText('Connection name') };
+  }
+
+  it('changes the name with every key outside projects', () => {
+    const { onUpdate, field } = renderPanel(false);
+
+    fireEvent.change(field, { target: { value: 'owne' } });
+
+    expect(onUpdate).toHaveBeenCalledWith({ label: 'owne' });
+  });
+
+  it('in a project, changes the name only when the field is left, also to none', () => {
+    const { onUpdate, field } = renderPanel(true);
+
+    fireEvent.change(field, { target: { value: '' } });
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.blur(field);
+    expect(onUpdate).toHaveBeenCalledWith({ label: '' });
+  });
+
+  it('in a project, changes the name when Enter is pressed and keeps it on Escape', () => {
+    const { onUpdate, field } = renderPanel(true);
+
+    fireEvent.change(field, { target: { value: 'driver ' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onUpdate).toHaveBeenCalledWith({ label: 'driver' });
+
+    onUpdate.mockClear();
+    fireEvent.change(field, { target: { value: 'other' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field).toHaveValue('owner');
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 });

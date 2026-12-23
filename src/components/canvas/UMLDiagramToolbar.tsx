@@ -3,6 +3,8 @@ import { DIAGRAM_TOOLBAR_TOP, UML } from './umlDiagramTheme';
 
 export interface UMLDiagramToolbarProps {
   connectMode: boolean;
+  /** Whether to show Undo and Redo; they are left out where the diagram has no undo (in projects). */
+  showUndo?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   canDelete: boolean;
@@ -183,6 +185,7 @@ const IconSave = () => (
 
 export const UMLDiagramToolbar = ({
   connectMode,
+  showUndo = true,
   canUndo,
   canRedo,
   canDelete,
@@ -218,24 +221,28 @@ export const UMLDiagramToolbar = ({
     <DiagramToolButton title="Add class" active={false} onClick={onAddClass} label="Class">
       <IconPlus />
     </DiagramToolButton>
-    <DiagramToolButton
-      title="Undo (Ctrl+Z)"
-      active={false}
-      disabled={!canUndo}
-      onClick={onUndo}
-      label="Undo"
-    >
-      <IconUndo />
-    </DiagramToolButton>
-    <DiagramToolButton
-      title="Redo (Ctrl+Shift+Z)"
-      active={false}
-      disabled={!canRedo}
-      onClick={onRedo}
-      label="Redo"
-    >
-      <IconRedo />
-    </DiagramToolButton>
+    {showUndo && (
+      <>
+        <DiagramToolButton
+          title="Undo (Ctrl+Z)"
+          active={false}
+          disabled={!canUndo}
+          onClick={onUndo}
+          label="Undo"
+        >
+          <IconUndo />
+        </DiagramToolButton>
+        <DiagramToolButton
+          title="Redo (Ctrl+Shift+Z)"
+          active={false}
+          disabled={!canRedo}
+          onClick={onRedo}
+          label="Redo"
+        >
+          <IconRedo />
+        </DiagramToolButton>
+      </>
+    )}
     <DiagramToolButton
       title={connectMode ? 'Cancel connect mode (Esc)' : 'Connect two classes'}
       active={connectMode}

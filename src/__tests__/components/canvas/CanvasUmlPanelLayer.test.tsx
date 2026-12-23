@@ -11,6 +11,7 @@ interface MockFloatingUMLPanelProps {
   layoutScopeId: string;
   ecoreContent: string;
   saveContext?: UmlDiagramSaveContext;
+  shared?: unknown;
   viewOnly: boolean;
   saveShortcutEnabled: boolean;
   initialTop: number;
@@ -168,5 +169,38 @@ describe('CanvasUmlPanelLayer', () => {
 
     expect(mockFloatingUMLPanel.mock.calls[0][0].title).toBe('Project name');
     expect(mockFloatingUMLPanel.mock.calls[1][0].title).toBe('Project name');
+  });
+});
+
+describe('CanvasUmlPanelLayer in a project', () => {
+  const project = {} as never;
+
+  it('gives each panel the shared document of its metamodel, without Save and its shortcut', () => {
+    const props = createProps();
+
+    render(<CanvasUmlPanelLayer {...props} viewOnly={false} collaboration={{ project, writable: true }} />);
+
+    expect(mockFloatingUMLPanel.mock.calls[0][0]).toMatchObject({
+      saveContext: undefined,
+      saveShortcutEnabled: false,
+      viewOnly: false,
+      shared: { project, sourceId: 111, writable: true },
+    });
+    // A panel without a library ID uses the metamodel's ID.
+    expect(mockFloatingUMLPanel.mock.calls[1][0]).toMatchObject({ shared: { project, sourceId: 22, writable: true } });
+    expect(props.buildSaveContext).not.toHaveBeenCalled();
+  });
+
+  it('lets the panels only be looked at while the shared document is not available', () => {
+    const props = createProps();
+
+    render(<CanvasUmlPanelLayer {...props} viewOnly={false} collaboration={{ project: null, writable: false }} />);
+
+    expect(mockFloatingUMLPanel.mock.calls[0][0]).toMatchObject({
+      saveContext: undefined,
+      saveShortcutEnabled: false,
+      viewOnly: true,
+      shared: undefined,
+    });
   });
 });

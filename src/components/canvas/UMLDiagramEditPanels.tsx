@@ -351,6 +351,52 @@ export interface RelationshipEditPanelProps {
   onUpdate: (patch: Partial<UMLRelationship>) => void;
   onSwapEndpoints: () => void;
   onClose: () => void;
+  /**
+   * Change the connection name when the field is left (or Enter is pressed) instead of with every
+   * key. In a project every change is saved for everyone, and a connection without a name is saved
+   * with one made from its type and target, which must not show up while the user is typing.
+   */
+  commitLabelOnBlur?: boolean;
+}
+
+/** The connection name, changed when the field is left or Enter is pressed. It may be empty. */
+function ConnectionNameField({
+  id,
+  label,
+  onCommit,
+}: Readonly<{
+  id: string;
+  label: string;
+  onCommit: (label: string) => void;
+}>) {
+  const [draft, setDraft] = useState(label);
+  const [syncedLabel, setSyncedLabel] = useState(label);
+
+  // Follow external changes (another connection selected, another user renamed it).
+  if (label !== syncedLabel) {
+    setSyncedLabel(label);
+    setDraft(label);
+  }
+
+  const commit = () => {
+    if (draft.trim() !== label) onCommit(draft.trim());
+    else setDraft(label);
+  };
+
+  return (
+    <input
+      id={id}
+      value={draft}
+      onChange={event => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={event => {
+        if (event.key === 'Enter') commit();
+        else if (event.key === 'Escape') setDraft(label);
+      }}
+      placeholder="e.g. manages, contains"
+      style={{ ...panelInputStyle, marginBottom: 14 }}
+    />
+  );
 }
 
 export const RelationshipEditPanel = ({
@@ -359,6 +405,7 @@ export const RelationshipEditPanel = ({
   onUpdate,
   onSwapEndpoints,
   onClose,
+  commitLabelOnBlur = false,
 }: RelationshipEditPanelProps) => (
   <DiagramEditPanelShell
     panelDataAttr="rel"
@@ -464,13 +511,21 @@ export const RelationshipEditPanel = ({
       </select>
 
       <label htmlFor={`rel-edit-label-${rel.id}`} style={panelLabelStyle}>Connection name</label>
-      <input
-        id={`rel-edit-label-${rel.id}`}
-        value={rel.label ?? ''}
-        onChange={event => onUpdate({ label: event.target.value })}
-        placeholder="e.g. manages, contains"
-        style={{ ...panelInputStyle, marginBottom: 14 }}
-      />
+      {commitLabelOnBlur ? (
+        <ConnectionNameField
+          id={`rel-edit-label-${rel.id}`}
+          label={rel.label ?? ''}
+          onCommit={label => onUpdate({ label })}
+        />
+      ) : (
+        <input
+          id={`rel-edit-label-${rel.id}`}
+          value={rel.label ?? ''}
+          onChange={event => onUpdate({ label: event.target.value })}
+          placeholder="e.g. manages, contains"
+          style={{ ...panelInputStyle, marginBottom: 14 }}
+        />
+      )}
 
       {rel.type !== 'inheritance' && (
         <DocumentationField
