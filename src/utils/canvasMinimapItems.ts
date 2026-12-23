@@ -3,6 +3,8 @@ import { computeBoundingBoxRect } from './expandMetaModel';
 import { metaModelDisplayColor } from './metaModelColors';
 import { ECORE_FILE_BOX_SIZE } from '../components/flow/flowCanvasConstants';
 import { nodeWorldRect, routeAllReactionEdges } from '../components/flow/flowCanvasAStarRouter';
+import { DEPENDENCY_EDGE_TYPE } from './ecoreDependencies';
+import { META_MODEL_GROUP_NODE_TYPE } from './metaModelGroups';
 
 export type CanvasMinimapItem = {
   id: string;
@@ -11,7 +13,7 @@ export type CanvasMinimapItem = {
   width: number;
   height: number;
   color: string;
-  kind: 'ecoreFile' | 'boundingBox' | 'eobject';
+  kind: 'ecoreFile' | 'boundingBox' | 'eobject' | 'metaModelGroup';
 };
 
 function nodeHidden(node: Node): boolean {
@@ -95,15 +97,15 @@ export function collectCanvasMinimapItems(nodes: Node[]): CanvasMinimapItem[] {
   }
 
   return nodes
-    .filter(n => n.type === 'ecoreFile' && !nodeHidden(n))
+    .filter(n => (n.type === 'ecoreFile' || n.type === META_MODEL_GROUP_NODE_TYPE) && !nodeHidden(n))
     .map(node => ({
       id: node.id,
       x: node.position.x,
       y: node.position.y,
-      width: ECORE_FILE_BOX_SIZE.width,
-      height: ECORE_FILE_BOX_SIZE.height,
+      width: node.type === 'ecoreFile' ? ECORE_FILE_BOX_SIZE.width : numericSize(node.width) ?? ECORE_FILE_BOX_SIZE.width,
+      height: node.type === 'ecoreFile' ? ECORE_FILE_BOX_SIZE.height : numericSize(node.height) ?? ECORE_FILE_BOX_SIZE.height,
       color: metaModelDisplayColor(node.data?.domain, node.data?.fileName),
-      kind: 'ecoreFile' as const,
+      kind: node.type === 'ecoreFile' ? 'ecoreFile' as const : 'metaModelGroup' as const,
     }));
 }
 
@@ -149,6 +151,8 @@ export function buildMinimapEndpointIndex(
 export type MinimapEdgePath = {
   id: string;
   points: Array<{ x: number; y: number }>;
+  /** A `<<depends on>>` dependency, drawn fainter than reactions and without an arrowhead. */
+  dependency?: boolean;
 };
 
 function edgeEndpointsVisible(nodes: Node[], edge: Edge): boolean {
@@ -197,16 +201,27 @@ export function minimapEdgeSegments(
   for (const edge of visible) {
     if (routed.has(edge.id)) continue;
     if (edge.type === 'reactions' || edge.type === 'fine-granular-reaction') continue;
-    const src = endpointIndex.get(edge.source) ?? items.find(i => i.id === edge.source);
-    const tgt = endpointIndex.get(edge.target) ?? items.find(i => i.id === edge.target);
-    if (!src || !tgt || src.id === tgt.id) continue;
-    paths.push({
-      id: edge.id,
-      points: [
-        { x: src.x + src.width / 2, y: src.y + src.height / 2 },
-        { x: tgt.x + tgt.width / 2, y: tgt.y + tgt.height / 2 },
-      ],
-    });
+    const path = straightEdgePath(edge, items, endpointIndex);
+    if (path) paths.push(path);
   }
   return paths;
+}
+
+/** A straight line between the centres of an edge's ends, or `null` if they aren't both shown. */
+function straightEdgePath(
+  edge: Edge,
+  items: CanvasMinimapItem[],
+  endpointIndex: Map<string, CanvasMinimapItem>,
+): MinimapEdgePath | null {
+  const src = endpointIndex.get(edge.source) ?? items.find(i => i.id === edge.source);
+  const tgt = endpointIndex.get(edge.target) ?? items.find(i => i.id === edge.target);
+  if (!src || !tgt || src.id === tgt.id) return null;
+  return {
+    id: edge.id,
+    points: [
+      { x: src.x + src.width / 2, y: src.y + src.height / 2 },
+      { x: tgt.x + tgt.width / 2, y: tgt.y + tgt.height / 2 },
+    ],
+    ...(edge.type === DEPENDENCY_EDGE_TYPE ? { dependency: true } : {}),
+  };
 }

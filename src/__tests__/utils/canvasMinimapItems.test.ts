@@ -270,4 +270,20 @@ describe('minimap edges in VSUM mode', () => {
     expect(segs[0].points[1].y).toBe(first.y);
     expect(segs[0].points[segs[0].points.length - 2].y).toBe(last.y);
   });
+  it('draws dependency edges as straight centre lines marked as dependencies', () => {
+    const a = { ...ecoreFile('ecore-a', 'a.ecore', { nsUri: 'http://a' }), position: { x: 0, y: 0 } };
+    const b = { ...ecoreFile('ecore-b', 'b.ecore', { nsUri: 'http://b' }), position: { x: 600, y: 0 } };
+    const nodes = [a, b];
+    const items = collectCanvasMinimapItems(nodes);
+    const index = buildMinimapEndpointIndex(nodes, items);
+    const edges: Edge[] = [
+      { id: 'dependency-ecore-a-ecore-b', source: 'ecore-a', target: 'ecore-b', type: 'dependency' },
+    ];
+
+    const segs = minimapEdgeSegments(nodes, edges, items, index);
+
+    expect(segs).toHaveLength(1);
+    expect(segs[0].dependency).toBe(true);
+    expect(segs[0].points).toHaveLength(2);
+  });
 });

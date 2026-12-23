@@ -8,6 +8,7 @@ import {
   minimapEdgeSegments,
 } from '../../../utils/canvasMinimapItems';
 import { darken } from '../../../utils/metaModelColors';
+import { GROUP_STACK_DEPTH, GROUP_STACK_OFFSET } from '../../../utils/metaModelGroups';
 
 type ScreenPt = { x: number; y: number };
 type MinimapItem = ReturnType<typeof collectCanvasMinimapItems>[number];
@@ -48,12 +49,27 @@ function renderEdgeSeg(seg: MinimapEdge, toX: (n: number) => number, toY: (n: nu
   const screen = seg.points.map(p => ({ x: toX(p.x), y: toY(p.y) }));
   const ends = lastScreenPair(screen);
   if (!ends) return null;
+  const points = screen.map(p => `${p.x},${p.y}`).join(' ');
+  if (seg.dependency) {
+    return (
+      <polyline
+        key={seg.id}
+        data-edge={seg.id}
+        data-dependency="true"
+        points={points}
+        fill="none"
+        stroke="#cbd5e1"
+        strokeWidth={0.8}
+        strokeLinecap="round"
+      />
+    );
+  }
   const angle = Math.atan2(ends.last.y - ends.prev.y, ends.last.x - ends.prev.x) * (180 / Math.PI);
   return (
     <g key={seg.id}>
       <polyline
         data-edge={seg.id}
-        points={screen.map(p => `${p.x},${p.y}`).join(' ')}
+        points={points}
         fill="none"
         stroke="#94a3b8"
         strokeWidth={1.2}
@@ -63,6 +79,32 @@ function renderEdgeSeg(seg: MinimapEdge, toX: (n: number) => number, toY: (n: nu
       <g transform={`translate(${ends.last.x}, ${ends.last.y}) rotate(${angle})`}>
         <polygon points="-5,-2.5 0,0 -5,2.5" fill="#94a3b8" />
       </g>
+    </g>
+  );
+}
+
+/** A collapsed meta model group: three stacked cards, like on the canvas. */
+function renderMinimapGroup(item: MinimapItem, sx: number, sy: number, nw: number, nh: number, mmScale: number) {
+  const offset = GROUP_STACK_OFFSET * mmScale;
+  const cardW = nw - GROUP_STACK_DEPTH * offset;
+  const cardH = nh - GROUP_STACK_DEPTH * offset;
+  const depths = Array.from({ length: GROUP_STACK_DEPTH + 1 }, (_, index) => GROUP_STACK_DEPTH - index);
+  return (
+    <g key={item.id} data-kind={item.kind}>
+      {depths.map(depth => (
+        <rect
+          key={depth}
+          x={sx + depth * offset}
+          y={sy + (GROUP_STACK_DEPTH - depth) * offset}
+          width={cardW}
+          height={cardH}
+          rx={Math.max(2, 8 * mmScale)}
+          fill={item.color}
+          fillOpacity={depth === 0 ? 1 : 0.75 - depth * 0.2}
+          stroke={darken(item.color, 25)}
+          strokeWidth={1}
+        />
+      ))}
     </g>
   );
 }
@@ -80,6 +122,7 @@ function renderMinimapBox(
   const nw = item.width * mmScale;
   const nh = item.height * mmScale;
   if (isOffscreen(sx, sy, nw, nh, width, height)) return null;
+  if (item.kind === 'metaModelGroup') return renderMinimapGroup(item, sx, sy, nw, nh, mmScale);
   return (
     <rect
       key={item.id}

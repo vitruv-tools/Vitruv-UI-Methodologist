@@ -1,6 +1,8 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { EdgeLabelRenderer, EdgeProps, Position, useReactFlow, useStore } from 'reactflow';
 import type { Node } from 'reactflow';
+import { GROUP_STACK_DEPTH, GROUP_STACK_OFFSET, META_MODEL_GROUP_NODE_TYPE } from '../../utils/metaModelGroups';
+import { ECORE_FILE_BOX_SIZE } from './flowCanvasConstants';
 import {
   EOBJECT_DEFAULT_WIDTH,
   FINE_REACTION_ARROW_LENGTH,
@@ -117,6 +119,16 @@ function routableRect(node: Node | undefined): Rect | null {
 }
 
 function ecoreRectOf(node: Node | undefined): Rect | null {
+  // A relation to a collapsed meta model group ends at the front card of its stack, which has the
+  // size and handles of a meta model box (#793).
+  if (node?.type === META_MODEL_GROUP_NODE_TYPE) {
+    return {
+      x: node.position.x,
+      y: node.position.y + GROUP_STACK_DEPTH * GROUP_STACK_OFFSET,
+      width: ECORE_FILE_BOX_SIZE.width,
+      height: ECORE_FILE_BOX_SIZE.height,
+    };
+  }
   if (node?.type !== 'ecoreFile') return null;
   return ecoreFileRect(node);
 }

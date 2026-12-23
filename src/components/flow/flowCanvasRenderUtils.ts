@@ -322,6 +322,8 @@ export function mapEcoreFlowNode(
       handle: 'top' | 'bottom' | 'left' | 'right',
       tipScreenPos: { x: number; y: number },
     ) => void;
+    /** Set on the boxes of a selection that can be grouped, for the Group item of their menu. */
+    groupSelection?: { count: number; onGroup: () => void };
   },
 ): Node {
   const {
@@ -342,6 +344,7 @@ export function mapEcoreFlowNode(
     onEcoreFileRename,
     handleShowDetails,
     handleConnectionStart,
+    groupSelection,
   } = options;
 
   return {
@@ -363,6 +366,7 @@ export function mapEcoreFlowNode(
       isReactionSource: reactionSourceId === node.id,
       isConstraintContext: constraintHighlightNodeId === node.id,
       isConstraintFilter: constraintFilterNodeId === node.id,
+      groupSelection,
     },
     selected: selectedFileIds.includes(node.id),
     // React Flow turns pointer events off for a node that is neither draggable nor

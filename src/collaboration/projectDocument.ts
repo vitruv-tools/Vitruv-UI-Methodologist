@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { randomUniqueSuffix } from '../utils/secureRandom';
 import {
   LAYOUT,
+  LAYOUT_META_MODEL_GROUPS,
   LAYOUT_META_MODELS,
   LAYOUT_REACTIONS,
   LAYOUT_VSUM_CIRCLE,
@@ -29,6 +30,8 @@ import {
   type ProjectState,
 } from './projectState';
 import { readViews as readViewList, sameViews, type ViewInput, type ViewState } from './viewState';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
+import { metaModelGroupsEqual, sanitizeMetaModelGroups } from '../utils/metaModelGroupStorage';
 import { readUmlEntries, type UmlEntries } from './umlEntries';
 import { writeUmlChanges } from './umlEntryChanges';
 import type { UMLModel } from '../utils/ecoreToUml';
@@ -449,6 +452,14 @@ export class ProjectDocument {
   }
 
   /**
+   * Sets the shared meta model groups; only written if they differ. Grouping is how the canvas is
+   * looked at, not a change of the project, so undo doesn't take it back.
+   */
+  setMetaModelGroups(groups: MetaModelGroup[]): void {
+    this.write('change the meta model groups', () => this.writeMetaModelGroups(groups), { undoable: false });
+  }
+
+  /**
    * Reports what other users (and the server) change, as what differs from before, together with
    * the whole state it leads to. The user's own changes aren't reported. Returns the state at this
    * moment, which the first changes are relative to, and a function that stops listening.
@@ -498,6 +509,13 @@ export class ProjectDocument {
     const current = positions.get(key) as Position | undefined;
     if (current?.x !== position.x || current?.y !== position.y) {
       positions.set(key, { x: position.x, y: position.y });
+    }
+  }
+
+  private writeMetaModelGroups(groups: MetaModelGroup[]): void {
+    const current = readProjectState(this.doc).metaModelGroups;
+    if (current === undefined || !metaModelGroupsEqual(current, groups)) {
+      this.doc.getMap(LAYOUT).set(LAYOUT_META_MODEL_GROUPS, sanitizeMetaModelGroups(groups));
     }
   }
 

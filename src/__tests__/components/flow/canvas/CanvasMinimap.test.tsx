@@ -93,4 +93,37 @@ describe('CanvasMinimap', () => {
     const points = poly?.getAttribute('points') ?? '';
     expect(points.split(' ').length).toBeGreaterThan(2);
   });
+
+  it('draws dependency edges as faint lines without an arrowhead', () => {
+    const { container } = renderMinimap(
+      [
+        { id: 'a', type: 'ecoreFile', position: { x: 0, y: 0 }, data: { fileName: 'a.ecore' } } as Node,
+        { id: 'b', type: 'ecoreFile', position: { x: 500, y: 0 }, data: { fileName: 'b.ecore' } } as Node,
+      ],
+      [{ id: 'dependency:a->b', source: 'a', target: 'b', type: 'dependency' }],
+    );
+
+    const line = container.querySelector('polyline[data-edge="dependency:a->b"]');
+    expect(line).toHaveAttribute('data-dependency', 'true');
+    expect(line).toHaveAttribute('stroke', '#cbd5e1');
+    expect(container.querySelector('polygon')).toBeNull();
+  });
+
+  it('draws a collapsed meta model group as three stacked cards', () => {
+    const { container } = renderMinimap([
+      { id: 'pcm', type: 'ecoreFile', position: { x: 0, y: 0 }, hidden: true, data: { fileName: 'pcm.ecore' } } as Node,
+      {
+        id: 'metamodel-group:g1',
+        type: 'metaModelGroup',
+        position: { x: 0, y: -12 },
+        width: 130,
+        height: 138,
+        data: { fileName: 'pcm.ecore' },
+      } as Node,
+    ]);
+
+    const group = container.querySelector('g[data-kind="metaModelGroup"]');
+    expect(group?.querySelectorAll('rect')).toHaveLength(3);
+    expect(container.querySelector('rect[data-kind="ecoreFile"]')).toBeNull();
+  });
 });

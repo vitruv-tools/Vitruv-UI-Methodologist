@@ -160,6 +160,28 @@ describe('EcoreFileBox (real) – handleConnectionStartWrapper', () => {
   });
 });
 
+describe('EcoreFileBox (real) – group by hand', () => {
+  const openMenu = (overrides: Record<string, unknown> = {}) => {
+    render(<RealEcoreFileBox {...baseNodeProps} data={{ ...baseData, ...overrides }} />);
+    fireEvent.contextMenu(screen.getByRole('button', { name: /flower metamodel/i }));
+  };
+
+  it('groups the selected meta models from the menu of one of them', () => {
+    const onGroup = vi.fn();
+    openMenu({ groupSelection: { count: 3, onGroup } });
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Group 3 metamodels' }));
+
+    expect(onGroup).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('has no Group item unless several meta models are selected', () => {
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: /^Group/ })).toBeNull();
+  });
+});
+
 describe('EcoreFileBox (real) – rename', () => {
   afterEach(() => vi.clearAllMocks());
 

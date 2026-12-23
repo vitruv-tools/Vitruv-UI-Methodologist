@@ -2,6 +2,7 @@ import { computeInitialCircle } from '../hooks/useCircleContainment';
 import type { Position, VsumCircle } from './document';
 import type { ProjectDocument, UndoHistory } from './projectDocument';
 import type { ViewInput, ViewState } from './viewState';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
 import {
   diffProjectState,
   isSameDeletedState,
@@ -294,6 +295,15 @@ export class CanvasSync {
     }, SEED_CONFIRM_MS);
   }
 
+  /** Writes the meta model groups the user changed into the document, so the others see them (#794). */
+  pushMetaModelGroups(groups: MetaModelGroup[]): void {
+    if (this.stopped || this.known === undefined) {
+      return;
+    }
+    this.project.setMetaModelGroups(groups);
+    this.known = { ...this.known, metaModelGroups: this.project.read().metaModelGroups };
+  }
+
   /** The user deleted a metamodel from the canvas. */
   removeModel(sourceId: number): void {
     this.removeModels([sourceId]);
@@ -518,6 +528,7 @@ export type CanvasCollaboration = Pick<
   | 'pushReactionLayout'
   | 'pushVsumCircle'
   | 'seedVsumCircle'
+  | 'pushMetaModelGroups'
   | 'removeModels'
   | 'removeRelation'
   | 'readViews'

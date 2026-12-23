@@ -29,6 +29,7 @@ function fakeCanvas(nodes: Node[] = [], snapshot = { metaModelIds: [] as number[
     removeReactionRelation: vi.fn((s: number, t: number) => { calls.push(`remove relation ${s}->${t}`); }),
     setVsumCircle: vi.fn(),
     setDeletedMetaModels: vi.fn(() => { calls.push('deleted'); }),
+    replaceMetaModelGroups: vi.fn(() => { calls.push('groups'); }),
   };
   return { handle, calls };
 }
@@ -234,3 +235,26 @@ describe('showing what is deleted', () => {
     expect(() => t.port.showDeleted({ models: new Map(), relations: new Map() })).not.toThrow();
   });
 });
+
+describe('meta model groups', () => {
+  const NO_CHANGES = {
+    addedModels: [], removedModels: [], renamedModels: [], movedModels: [], copiedModels: [],
+    upsertedRelations: [], removedRelations: [], reactionLayout: undefined, vsumCircle: undefined,
+  };
+
+  it('shows the groups other users changed on the canvas', async () => {
+    const { port: p, canvas } = port();
+    const groups = [{ id: 'g1', primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true }];
+
+    await p.apply({ ...NO_CHANGES, metaModelGroups: groups });
+    await p.apply(NO_CHANGES);
+
+    expect(canvas.handle.replaceMetaModelGroups).toHaveBeenCalledTimes(1);
+    expect(canvas.handle.replaceMetaModelGroups).toHaveBeenCalledWith(groups);
+  });
+
+  it('does not report groups of the canvas: it only takes the document\'s', () => {
+    expect(port().port.read()).not.toHaveProperty('metaModelGroups');
+  });
+});
+

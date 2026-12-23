@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { ShareProjectModal } from '../components/ui/ShareProjectModal';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -99,6 +99,9 @@ import {
 } from '../utils/workspaceSnapshotUtils';
 import { downloadBlobAsFile } from '../utils/downloadFile';
 import { syncVsumWorkspaceChanges } from '../utils/vsumSyncSave';
+import { metaModelGroupsFromLayout, saveMetaModelGroups } from '../utils/metaModelGroupStorage';
+import { createMetaModelGroupAutoSave } from '../utils/metaModelGroupAutoSave';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
 import { canvasCollaborationProps, sharedPublishStatus, sharedRuleSets, shownLoadState, umlPanelCollaboration } from '../collaboration/canvasCollaborationProps';
 import {
   ACCESS_REVOKED_MESSAGE,
@@ -121,8 +124,27 @@ import {
   fetchLibraryDrawerModels,
   metaModelToDrawerModel,
 } from '../utils/canvasModelLibrary';
+import { autoGroupOf, describeLibraryImport, planLibraryImport } from '../utils/libraryImportPlan';
 
 const CHECK_BUILD_FAILED = 'Build check failed.';
+
+/** Adds a library meta model with the given Ecore content to the canvas of the open project. */
+function dispatchDrawerModelToWorkspace(model: DrawerModel, fileContent: string): void {
+  globalThis.dispatchEvent(new CustomEvent('vitruv.addFileToWorkspace', {
+    detail: {
+      fileContent,
+      fileName: `${appendMetaModelVersion(model.name, model.version)}.ecore`,
+      displayName: model.name,
+      version: model.version,
+      domain: model.domain,
+      metaModelId: model.id,
+      // sync-changes looks up reaction files by this catalog id.
+      metaModelSourceId: model.sourceId ?? model.id,
+      ecoreFileId: model.ecoreFileId,
+      genModelFileId: model.genModelFileId,
+    },
+  }));
+}
 
 function isStaleTabLoad(forInstanceId: string | undefined, activeInstanceId: string | null): boolean {
   return Boolean(forInstanceId && activeInstanceId !== forInstanceId);
@@ -492,6 +514,21 @@ export const CanvasPage: React.FC = () => {
 
   const activeTab = openTabs.find(t => t.instanceId === activeInstanceId);
   const activeProjectId = activeTab?.projectId ?? (id ? Number(id) : undefined);
+
+  // Without collaboration, every change of the groups is saved right away (#794); with it, the
+  // collaboration server saves the groups the canvas shares.
+  const showPopupErrorRef = useRef(showPopupError);
+  showPopupErrorRef.current = showPopupError;
+  const autoSaveMetaModelGroups = useMemo(
+    () =>
+      createMetaModelGroupAutoSave(
+        async (projectId, groups) => {
+          await apiService.updateVsumMetaModelGroups(projectId, groups);
+        },
+        error => showPopupErrorRef.current(error, 'The meta model groups could not be saved.'),
+      ),
+    [],
+  );
   const [projectLoadState, setProjectLoadState] = useState<CanvasProjectLoadState>({ status: 'loading' });
 
   const navAccess = React.useMemo(() => {
@@ -558,6 +595,17 @@ export const CanvasPage: React.FC = () => {
     resolveMetaModel: resolveSharedMetaModel,
   });
   const collaborative = collaboration.enabled;
+  const collaborativeRef = useRef(collaborative);
+  collaborativeRef.current = collaborative;
+  const handleMetaModelGroupsChange = useCallback(
+    (groups: MetaModelGroup[]) => {
+      if (collaborativeRef.current) return;
+      if (activeProjectId !== undefined && Number.isFinite(activeProjectId)) {
+        void autoSaveMetaModelGroups(activeProjectId, groups);
+      }
+    },
+    [activeProjectId, autoSaveMetaModelGroups],
+  );
   const collaborationStatus = collaborationStatusProps(collaboration);
   const shownState = shownLoadState(collaboration, projectLoadState);
 
@@ -1168,6 +1216,14 @@ export const CanvasPage: React.FC = () => {
       setProjectLoadState({ status: 'hydrating' });
 
       const details: VsumDetails = response.data;
+      // The groups saved in the project's V-SUM layout replace the ones kept in this browser (#794).
+      // With collaboration, the shared document has the newest groups and the canvas takes them from
+      // there, so the saved ones, which may be older, are only kept for the next visit.
+      const savedGroups = metaModelGroupsFromLayout(details.layout);
+      if (savedGroups !== undefined) {
+        saveMetaModelGroups(vsumId, savedGroups);
+        if (!collaborativeRef.current) flowCanvasRef.current?.replaceMetaModelGroups?.(savedGroups);
+      }
       setVsumName(details.name);
       updateTabName(vsumId, details.name);
       setDrawerModels((details.metaModels || []).map(m => metaModelToDrawerModel(m, true)));
@@ -1370,29 +1426,34 @@ export const CanvasPage: React.FC = () => {
 
   // ── Add model from drawer ─────────────────────────────────────────────────
 
+  // Adds the meta model together with the library meta models its Ecore file depends on (#791).
+  // All files are loaded before anything is added, so a failed download adds nothing.
   const handleAddModel = useCallback(async (model: DrawerModel) => {
     if (isViewOnly) return;
     if (!model.ecoreFileId) return;
     try {
-      const fileContent = await apiService.getFile(model.ecoreFileId);
-      globalThis.dispatchEvent(new CustomEvent('vitruv.addFileToWorkspace', {
-        detail: {
-          fileContent,
-          fileName: `${appendMetaModelVersion(model.name, model.version)}.ecore`,
-          displayName: model.name,
-          version: model.version,
-          domain: model.domain,
-          metaModelId: model.id,
-          // sync-changes looks up reaction files by this catalog id.
-          metaModelSourceId: model.sourceId ?? model.id,
-          ecoreFileId: model.ecoreFileId,
-          genModelFileId: model.genModelFileId,
-        },
-      }));
+      const plan = await planLibraryImport(model, activeProjectId, id =>
+        (flowCanvasRef.current?.getNodes?.() ?? []).some((node: Node) =>
+          node.type === 'ecoreFile'
+          && (node.data?.metaModelId === id || node.data?.metaModelSourceId === id)));
+      const planned = plan.models.filter(candidate => candidate.ecoreFileId);
+      const contents = await Promise.all(planned.map(candidate => apiService.getFile(candidate.ecoreFileId!)));
+      planned.forEach((candidate, index) => dispatchDrawerModelToWorkspace(candidate, contents[index]));
+      // Many dependencies are collapsed into one group with the meta model (#794).
+      const autoGroup = autoGroupOf(model, plan);
+      const groupId = autoGroup
+        ? flowCanvasRef.current?.groupLibraryMetaModels?.(autoGroup.primaryLibraryId, autoGroup.memberLibraryIds)
+        : undefined;
+      const notice = describeLibraryImport(model, plan, Boolean(groupId));
+      if (notice) {
+        showPopup(notice.message, notice.type, notice.details, groupId
+          ? { label: 'Expand', onClick: () => flowCanvasRef.current?.setMetaModelGroupCollapsed?.(groupId, false) }
+          : undefined);
+      }
     } catch (e) {
       console.error('Failed to add model:', e);
     }
-  }, [isViewOnly]);
+  }, [isViewOnly, activeProjectId, showPopup]);
 
   const handleRenameProjectMetaModel = useCallback(async (model: DrawerModel, name: string) => {
     if (!activeProjectId) throw new Error('No project is open.');
@@ -1803,6 +1864,7 @@ export const CanvasPage: React.FC = () => {
         initialLocked={activeInstanceId ? sessionsRef.current.get(activeInstanceId)?.locked : undefined}
         vsumId={activeProjectId?.toString()}
         {...canvasProps}
+        onMetaModelGroupsChange={handleMetaModelGroupsChange}
         awareness={collaboration.connection?.awareness ?? null}
         cursorName={cursorDisplayName({ givenName: user?.givenName, familyName: user?.familyName, username: user?.username })}
         canvasMode={canvasMode}

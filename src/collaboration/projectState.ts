@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import {
   LAYOUT,
+  LAYOUT_META_MODEL_GROUPS,
   LAYOUT_META_MODELS,
   LAYOUT_REACTIONS,
   LAYOUT_VSUM_CIRCLE,
@@ -12,6 +13,8 @@ import {
   type RelationFields,
   type VsumCircle,
 } from './document';
+import type { MetaModelGroup } from '../utils/metaModelGroups';
+import { metaModelGroupsEqual, metaModelGroupsFromLayout } from '../utils/metaModelGroupStorage';
 
 /** A metamodel of the project as the document has it. */
 export interface ModelState {
@@ -52,6 +55,8 @@ export interface ProjectState {
   reactionLayout: Record<string, unknown>;
   /** The shared VSUM circle; `null` if the document has none (yet). */
   vsumCircle: VsumCircle | null;
+  /** The shared meta model groups; missing if the document has none (yet), and on the canvas. */
+  metaModelGroups?: MetaModelGroup[];
 }
 
 /** A soft-deleted metamodel, which the canvas shows greyed out until it is restored or deleted for good. */
@@ -104,6 +109,8 @@ export interface ProjectChanges {
   reactionLayout: Record<string, unknown> | undefined;
   /** The new VSUM circle if it changed, otherwise `undefined`. A circle that is removed isn't a change. */
   vsumCircle: VsumCircle | undefined;
+  /** The new meta model groups if they changed, otherwise `undefined`. */
+  metaModelGroups?: MetaModelGroup[];
 }
 
 /** The key of the relation from one metamodel to another. */
@@ -121,7 +128,8 @@ export function hasChanges(changes: ProjectChanges): boolean {
     changes.upsertedRelations.length > 0 ||
     changes.removedRelations.length > 0 ||
     changes.reactionLayout !== undefined ||
-    changes.vsumCircle !== undefined
+    changes.vsumCircle !== undefined ||
+    changes.metaModelGroups !== undefined
   );
 }
 
@@ -139,7 +147,13 @@ export function readProjectState(doc: Y.Doc): ProjectState {
     relations: readRelations(doc, models),
     reactionLayout: reactions instanceof Y.Map ? (reactions.toJSON() as Record<string, unknown>) : {},
     vsumCircle: toVsumCircle(layout.get(LAYOUT_VSUM_CIRCLE)),
+    ...readMetaModelGroups(layout),
   };
+}
+
+function readMetaModelGroups(layout: Y.Map<unknown>): Pick<ProjectState, 'metaModelGroups'> {
+  const groups = metaModelGroupsFromLayout({ [LAYOUT_META_MODEL_GROUPS]: layout.get(LAYOUT_META_MODEL_GROUPS) });
+  return groups === undefined ? {} : { metaModelGroups: groups };
 }
 
 function readModels(doc: Y.Doc, positions: unknown): Map<number, ModelState> {
@@ -352,7 +366,17 @@ export function diffProjectState(
       canonicalJson(previous.reactionLayout) === canonicalJson(next.reactionLayout) ? undefined : next.reactionLayout,
     vsumCircle:
       next.vsumCircle === null || isSameVsumCircle(previous.vsumCircle, next.vsumCircle) ? undefined : next.vsumCircle,
+    ...diffMetaModelGroups(previous.metaModelGroups, next.metaModelGroups),
   };
+}
+
+/** Groups that are missing in `next` (e.g. on the canvas, which doesn't report them) aren't a change. */
+function diffMetaModelGroups(
+  previous: MetaModelGroup[] | undefined,
+  next: MetaModelGroup[] | undefined,
+): Pick<ProjectChanges, 'metaModelGroups'> {
+  if (next === undefined || (previous !== undefined && metaModelGroupsEqual(previous, next))) return {};
+  return { metaModelGroups: next };
 }
 
 function diffModels(

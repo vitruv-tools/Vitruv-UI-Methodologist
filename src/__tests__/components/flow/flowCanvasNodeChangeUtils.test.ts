@@ -1,6 +1,7 @@
 import { Edge, Node } from 'reactflow';
 import {
   applyNodeChangesToSnapshot,
+  clampNodeChanges,
   clearUmlCustomControlPoints,
   collectNodeFollowChanges,
   getNodeDragFlags,
@@ -212,3 +213,24 @@ describe('renameEcoreFileNode', () => {
     expect(renameEcoreFileNode(nodes, 'missing', 'New')[0].data.fileName).toBe('Old.ecore');
   });
 });
+
+describe('clampNodeChanges', () => {
+  const box = (id: string, x: number, y = 0): Node => ({ id, type: 'ecoreFile', position: { x, y }, data: {} });
+  const move = (id: string, x: number, y = 0) => ({ id, type: 'position', position: { x, y }, dragging: true });
+  const ctx = (nodes: Node[]) => ({ circleVisible: false, circle: { cx: 0, cy: 0, r: 1 }, nodes });
+
+  it('keeps a box where it is when it would overlap a box that stays put', () => {
+    const nodes = [box('a', 0), box('b', 2000)];
+
+    expect(clampNodeChanges([move('a', 1990)], ctx(nodes))[0].position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('lets boxes that move together pass each other, like the members of a moved group stack', () => {
+    const nodes = [box('a', 0), box('b', 400)];
+
+    const changes = clampNodeChanges([move('a', 50), move('b', 450)], ctx(nodes));
+
+    expect(changes.map(change => change.position)).toEqual([{ x: 50, y: 0 }, { x: 450, y: 0 }]);
+  });
+});
+

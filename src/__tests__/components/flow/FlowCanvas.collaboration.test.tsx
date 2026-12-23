@@ -113,6 +113,7 @@ function collaborationMock() {
     pushReactionLayout: vi.fn(),
     pushVsumCircle: vi.fn(),
     seedVsumCircle: vi.fn(),
+    pushMetaModelGroups: vi.fn(),
     removeModels: vi.fn(),
     removeRelation: vi.fn(),
     restoreModel: vi.fn(),
@@ -253,6 +254,68 @@ describe('showing the changes of other users', () => {
     });
 
     expect(ref.current.getNodes().find((n: Node) => n.id === 'ecore-4').position).not.toEqual({ x: 100, y: 0 });
+  });
+});
+
+describe('meta model groups', () => {
+  afterEach(() => localStorage.clear());
+
+  it('are shared with the project, and the canvas takes over the groups of others without sending them back', () => {
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration, vsumId: '42' });
+
+    let groupId: string | undefined;
+    act(() => { groupId = ref.current.groupLibraryMetaModels(1, [1, 2]); });
+
+    expect(collaboration.pushMetaModelGroups).toHaveBeenCalledTimes(1);
+    expect(collaboration.pushMetaModelGroups.mock.calls[0][0]).toEqual([
+      { id: groupId, primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true },
+    ]);
+
+    act(() => ref.current.replaceMetaModelGroups([]));
+    expect(collaboration.pushMetaModelGroups).toHaveBeenCalledTimes(1);
+  });
+
+  it('are handed to the page to be saved right away when there is no collaboration, but not by a viewer', () => {
+    const onMetaModelGroupsChange = vi.fn();
+    const { ref } = renderCanvas({ vsumId: '42', onMetaModelGroupsChange });
+    act(() => { ref.current.groupLibraryMetaModels(1, [1, 2]); });
+    expect(onMetaModelGroupsChange).toHaveBeenCalledTimes(1);
+
+    const viewerChange = vi.fn();
+    const viewer = renderCanvas({ vsumId: '43', readOnly: true, onMetaModelGroupsChange: viewerChange });
+    act(() => { viewer.ref.current.groupLibraryMetaModels(1, [1, 2]); });
+    expect(viewerChange).not.toHaveBeenCalled();
+  });
+
+  it('are not handed to the page when they are shared through the project', () => {
+    const onMetaModelGroupsChange = vi.fn();
+    const { ref } = renderCanvas({ collaboration: collaborationMock(), vsumId: '42', onMetaModelGroupsChange });
+    act(() => { ref.current.groupLibraryMetaModels(1, [1, 2]); });
+    expect(onMetaModelGroupsChange).not.toHaveBeenCalled();
+  });
+
+  it('get boxes of their own when added at once, as with a meta model and its dependencies', () => {
+    const { ref } = renderCanvas({ vsumId: '42' });
+
+    act(() => {
+      for (const id of [11, 12, 13]) {
+        ref.current.addEcoreFile(`M${id}.ecore`, `<ecore:EPackage name="m${id}"/>`, { metaModelId: id, metaModelSourceId: id });
+      }
+    });
+
+    const positions = ['ecore-11', 'ecore-12', 'ecore-13']
+      .map(id => ref.current.getNodes().find((n: Node) => n.id === id).position);
+    expect(new Set(positions.map(p => `${p.x},${p.y}`)).size).toBe(3);
+  });
+
+  it('are not written into the project by a viewer', () => {
+    const collaboration = collaborationMock();
+    const { ref } = renderCanvas({ collaboration, vsumId: '42', readOnly: true });
+
+    act(() => { ref.current.groupLibraryMetaModels(1, [1, 2]); });
+
+    expect(collaboration.pushMetaModelGroups).not.toHaveBeenCalled();
   });
 });
 

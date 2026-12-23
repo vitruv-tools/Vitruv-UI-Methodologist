@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { CanvasSync, SEED_CONFIRM_MS, type CanvasPort } from '../../collaboration/canvasSync';
-import { LAYOUT, LAYOUT_VSUM_CIRCLE, type VsumCircle } from '../../collaboration/document';
+import { LAYOUT, LAYOUT_META_MODEL_GROUPS, LAYOUT_VSUM_CIRCLE, type VsumCircle } from '../../collaboration/document';
+import type { MetaModelGroup } from '../../utils/metaModelGroups';
 import { ProjectDocument } from '../../collaboration/projectDocument';
 import { pairKey, type DeletedState, type ProjectChanges, type ProjectState } from '../../collaboration/projectState';
 import { buildDocument, copyOf, saveCopy, sync } from './testDocuments';
@@ -40,7 +41,11 @@ class FakeCanvas implements CanvasPort {
     for (const { sourceId, targetId } of changes.removedRelations) this.state.relations.delete(pairKey(sourceId, targetId));
     if (changes.reactionLayout) this.state.reactionLayout = changes.reactionLayout;
     if (changes.vsumCircle) this.circles.push([changes.vsumCircle, true]);
+    if (changes.metaModelGroups) this.groups.push(changes.metaModelGroups);
   }
+
+  /** The meta model groups it was told to show. */
+  groups: MetaModelGroup[][] = [];
 
   showVsumCircle(circle: VsumCircle, confirmed: boolean): void {
     this.circles.push([circle, confirmed]);
@@ -677,6 +682,40 @@ describe('the VSUM circle', () => {
     await theirs.canvasSync.whenIdle();
 
     expect(theirs.canvas.circles.at(-1)).toEqual([{ ...CIRCLE, r: 500 }, true]);
+  });
+});
+
+describe('meta model groups', () => {
+  const GROUP: MetaModelGroup = { id: 'g1', primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true };
+
+  it('are shown when it starts, as the server loads them from the stored layout', async () => {
+    const server = serverDocument();
+    server.getMap(LAYOUT).set(LAYOUT_META_MODEL_GROUPS, [GROUP]);
+
+    const c = await started(client(server));
+
+    expect(c.canvas.groups).toEqual([[GROUP]]);
+  });
+
+  it('a change reaches other users, and is kept in the layout the server writes back', async () => {
+    const server = serverDocument();
+    const mine = await started(client(server));
+    const theirs = await started(client(server));
+
+    mine.canvasSync.pushMetaModelGroups([GROUP]);
+    sync(mine.doc, theirs.doc);
+    await theirs.canvasSync.whenIdle();
+
+    expect(theirs.canvas.groups.at(-1)).toEqual([GROUP]);
+    expect(mine.doc.getMap(LAYOUT).toJSON()[LAYOUT_META_MODEL_GROUPS]).toEqual([GROUP]);
+    expect(mine.canvas.groups).toEqual([]);
+  });
+
+  it('are not taken back by undo', async () => {
+    const mine = await started();
+    mine.canvasSync.pushMetaModelGroups([GROUP]);
+
+    expect(mine.canvasSync.history().canUndo).toBe(false);
   });
 });
 

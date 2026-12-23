@@ -37,11 +37,15 @@ vi.mock('../../components/ui/ToastProvider', async () => ({
   useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn(), showInfo: vi.fn() }),
 }));
 
+const mockReplacedGroups: unknown[] = [];
+let mockCanvasProps: any;
+
 vi.mock('../../components/flow/FlowCanvas', async () => {
   const React = (await import('react'));
   return {
     // Holds its own models like the real canvas, so a replaced canvas starts empty.
     FlowCanvas: React.forwardRef((props: any, ref: any) => {
+      mockCanvasProps = props;
       const [nodes, setNodes] = React.useState([]);
       const [viewport, setViewport] = React.useState(props.initialViewport ?? { x: 0, y: 0, zoom: 1 });
       const [locked, setLocked] = React.useState(props.initialLocked ?? false);
@@ -64,6 +68,7 @@ vi.mock('../../components/flow/FlowCanvas', async () => {
           metaModelIds: [],
           metaModelRelationRequests: [],
         })),
+        replaceMetaModelGroups: (groups: unknown) => mockReplacedGroups.push(groups),
         fitUmlView: vi.fn(),
         openSelectedReactionEditor: vi.fn(() => false),
         openReactionFileAt: mockOpenReactionFileAt,
@@ -121,6 +126,7 @@ vi.mock('../../services/api', () => ({
     renameVsum: vi.fn(),
     deleteMetaModel: vi.fn(),
     syncVsumChanges: vi.fn(),
+    updateVsumMetaModelGroups: vi.fn(),
   },
 }));
 
@@ -307,6 +313,41 @@ describe('CanvasPage save shortcut', () => {
 
     expect(notPrevented).toBe(false);
     await waitFor(() => expect(apiService.syncVsumChanges).toHaveBeenCalledTimes(1));
+  });
+
+  it('takes the groups of the V-SUM layout (#794)', async () => {
+    const saved = { id: 'g1', primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true };
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: { ...vsumDetails(10, 'Project A').data, layout: { metaModelGroups: [saved], other: 'kept' } },
+    });
+    try {
+      render(<CanvasPage />);
+      await waitForProject('Project A');
+
+      expect(JSON.parse(localStorage.getItem('vitruv.vsum.layout.v1.10.groups') ?? '[]')).toEqual([saved]);
+      expect(mockReplacedGroups.at(-1)).toEqual([saved]);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('saves the meta model groups as soon as the user changes them, without Save (#794)', async () => {
+    const group = { id: 'g1', primaryKey: 'mm:1', memberKeys: ['mm:1', 'mm:2'], collapsed: true };
+    (apiService.getVsumDetails as Mock).mockResolvedValue({
+      data: { ...vsumDetails(10, 'Project A').data, layout: { other: 'kept' } },
+    });
+    (apiService.updateVsumMetaModelGroups as Mock).mockResolvedValue({});
+    try {
+      render(<CanvasPage />);
+      await waitForProject('Project A');
+
+      act(() => mockCanvasProps.onMetaModelGroupsChange([group]));
+
+      await waitFor(() => expect(apiService.updateVsumMetaModelGroups).toHaveBeenCalledWith(10, [group]));
+      expect(apiService.syncVsumChanges).not.toHaveBeenCalled();
+    } finally {
+      localStorage.clear();
+    }
   });
 
   it('leaves Cmd+S to an open editor or dialog', async () => {
