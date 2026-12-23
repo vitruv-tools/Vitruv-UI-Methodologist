@@ -119,6 +119,18 @@ export interface UMLRelationLineProps {
   problem?: boolean;
 }
 
+function relationStrokeColor(problem: boolean, faded: boolean, state: UmlRelationEdgeState): string {
+  if (problem) return '#dc2626';
+  if (faded) return '#9ca3af';
+  return UML_RELATION_EDGE_COLORS[state];
+}
+
+function relationOpacity(dimmed: boolean, faded: boolean): number {
+  if (dimmed) return 0.15;
+  if (faded) return 0.55;
+  return 1;
+}
+
 export const UMLRelationLine = ({
   rel,
   points,
@@ -129,7 +141,7 @@ export const UMLRelationLine = ({
   faded = false,
   problem = false,
 }: UMLRelationLineProps) => {
-  const strokeColor = problem ? '#dc2626' : faded ? '#9ca3af' : UML_RELATION_EDGE_COLORS[state];
+  const strokeColor = relationStrokeColor(problem, faded, state);
   const strokeWidth = UML_RELATION_EDGE_WIDTHS[state];
   const haloPath = bridgedPolylinePathD(points, bridges);
   const { x: midpointX, y: midpointY } = polylineMidpoint(points);
@@ -139,7 +151,7 @@ export const UMLRelationLine = ({
       data-rel-line
       data-testid="uml-relation-line"
       data-rel-dimmed={dimmed || undefined}
-      opacity={dimmed ? 0.15 : faded ? 0.55 : 1}
+      opacity={relationOpacity(dimmed, faded)}
       style={{ pointerEvents: 'none' }}
     >
       <path

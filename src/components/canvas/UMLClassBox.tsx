@@ -39,8 +39,8 @@ import { UMLClassBoxOverview, UMLClassCollapseToggle } from './UMLClassBoxOvervi
 import {
   UmlDeletedBadge,
   UmlDeletedMenu,
-  UML_DELETED_FILL,
   umlDeletedBoxStyle,
+  umlDeletedClassCursor,
 } from './UmlDeletedActions';
 import type {
   UmlDiagramClass,
@@ -222,6 +222,36 @@ function handleClassBoxSelectClick(
     return;
   }
   onSelect(isAdditiveSelectionEvent(event));
+}
+
+type DeletedMenuState = { x: number; y: number; memberId?: string; name: string };
+
+function deletedClassMenuProps(
+  cls: UmlDiagramClass,
+  deletedActions: UMLClassBoxProps['deletedActions'],
+  boxInteractionProps: ReturnType<typeof getClassBoxInteractionProps>,
+  setDeletedMenu: (menu: DeletedMenuState) => void,
+): Pick<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onKeyDown' | 'role' | 'tabIndex'> {
+  const openMenu = (x: number, y: number) => {
+    if (!cls.deleted || !deletedActions) return;
+    setDeletedMenu({ x, y, name: cls.name });
+  };
+  return {
+    ...boxInteractionProps,
+    ...(cls.deleted && deletedActions ? { role: 'button', tabIndex: 0 } : {}),
+    onClick: event => {
+      boxInteractionProps.onClick?.(event);
+      openMenu(event.clientX, event.clientY);
+    },
+    onKeyDown: event => {
+      boxInteractionProps.onKeyDown?.(event);
+      if (!cls.deleted || !deletedActions) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      openMenu(rect.right, rect.top);
+    },
+  };
 }
 
 function getClassBoxInteractionProps(params: {
@@ -767,7 +797,7 @@ export const UMLClassBox = ({
       height: isEditingBox ? undefined : boxHeight,
     }),
     ...umlDeletedBoxStyle(cls.deleted),
-    ...(cls.deleted ? { background: UML_DELETED_FILL, cursor: deletedActions ? 'pointer' : 'default' } : {}),
+    ...umlDeletedClassCursor(cls.deleted, Boolean(deletedActions)),
   };
   const boxAriaLabel = getClassBoxAriaLabel(
     cls,
@@ -824,11 +854,7 @@ export const UMLClassBox = ({
         data-classbox
         {...boxInteractionProps}
         style={boxStyle}
-        onClick={event => {
-          boxInteractionProps.onClick?.(event);
-          if (!cls.deleted || !deletedActions) return;
-          setDeletedMenu({ x: event.clientX, y: event.clientY, name: cls.name });
-        }}
+        {...deletedClassMenuProps(cls, deletedActions, boxInteractionProps, setDeletedMenu)}
       >
         {cls.deleted && <UmlDeletedBadge />}
         {overviewTier && boxHeight !== undefined ? (
@@ -880,7 +906,7 @@ export const UMLClassBox = ({
                 onStartEditAttr(attr.id);
               }}
               onDeletedClick={deletedActions && attr.deleted && !cls.deleted
-                ? event => setDeletedMenu({ x: event.clientX, y: event.clientY, memberId: attr.id, name: attr.name })
+                ? point => setDeletedMenu({ x: point.clientX, y: point.clientY, memberId: attr.id, name: attr.name })
                 : undefined}
               onSave={(name, type, visibility, documentation) => onSaveAttr(
                 attr.id,
@@ -932,7 +958,7 @@ export const UMLClassBox = ({
                 onStartEditOp(op.id);
               }}
               onDeletedClick={deletedActions && op.deleted && !cls.deleted
-                ? event => setDeletedMenu({ x: event.clientX, y: event.clientY, memberId: op.id, name: op.name })
+                ? point => setDeletedMenu({ x: point.clientX, y: point.clientY, memberId: op.id, name: op.name })
                 : undefined}
               onSave={(name, returnType, visibility, documentation) => onSaveOp(
                 op.id,

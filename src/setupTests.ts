@@ -62,7 +62,7 @@ Storage.prototype.getItem = function getItem(key: string) {
   const store = memoryStore(this);
   if (!store) return nativeStorage.getItem.call(this, key);
   const value = store.get(String(key));
-  return value === undefined ? null : value;
+  return value ?? null;
 };
 Storage.prototype.setItem = function setItem(key: string, value: string) {
   const store = memoryStore(this);

@@ -176,7 +176,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     ),
   });
   // A shared diagram can only be edited while the document lets this user edit it.
-  const interactive = interactiveProp && (!shared || sharedView?.editable === true);
+  const interactive = umlPanelInteractive(interactiveProp, shared, sharedView?.editable);
   const classDetail = useUmlClassDetail(interactive);
   const { heightOf } = classDetail;
   const [originalEcore, setOriginalEcore] = useState(ecoreContent);
@@ -741,17 +741,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     name: string;
   } | null>(null);
   const [deletedRelMenu, setDeletedRelMenu] = useState<{ x: number; y: number; relId: string; name: string } | null>(null);
-  const deletedActions = shared && interactive ? {
-    onRestoreClass: (classId: string) => shared.project.restoreUmlClass(shared.sourceId, classId),
-    onRequestDeleteClass: (classId: string, name: string) => setPendingPermanentDelete({ kind: 'class', classId, name }),
-    onRestoreMember: (classId: string, memberId: string) => shared.project.restoreUmlMember(shared.sourceId, classId, memberId),
-    onRequestDeleteMember: (classId: string, memberId: string, name: string) => (
-      setPendingPermanentDelete({ kind: 'member', classId, memberId, name })
-    ),
-  } : undefined;
+  const deletedActions = umlDeletedActions(shared, interactive, setPendingPermanentDelete);
   const metaModelId = shared?.sourceId;
-  const localUmlPresence = useLocalUmlPresence(shared ? awareness : null, cursorName, metaModelId);
-  const remoteUmlPresence = useRemoteUmlPresence(shared ? awareness : null, metaModelId);
+  const panelAwareness = sharedAwareness(shared, awareness);
+  const localUmlPresence = useLocalUmlPresence(panelAwareness, cursorName, metaModelId);
+  const remoteUmlPresence = useRemoteUmlPresence(panelAwareness, metaModelId);
   const remoteByClass = useMemo(
     () => groupRemoteUmlEditing(remoteUmlPresence.editing),
     [remoteUmlPresence.editing],
@@ -768,9 +762,9 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     localUmlPresence.setEditing(localEditing);
   }, [localEditing, localUmlPresence]);
   const handleUmlPointerMove = useCallback((event: PointerEvent) => {
-    if (!shared || !awareness) return;
+    if (!panelAwareness) return;
     localUmlPresence.move(clientToDiagram(event.clientX, event.clientY));
-  }, [awareness, clientToDiagram, localUmlPresence, shared]);
+  }, [clientToDiagram, localUmlPresence, panelAwareness]);
   const handleUmlFocusCapture = useCallback((event: FocusEvent) => {
     setFocusedField(readUmlFieldTarget(event.target));
   }, []);
@@ -802,10 +796,10 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     <section
       ref={containerRef}
       aria-label="UML diagram canvas"
-      onPointerMove={shared && awareness ? handleUmlPointerMove : undefined}
-      onPointerLeave={shared && awareness ? localUmlPresence.leave : undefined}
-      onFocusCapture={shared && awareness ? handleUmlFocusCapture : undefined}
-      onBlurCapture={shared && awareness ? handleUmlBlurCapture : undefined}
+      onPointerMove={panelAwareness ? handleUmlPointerMove : undefined}
+      onPointerLeave={panelAwareness ? localUmlPresence.leave : undefined}
+      onFocusCapture={panelAwareness ? handleUmlFocusCapture : undefined}
+      onBlurCapture={panelAwareness ? handleUmlBlurCapture : undefined}
       style={{
         width: '100%', height: '100%',
         overflow: 'hidden', position: 'relative',
@@ -876,15 +870,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         hoveredRelationshipId={hoveredRelationshipId}
         onRelationshipClick={(relationshipId, event) => {
           handleRelationshipClick(relationshipId, event);
-          const rel = relationships.find(candidate => candidate.id === relationshipId);
-          if (rel?.deleted && deletedActions) {
-            setDeletedRelMenu({
-              x: event.clientX,
-              y: event.clientY,
-              relId: rel.id,
-              name: rel.label ?? 'connection',
-            });
-          }
+          openDeletedRelationshipMenu(relationships, relationshipId, event, deletedActions, setDeletedRelMenu);
         }}
         onRelationshipMouseEnter={handleRelationshipMouseEnter}
         onRelationshipMouseLeave={handleRelationshipMouseLeave}
@@ -930,12 +916,12 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       />
       {selectionBox && <UMLDiagramSelectionBox {...selectionBox} />}
       {saveMessage && <UMLDiagramSaveMessageBanner message={saveMessage} />}
-      {!saveMessage && sharedView?.problems.length ? <UMLDiagramReadOnlyBanner problems={sharedView.problems} /> : null}
+      {readOnlyProblemsBanner(saveMessage, sharedView?.problems)}
       {!saveMessage && layoutError && <UMLDiagramSaveMessageBanner message={layoutError} />}
       {interactive && multipleClassesSelected && (
         <UMLDiagramSelectionCountBanner count={selectedClassIds.length} />
       )}
-      {(interactive || Boolean(shared)) && validationIssues.length > 0 && (
+      {showValidationBanner(interactive, shared, validationIssues.length) && (
         <UMLDiagramValidationBanner
           issues={validationIssues}
           classPanelOpen={Boolean(selectedClass)}
@@ -966,7 +952,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
           remoteEditing={remoteUmlPresence.editing}
         />
       )}
-      {shared && awareness && (
+      {panelAwareness && (
         <RemoteCursors
           cursors={remoteUmlPresence.cursors}
           viewport={{ x: vx, y: vy, zoom: vscale }}
@@ -984,28 +970,123 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         onViewportChange={handleMinimapPan}
         getBoxHeight={groups.displayHeightOf}
       />
+      <UmlDiagramDeletedOverlays
+        shared={shared}
+        relationships={relationships}
+        deletedActions={deletedActions}
+        deletedRelMenu={deletedRelMenu}
+        pendingPermanentDelete={pendingPermanentDelete}
+        onCloseRelMenu={() => setDeletedRelMenu(null)}
+        onRequestPermanentDelete={setPendingPermanentDelete}
+        onCancelPermanentDelete={() => setPendingPermanentDelete(null)}
+      />
+    </section>
+  );
+});
+
+UMLDiagram.displayName = 'UMLDiagram';
+
+type PendingPermanentDelete = {
+  kind: 'class' | 'member';
+  classId: string;
+  memberId?: string;
+  name: string;
+};
+
+type DeletedRelMenu = { x: number; y: number; relId: string; name: string };
+
+function umlPanelInteractive(
+  interactiveProp: boolean,
+  shared: UmlSharedDocument | undefined,
+  editable: boolean | undefined,
+): boolean {
+  return interactiveProp && (!shared || editable === true);
+}
+
+function sharedAwareness(shared: UmlSharedDocument | undefined, awareness: Awareness | null): Awareness | null {
+  return shared ? awareness : null;
+}
+
+function umlDeletedActions(
+  shared: UmlSharedDocument | undefined,
+  interactive: boolean,
+  setPendingPermanentDelete: (pending: PendingPermanentDelete) => void,
+) {
+  if (!shared || !interactive) return undefined;
+  return {
+    onRestoreClass: (classId: string) => shared.project.restoreUmlClass(shared.sourceId, classId),
+    onRequestDeleteClass: (classId: string, name: string) => setPendingPermanentDelete({ kind: 'class', classId, name }),
+    onRestoreMember: (classId: string, memberId: string) => shared.project.restoreUmlMember(shared.sourceId, classId, memberId),
+    onRequestDeleteMember: (classId: string, memberId: string, name: string) => (
+      setPendingPermanentDelete({ kind: 'member', classId, memberId, name })
+    ),
+  };
+}
+
+function openDeletedRelationshipMenu(
+  relationships: UMLRelationship[],
+  relationshipId: string,
+  event: { clientX: number; clientY: number },
+  deletedActions: ReturnType<typeof umlDeletedActions>,
+  setDeletedRelMenu: (menu: DeletedRelMenu) => void,
+) {
+  const rel = relationships.find(candidate => candidate.id === relationshipId);
+  if (!rel?.deleted || !deletedActions) return;
+  setDeletedRelMenu({
+    x: event.clientX,
+    y: event.clientY,
+    relId: rel.id,
+    name: rel.label ?? 'connection',
+  });
+}
+
+function readOnlyProblemsBanner(saveMessage: string, problems: string[] | undefined) {
+  if (saveMessage || !problems?.length) return null;
+  return <UMLDiagramReadOnlyBanner problems={problems} />;
+}
+
+function showValidationBanner(
+  interactive: boolean,
+  shared: UmlSharedDocument | undefined,
+  issueCount: number,
+): boolean {
+  return (interactive || Boolean(shared)) && issueCount > 0;
+}
+
+function UmlDiagramDeletedOverlays({
+  shared,
+  relationships,
+  deletedActions,
+  deletedRelMenu,
+  pendingPermanentDelete,
+  onCloseRelMenu,
+  onRequestPermanentDelete,
+  onCancelPermanentDelete,
+}: Readonly<{
+  shared: UmlSharedDocument | undefined;
+  relationships: UMLRelationship[];
+  deletedActions: ReturnType<typeof umlDeletedActions>;
+  deletedRelMenu: DeletedRelMenu | null;
+  pendingPermanentDelete: PendingPermanentDelete | null;
+  onCloseRelMenu: () => void;
+  onRequestPermanentDelete: (pending: PendingPermanentDelete) => void;
+  onCancelPermanentDelete: () => void;
+}>) {
+  return (
+    <>
       {deletedRelMenu && deletedActions && (
         <UmlDeletedMenu
           name={deletedRelMenu.name}
           anchor={{ x: deletedRelMenu.x, y: deletedRelMenu.y }}
           actions={{
-            onRestore: () => {
-              const rel = relationships.find(candidate => candidate.id === deletedRelMenu.relId);
-              if (rel) shared?.project.restoreUmlMember(shared.sourceId, rel.sourceId, rel.id);
-            },
-            onRequestDeletePermanently: () => {
-              const rel = relationships.find(candidate => candidate.id === deletedRelMenu.relId);
-              if (rel) {
-                setPendingPermanentDelete({
-                  kind: 'member',
-                  classId: rel.sourceId,
-                  memberId: rel.id,
-                  name: rel.label ?? 'connection',
-                });
-              }
-            },
+            onRestore: () => restoreDeletedRelationship(shared, relationships, deletedRelMenu.relId),
+            onRequestDeletePermanently: () => requestPermanentRelationshipDelete(
+              relationships,
+              deletedRelMenu.relId,
+              onRequestPermanentDelete,
+            ),
           }}
-          onClose={() => setDeletedRelMenu(null)}
+          onClose={onCloseRelMenu}
         />
       )}
       <ConfirmDialog
@@ -1015,27 +1096,53 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         confirmText="Delete permanently"
         cancelText="Cancel"
         variant="danger"
-        onCancel={() => setPendingPermanentDelete(null)}
+        onCancel={onCancelPermanentDelete}
         onConfirm={() => {
-          if (pendingPermanentDelete && shared) {
-            if (pendingPermanentDelete.kind === 'class') {
-              shared.project.deleteUmlClassPermanently(shared.sourceId, pendingPermanentDelete.classId);
-            } else if (pendingPermanentDelete.memberId) {
-              shared.project.deleteUmlMemberPermanently(
-                shared.sourceId,
-                pendingPermanentDelete.classId,
-                pendingPermanentDelete.memberId,
-              );
-            }
-          }
-          setPendingPermanentDelete(null);
+          confirmPermanentDelete(shared, pendingPermanentDelete);
+          onCancelPermanentDelete();
         }}
       />
-    </section>
+    </>
   );
-});
+}
 
-UMLDiagram.displayName = 'UMLDiagram';
+function restoreDeletedRelationship(
+  shared: UmlSharedDocument | undefined,
+  relationships: UMLRelationship[],
+  relId: string,
+) {
+  const rel = relationships.find(candidate => candidate.id === relId);
+  if (rel && shared) shared.project.restoreUmlMember(shared.sourceId, rel.sourceId, rel.id);
+}
+
+function requestPermanentRelationshipDelete(
+  relationships: UMLRelationship[],
+  relId: string,
+  onRequestPermanentDelete: (pending: PendingPermanentDelete) => void,
+) {
+  const rel = relationships.find(candidate => candidate.id === relId);
+  if (!rel) return;
+  onRequestPermanentDelete({
+    kind: 'member',
+    classId: rel.sourceId,
+    memberId: rel.id,
+    name: rel.label ?? 'connection',
+  });
+}
+
+function confirmPermanentDelete(
+  shared: UmlSharedDocument | undefined,
+  pending: PendingPermanentDelete | null,
+) {
+  if (!pending || !shared) return;
+  if (pending.kind === 'class') {
+    shared.project.deleteUmlClassPermanently(shared.sourceId, pending.classId);
+    return;
+  }
+  if (pending.memberId) {
+    shared.project.deleteUmlMemberPermanently(shared.sourceId, pending.classId, pending.memberId);
+  }
+}
 
 function localUmlEditing({
   canEdit,

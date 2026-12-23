@@ -217,7 +217,7 @@ export function movedUmlPositions(known: UmlLayoutPositions, panel: UMLModel): M
   for (const cls of panel.classes) {
     if (!Number.isFinite(cls.x) || !Number.isFinite(cls.y)) continue;
     const current = known.get(cls.id);
-    if (current === undefined || current.x !== cls.x || current.y !== cls.y) {
+    if (current?.x !== cls.x || current?.y !== cls.y) {
       moved.set(cls.id, { x: cls.x, y: cls.y });
     }
   }

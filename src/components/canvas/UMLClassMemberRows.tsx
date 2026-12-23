@@ -249,6 +249,23 @@ const UmlMemberRowDisplay = ({
   </div>
 );
 
+function deletedMemberInteraction(
+  onDeletedClick: ((point: { clientX: number; clientY: number }) => void) | undefined,
+) {
+  if (!onDeletedClick) return {};
+  return {
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: (event: React.MouseEvent) => onDeletedClick(event),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      onDeletedClick({ clientX: rect.left, clientY: rect.bottom });
+    },
+  };
+}
+
 function getUmlAttributeEditState(
   editing: UmlDiagramEditState | null,
   attrId: string,
@@ -399,7 +416,7 @@ export interface UmlAttributeRowProps {
   onCancel: () => void;
   onDelete: () => void;
   onEditChange: (name: string, type: string, visibility: UMLVisibility, documentation?: string) => void;
-  onDeletedClick?: (event: React.MouseEvent) => void;
+  onDeletedClick?: (point: { clientX: number; clientY: number }) => void;
 }
 
 export const UmlAttributeRow = ({
@@ -445,7 +462,7 @@ export const UmlAttributeRow = ({
       data-uml-member={attr.id}
       data-uml-field="attribute"
       data-uml-deleted={attr.deleted || undefined}
-      onClick={onDeletedClick}
+      {...deletedMemberInteraction(onDeletedClick)}
     >
     <UmlRemoteEditingLabel editor={remoteEditor} />
     <UmlMemberRowDisplay
@@ -683,7 +700,7 @@ export interface UmlOperationRowProps {
   onCancel: () => void;
   onDelete: () => void;
   onEditChange: (name: string, returnType: string, visibility: UMLVisibility, documentation?: string) => void;
-  onDeletedClick?: (event: React.MouseEvent) => void;
+  onDeletedClick?: (point: { clientX: number; clientY: number }) => void;
 }
 
 export const UmlOperationRow = ({
@@ -729,7 +746,7 @@ export const UmlOperationRow = ({
       data-uml-member={op.id}
       data-uml-field="operation"
       data-uml-deleted={op.deleted || undefined}
-      onClick={onDeletedClick}
+      {...deletedMemberInteraction(onDeletedClick)}
     >
     <UmlRemoteEditingLabel editor={remoteEditor} />
     <UmlMemberRowDisplay

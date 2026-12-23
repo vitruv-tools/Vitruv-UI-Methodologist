@@ -36,7 +36,7 @@ export function sameUmlLayout(a: UmlLayoutPositions, b: UmlLayoutPositions): boo
   if (a.size !== b.size) return false;
   for (const [id, position] of a) {
     const other = b.get(id);
-    if (other === undefined || other.x !== position.x || other.y !== position.y) return false;
+    if (other?.x !== position.x || other?.y !== position.y) return false;
   }
   return true;
 }

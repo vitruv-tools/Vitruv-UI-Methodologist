@@ -58,9 +58,8 @@ const positions = (ref: RefObject<UMLDiagramHandle | null>) =>
   Object.fromEntries(ref.current!.getModel().classes.map(c => [c.name, { x: c.x, y: c.y }]));
 
 function classBox(className: string): HTMLElement | undefined {
-  return screen.queryAllByRole('group').find(candidate => (
-    candidate.hasAttribute('data-classbox')
-      && candidate.getAttribute('aria-label')?.includes(` ${className}`)
+  return [...document.querySelectorAll<HTMLElement>('[data-classbox]')].find(candidate => (
+    candidate.getAttribute('aria-label')?.includes(` ${className}`)
   ));
 }
 

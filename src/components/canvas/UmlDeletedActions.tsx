@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CMItem, TrashIcon } from '../flow/EcoreFileBox';
 
@@ -88,6 +88,11 @@ export function umlDeletedBoxStyle(deleted: boolean | undefined): CSSProperties 
     border: `2px solid ${UML_DELETED_BORDER}`,
     color: '#6b7280',
   };
+}
+
+export function umlDeletedClassCursor(deleted: boolean | undefined, canAct: boolean): CSSProperties {
+  if (!deleted) return {};
+  return { background: UML_DELETED_FILL, cursor: canAct ? 'pointer' : 'default' };
 }
 
 export function UmlDeletedBadge() {
