@@ -2,12 +2,17 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useTheme as useMuiTheme } from '@mui/material/styles';
 import {
   getTheme,
+  handleHostThemeMessage,
+  HOST_THEME_MESSAGE,
+  initTheme,
+  listenForHostTheme,
   readStoredTheme,
   resetThemeStore,
   setTheme,
   THEME_STORAGE_KEY,
   toggleTheme,
 } from '../../theme/theme';
+import { resetEmbeddedMode } from '../../config/embeddedMode';
 import { MuiAppThemeProvider } from '../../theme/MuiAppThemeProvider';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
 
@@ -38,6 +43,78 @@ describe('theme store', () => {
     expect(getTheme()).toBe('light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  });
+});
+
+describe('theme store in embedded mode', () => {
+  const embed = (query: string) => {
+    globalThis.history.replaceState({}, '', `/canvas/1?${query}`);
+    resetEmbeddedMode();
+  };
+  const hostMessage = (data: unknown, source: MessageEventSource | null = globalThis.window) =>
+    new MessageEvent('message', { data, source });
+
+  afterEach(() => {
+    globalThis.history.replaceState({}, '', '/');
+    resetEmbeddedMode();
+    resetThemeStore();
+  });
+
+  it('starts with the theme from ?theme= and does not store it', () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    embed('embedded=1&theme=dark');
+
+    expect(initTheme()).toBe('dark');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+  });
+
+  it('does not store a theme set while embedded', () => {
+    embed('embedded=1');
+    setTheme('dark');
+
+    expect(getTheme()).toBe('dark');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+  });
+
+  it('ignores ?theme= outside embedded mode', () => {
+    globalThis.history.replaceState({}, '', '/canvas/1?theme=dark');
+    resetEmbeddedMode();
+
+    expect(initTheme()).toBe('light');
+  });
+
+  it('switches the theme on a message from the host', () => {
+    embed('embedded=1');
+    handleHostThemeMessage(hostMessage({ type: HOST_THEME_MESSAGE, theme: 'dark' }));
+
+    expect(getTheme()).toBe('dark');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  });
+
+  it('ignores other messages, unknown themes and foreign senders', () => {
+    embed('embedded=1');
+    handleHostThemeMessage(hostMessage({ type: 'other', theme: 'dark' }));
+    handleHostThemeMessage(hostMessage({ type: HOST_THEME_MESSAGE, theme: 'blue' }));
+    handleHostThemeMessage(hostMessage('dark'));
+    handleHostThemeMessage(hostMessage({ type: HOST_THEME_MESSAGE, theme: 'dark' }, null));
+
+    expect(getTheme()).toBe('light');
+  });
+
+  it('listens for host messages until stopped', () => {
+    embed('embedded=1');
+    const stop = listenForHostTheme();
+    act(() => {
+      globalThis.dispatchEvent(hostMessage({ type: HOST_THEME_MESSAGE, theme: 'dark' }));
+    });
+    expect(getTheme()).toBe('dark');
+
+    stop();
+    act(() => {
+      globalThis.dispatchEvent(hostMessage({ type: HOST_THEME_MESSAGE, theme: 'light' }));
+    });
+    expect(getTheme()).toBe('dark');
   });
 });
 

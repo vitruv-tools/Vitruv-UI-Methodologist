@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { getEmbeddedMode } from '../config/embeddedMode';
 
 export const THEME_STORAGE_KEY = 'vitruv.theme';
 export type ThemeMode = 'light' | 'dark';
@@ -94,10 +95,13 @@ export function getServerThemeSnapshot(): ThemeMode {
 
 export function setTheme(theme: ThemeMode): void {
   currentTheme = theme;
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // ignore persistence failures
+  // Embedded, the host owns the theme; a later stand-alone visit keeps the user's own choice.
+  if (!getEmbeddedMode().enabled) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore persistence failures
+    }
   }
   applyDocumentTheme(theme);
   emitThemeChange();
@@ -115,7 +119,7 @@ export function subscribeTheme(listener: () => void): () => void {
 }
 
 export function initTheme(): ThemeMode {
-  currentTheme = readStoredTheme();
+  currentTheme = getEmbeddedMode().theme ?? readStoredTheme();
   applyDocumentTheme(currentTheme);
   return currentTheme;
 }
@@ -131,8 +135,30 @@ export function resetThemeStore(): void {
   emitThemeChange();
 }
 
+/** Message a host application posts to switch the theme of an embedded canvas. */
+export const HOST_THEME_MESSAGE = 'vitruv:set-theme';
+
+/**
+ * Applies `{ type: 'vitruv:set-theme', theme: 'light' | 'dark' }`, posted by the page itself (a web view's host
+ * runs `window.postMessage(…)` in it) or by the window that embeds it in an iframe.
+ */
+export function handleHostThemeMessage(event: MessageEvent): void {
+  if (event.source !== globalThis.window && event.source !== globalThis.parent) return;
+  const data = event.data as { type?: unknown; theme?: unknown } | null;
+  if (data?.type === HOST_THEME_MESSAGE && isThemeMode(data.theme)) {
+    setTheme(data.theme);
+  }
+}
+
+/** Listens for theme messages from the host; returns the function that stops it. */
+export function listenForHostTheme(): () => void {
+  globalThis.addEventListener('message', handleHostThemeMessage);
+  return () => globalThis.removeEventListener('message', handleHostThemeMessage);
+}
+
 if (typeof document !== 'undefined') {
   initTheme();
+  if (getEmbeddedMode().enabled) listenForHostTheme();
 }
 
 export function useTheme(): {
