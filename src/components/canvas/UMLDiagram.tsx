@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, forwardRef, useImperativeHandle, type FocusEvent, type PointerEvent } from 'react';
 import { ecoreToUml, UMLRelationship, UMLModel } from '../../utils/ecoreToUml';
 import { saveMetaModelEcore } from '../../utils/saveMetaModelEcore';
 import { umlSemanticSnapshot, umlToEcore } from '../../utils/umlToEcore';
@@ -30,12 +30,14 @@ import {
   UMLDiagramValidationBanner,
 } from './UMLDiagramStatusOverlays';
 import { ClassEditPanel, RelationshipEditPanel } from './UMLDiagramEditPanels';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { UmlDeletedMenu } from './UmlDeletedActions';
 import { UMLDiagramClassBoxes } from './UMLDiagramClassBoxes';
 import {
   UMLRelationshipBaseLayer,
   UMLRelationshipOverlayLayers,
 } from './UMLRelationshipLayers';
-import type { UmlDiagramClass } from './umlDiagramTypes';
+import type { UmlDiagramClass, UmlDiagramEditState } from './umlDiagramTypes';
 import type { UmlDiagramRelationshipLayout } from './umlDiagramLayoutGeometry';
 import { UML_CLASS_BOX_WIDTH } from './umlDiagramClassMetrics';
 import { useUmlDiagramViewport } from '../../hooks/useUmlDiagramViewport';
@@ -54,6 +56,11 @@ import { getUmlZoomTier } from './umlClassDetail';
 import { useUmlClassGroups } from '../../hooks/useUmlClassGroups';
 import { useUmlDiagramNavigation } from '../../hooks/useUmlDiagramNavigation';
 import { useUmlSharedDocument, type UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
+import type { Awareness } from 'y-protocols/awareness';
+import { RemoteCursors } from '../flow/canvas/RemoteCursors';
+import { useLocalUmlPresence, useRemoteUmlPresence } from '../../collaboration/useUmlPresence';
+import { UML_SELECTION_FIELD, type UmlEditing } from '../../collaboration/umlPresence';
+import { groupRemoteUmlEditing } from './UmlRemotePresenceMarks';
 import { UMLPackageFrames, packageNodeToDiagramClass } from './UMLPackageGroups';
 import {
   getDiagramCursor,
@@ -108,6 +115,10 @@ interface UMLDiagramProps {
    */
   shared?: UmlSharedDocument;
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
+  /** Live state of the project's users. With it, UML cursors and editing marks are shown. */
+  awareness?: Awareness | null;
+  /** The name shown with this user's cursor to the others. */
+  cursorName?: string;
 }
 
 export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
@@ -118,6 +129,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   saveContext,
   shared,
   onHistoryChange,
+  awareness = null,
+  cursorName = 'User',
 }, ref) => {
   const parsed = useMemo(() => {
     const model = ecoreToUml(ecoreContent);
@@ -142,23 +155,28 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     withSavedLayout: () => {},
     withoutLayout: (_classes: UmlDiagramClass[], _relationships: UMLRelationship[]) => {},
   });
-  const sharedView = useUmlSharedDocument({
+  /** Classes this user is dragging in a shared diagram; remote positions leave them alone. */
+  const draggingIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const {
+    view: sharedView,
+    moveClasses: moveSharedClasses,
+    seedPositions: seedSharedPositions,
+  } = useUmlSharedDocument({
     shared,
-    layoutScopeId,
-    fileName,
     classes,
     relationships,
     classesRef,
     relationshipsRef,
     setClasses,
     setRelationships,
+    draggingIdsRef,
     onLoadedWithSavedLayout: () => sharedLoadedRef.current.withSavedLayout(),
     onLoadedWithoutLayout: (loadedClasses, loadedRelationships) => (
       sharedLoadedRef.current.withoutLayout(loadedClasses, loadedRelationships)
     ),
   });
   // A shared diagram can only be edited while the document lets this user edit it.
-  const interactive = interactiveProp && (!shared || sharedView?.editable === true);
+  const interactive = umlPanelInteractive(interactiveProp, shared, sharedView?.editable);
   const classDetail = useUmlClassDetail(interactive);
   const { heightOf } = classDetail;
   const [originalEcore, setOriginalEcore] = useState(ecoreContent);
@@ -258,7 +276,13 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     // A diagram without saved positions is laid out on load; that is not an unsaved change.
     if (mode === 'initial') savedPositionsRef.current = positionsFromUmlClasses(laidOutClasses);
     pendingFitRef.current = true;
-  }, []);
+    // In a project the first layout is stored so everyone sees the same, and Arrange moves
+    // the classes for everyone.
+    if (shared) {
+      if (mode === 'initial') seedSharedPositions(laidOutClasses);
+      else moveSharedClasses(laidOutClasses);
+    }
+  }, [moveSharedClasses, seedSharedPositions, shared]);
   const {
     arranging,
     layoutError,
@@ -278,8 +302,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     layoutScopeId,
     onLayoutApplied: handleLayoutApplied,
   });
-  // A shared diagram is shown like one opened from its file: with this browser's saved layout, or
-  // laid out if there is none.
+  // A shared diagram uses the document's class positions, or is laid out if there are none.
+  // Edge routes stay this browser's own.
   sharedLoadedRef.current = {
     withSavedLayout: reloadEdgeRoutes,
     withoutLayout: (loadedClasses, loadedRelationships) => {
@@ -397,6 +421,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     isPanTarget: isCanvasPanTarget,
     isWheelTarget: isCanvasWheelTarget,
     getBoxHeight: groups.displayHeightOf,
+    hasSavedLayout: shared ? (sharedView?.positions.size ?? 0) > 0 : undefined,
   });
   persistViewportLayoutRef.current = persistLayout;
 
@@ -415,6 +440,13 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     getCurrentViewport,
     getCurrentLayoutOffset,
     getSelectedClassIds,
+    keepDeleted: Boolean(shared),
+    onClassMoved: shared
+      ? (moved, movedIds) => {
+        draggingIdsRef.current = movedIds;
+        moveSharedClasses(moved);
+      }
+      : undefined,
   });
   const {
     edit,
@@ -433,9 +465,19 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   } = editing;
   flushPendingEditRef.current = flushPendingEdit;
   // In a focus view with its own layout, dragging moves classes in that view only.
-  const classBoxEditing = useMemo(() => (focusLayout.active
-    ? { ...editing, beginClassDrag: focusLayout.beginDrag, moveClass: focusLayout.moveClass, finishClassDrag: focusLayout.beginDrag }
-    : editing), [editing, focusLayout.active, focusLayout.beginDrag, focusLayout.moveClass]);
+  const classBoxEditing = useMemo(() => {
+    if (focusLayout.active) {
+      return { ...editing, beginClassDrag: focusLayout.beginDrag, moveClass: focusLayout.moveClass, finishClassDrag: focusLayout.beginDrag };
+    }
+    if (!shared) return editing;
+    return {
+      ...editing,
+      finishClassDrag: () => {
+        draggingIdsRef.current = new Set();
+        editing.finishClassDrag();
+      },
+    };
+  }, [editing, focusLayout.active, focusLayout.beginDrag, focusLayout.moveClass, moveSharedClasses, shared]);
   cancelPrimaryEditRef.current = cancelEdit;
 
   const {
@@ -609,10 +651,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       zoomIn,
       zoomOut,
       fitToView,
-      // Without Save, a shared diagram keeps this browser's class positions whenever the layout is kept.
+      // Class positions of a shared diagram are in the document; only this browser's viewport and
+      // edge routes are kept locally.
       flushLayout: shared
         ? () => {
-          persistLayout();
+          persistViewport();
           persistEdgeRoutes();
         }
         : persistViewport,
@@ -686,6 +729,50 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   });
 
   const validationIssues = useMemo(() => validateUmlModel({ classes, relationships }), [classes, relationships]);
+  const selectedRel = selectedRelId ? relationships.find(r => r.id === selectedRelId) ?? null : null;
+  const deletedClassIds = useMemo(
+    () => new Set(classes.filter(cls => cls.deleted).map(cls => cls.id)),
+    [classes],
+  );
+  const [pendingPermanentDelete, setPendingPermanentDelete] = useState<{
+    kind: 'class' | 'member';
+    classId: string;
+    memberId?: string;
+    name: string;
+  } | null>(null);
+  const [deletedRelMenu, setDeletedRelMenu] = useState<{ x: number; y: number; relId: string; name: string } | null>(null);
+  const deletedActions = umlDeletedActions(shared, interactive, setPendingPermanentDelete);
+  const metaModelId = shared?.sourceId;
+  const panelAwareness = sharedAwareness(shared, awareness);
+  const localUmlPresence = useLocalUmlPresence(panelAwareness, cursorName, metaModelId);
+  const remoteUmlPresence = useRemoteUmlPresence(panelAwareness, metaModelId);
+  const remoteByClass = useMemo(
+    () => groupRemoteUmlEditing(remoteUmlPresence.editing),
+    [remoteUmlPresence.editing],
+  );
+  const [focusedField, setFocusedField] = useState<Omit<UmlEditing, 'metaModelId'> | null>(null);
+  const localEditing = useMemo(() => localUmlEditing({
+    canEdit: interactive,
+    edit,
+    focusedField,
+    selectedClassId,
+    selectedRel,
+  }), [edit, focusedField, interactive, selectedClassId, selectedRel]);
+  useEffect(() => {
+    localUmlPresence.setEditing(localEditing);
+  }, [localEditing, localUmlPresence]);
+  const handleUmlPointerMove = useCallback((event: PointerEvent) => {
+    if (!panelAwareness) return;
+    localUmlPresence.move(clientToDiagram(event.clientX, event.clientY));
+  }, [clientToDiagram, localUmlPresence, panelAwareness]);
+  const handleUmlFocusCapture = useCallback((event: FocusEvent) => {
+    setFocusedField(readUmlFieldTarget(event.target));
+  }, []);
+  const handleUmlBlurCapture = useCallback((event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    setFocusedField(null);
+  }, []);
 
   if (shared && sharedView?.model === undefined) {
     return <UMLDiagramLoadingState />;
@@ -697,7 +784,6 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
 
   const canDelete = Boolean(selectedRelId) || selectedClassIds.length > 0;
   const multipleClassesSelected = selectedClassIds.length > 1;
-  const selectedRel = selectedRelId ? relationships.find(r => r.id === selectedRelId) : null;
   const selectedClass = selectedClassId ? classes.find(c => c.id === selectedClassId) : null;
   const hasUnsavedChanges = isDirty();
   const diagramCursor = getDiagramCursor(panning, connectMode);
@@ -710,6 +796,10 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     <section
       ref={containerRef}
       aria-label="UML diagram canvas"
+      onPointerMove={panelAwareness ? handleUmlPointerMove : undefined}
+      onPointerLeave={panelAwareness ? localUmlPresence.leave : undefined}
+      onFocusCapture={panelAwareness ? handleUmlFocusCapture : undefined}
+      onBlurCapture={panelAwareness ? handleUmlBlurCapture : undefined}
       style={{
         width: '100%', height: '100%',
         overflow: 'hidden', position: 'relative',
@@ -736,6 +826,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         onBackgroundClick={handleRelationshipBackgroundClick}
         showLabels={zoomTier === 'full'}
         highlightedRelationshipIds={focusView.highlight?.relationshipIds}
+        deletedClassIds={deletedClassIds}
       />
 
       <UMLPackageFrames
@@ -766,6 +857,8 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         onToggleCollapsed={classDetail.toggleClassCollapsed}
         highlightedClassIds={focusView.highlight?.classIds}
         onHoverChange={focusView.setHoveredClassId}
+        remotePresenceOf={classId => remoteByClass.get(classId)}
+        deletedActions={deletedActions}
       />
 
       <UMLRelationshipOverlayLayers
@@ -775,11 +868,15 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         multiplicityBadges={multiplicityBadges}
         selectedRelationshipId={selectedRelId}
         hoveredRelationshipId={hoveredRelationshipId}
-        onRelationshipClick={handleRelationshipClick}
+        onRelationshipClick={(relationshipId, event) => {
+          handleRelationshipClick(relationshipId, event);
+          openDeletedRelationshipMenu(relationships, relationshipId, event, deletedActions, setDeletedRelMenu);
+        }}
         onRelationshipMouseEnter={handleRelationshipMouseEnter}
         onRelationshipMouseLeave={handleRelationshipMouseLeave}
         showMultiplicities={zoomTier === 'full'}
         highlightedRelationshipIds={focusView.highlight?.relationshipIds}
+        deletedClassIds={deletedClassIds}
       />
     </div>
     </div>
@@ -819,19 +916,19 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       />
       {selectionBox && <UMLDiagramSelectionBox {...selectionBox} />}
       {saveMessage && <UMLDiagramSaveMessageBanner message={saveMessage} />}
-      {!saveMessage && sharedView?.problems.length ? <UMLDiagramReadOnlyBanner problems={sharedView.problems} /> : null}
+      {readOnlyProblemsBanner(saveMessage, sharedView?.problems)}
       {!saveMessage && layoutError && <UMLDiagramSaveMessageBanner message={layoutError} />}
       {interactive && multipleClassesSelected && (
         <UMLDiagramSelectionCountBanner count={selectedClassIds.length} />
       )}
-      {interactive && validationIssues.length > 0 && (
+      {showValidationBanner(interactive, shared, validationIssues.length) && (
         <UMLDiagramValidationBanner
           issues={validationIssues}
           classPanelOpen={Boolean(selectedClass)}
           relationshipPanelOpen={Boolean(selectedRel)}
         />
       )}
-      {interactive && selectedClass && (
+      {interactive && selectedClass && !selectedClass.deleted && (
         <ClassEditPanel
           cls={selectedClass}
           classes={classes}
@@ -841,9 +938,10 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
           onRemoveParent={parentId => removeInheritanceParent(selectedClass.id, parentId)}
           onDelete={() => deleteClass(selectedClass.id)}
           onClose={() => setSelectedClassIds([])}
+          remotePresence={remoteByClass.get(selectedClass.id)}
         />
       )}
-      {interactive && selectedRel && (
+      {interactive && selectedRel && !selectedRel.deleted && (
         <RelationshipEditPanel
           rel={selectedRel}
           classes={classes}
@@ -851,6 +949,13 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
           commitLabelOnBlur={Boolean(shared)}
           onClose={() => setSelectedRelId(null)}
           onSwapEndpoints={() => updateRelationship(selectedRel.id, swappedRelationshipEnds(selectedRel))}
+          remoteEditing={remoteUmlPresence.editing}
+        />
+      )}
+      {panelAwareness && (
+        <RemoteCursors
+          cursors={remoteUmlPresence.cursors}
+          viewport={{ x: vx, y: vy, zoom: vscale }}
         />
       )}
       <UMLDiagramMinimap
@@ -865,8 +970,213 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
         onViewportChange={handleMinimapPan}
         getBoxHeight={groups.displayHeightOf}
       />
+      <UmlDiagramDeletedOverlays
+        shared={shared}
+        relationships={relationships}
+        deletedActions={deletedActions}
+        deletedRelMenu={deletedRelMenu}
+        pendingPermanentDelete={pendingPermanentDelete}
+        onCloseRelMenu={() => setDeletedRelMenu(null)}
+        onRequestPermanentDelete={setPendingPermanentDelete}
+        onCancelPermanentDelete={() => setPendingPermanentDelete(null)}
+      />
     </section>
   );
 });
 
 UMLDiagram.displayName = 'UMLDiagram';
+
+type PendingPermanentDelete = {
+  kind: 'class' | 'member';
+  classId: string;
+  memberId?: string;
+  name: string;
+};
+
+type DeletedRelMenu = { x: number; y: number; relId: string; name: string };
+
+function umlPanelInteractive(
+  interactiveProp: boolean,
+  shared: UmlSharedDocument | undefined,
+  editable: boolean | undefined,
+): boolean {
+  return interactiveProp && (!shared || editable === true);
+}
+
+function sharedAwareness(shared: UmlSharedDocument | undefined, awareness: Awareness | null): Awareness | null {
+  return shared ? awareness : null;
+}
+
+function umlDeletedActions(
+  shared: UmlSharedDocument | undefined,
+  interactive: boolean,
+  setPendingPermanentDelete: (pending: PendingPermanentDelete) => void,
+) {
+  if (!shared || !interactive) return undefined;
+  return {
+    onRestoreClass: (classId: string) => shared.project.restoreUmlClass(shared.sourceId, classId),
+    onRequestDeleteClass: (classId: string, name: string) => setPendingPermanentDelete({ kind: 'class', classId, name }),
+    onRestoreMember: (classId: string, memberId: string) => shared.project.restoreUmlMember(shared.sourceId, classId, memberId),
+    onRequestDeleteMember: (classId: string, memberId: string, name: string) => (
+      setPendingPermanentDelete({ kind: 'member', classId, memberId, name })
+    ),
+  };
+}
+
+function openDeletedRelationshipMenu(
+  relationships: UMLRelationship[],
+  relationshipId: string,
+  event: { clientX: number; clientY: number },
+  deletedActions: ReturnType<typeof umlDeletedActions>,
+  setDeletedRelMenu: (menu: DeletedRelMenu) => void,
+) {
+  const rel = relationships.find(candidate => candidate.id === relationshipId);
+  if (!rel?.deleted || !deletedActions) return;
+  setDeletedRelMenu({
+    x: event.clientX,
+    y: event.clientY,
+    relId: rel.id,
+    name: rel.label ?? 'connection',
+  });
+}
+
+function readOnlyProblemsBanner(saveMessage: string, problems: string[] | undefined) {
+  if (saveMessage || !problems?.length) return null;
+  return <UMLDiagramReadOnlyBanner problems={problems} />;
+}
+
+function showValidationBanner(
+  interactive: boolean,
+  shared: UmlSharedDocument | undefined,
+  issueCount: number,
+): boolean {
+  return (interactive || Boolean(shared)) && issueCount > 0;
+}
+
+function UmlDiagramDeletedOverlays({
+  shared,
+  relationships,
+  deletedActions,
+  deletedRelMenu,
+  pendingPermanentDelete,
+  onCloseRelMenu,
+  onRequestPermanentDelete,
+  onCancelPermanentDelete,
+}: Readonly<{
+  shared: UmlSharedDocument | undefined;
+  relationships: UMLRelationship[];
+  deletedActions: ReturnType<typeof umlDeletedActions>;
+  deletedRelMenu: DeletedRelMenu | null;
+  pendingPermanentDelete: PendingPermanentDelete | null;
+  onCloseRelMenu: () => void;
+  onRequestPermanentDelete: (pending: PendingPermanentDelete) => void;
+  onCancelPermanentDelete: () => void;
+}>) {
+  return (
+    <>
+      {deletedRelMenu && deletedActions && (
+        <UmlDeletedMenu
+          name={deletedRelMenu.name}
+          anchor={{ x: deletedRelMenu.x, y: deletedRelMenu.y }}
+          actions={{
+            onRestore: () => restoreDeletedRelationship(shared, relationships, deletedRelMenu.relId),
+            onRequestDeletePermanently: () => requestPermanentRelationshipDelete(
+              relationships,
+              deletedRelMenu.relId,
+              onRequestPermanentDelete,
+            ),
+          }}
+          onClose={onCloseRelMenu}
+        />
+      )}
+      <ConfirmDialog
+        isOpen={pendingPermanentDelete !== null}
+        title="Delete permanently"
+        message={`Delete "${pendingPermanentDelete?.name ?? ''}" permanently? It is removed from the metamodel for everyone and can no longer be restored.`}
+        confirmText="Delete permanently"
+        cancelText="Cancel"
+        variant="danger"
+        onCancel={onCancelPermanentDelete}
+        onConfirm={() => {
+          confirmPermanentDelete(shared, pendingPermanentDelete);
+          onCancelPermanentDelete();
+        }}
+      />
+    </>
+  );
+}
+
+function restoreDeletedRelationship(
+  shared: UmlSharedDocument | undefined,
+  relationships: UMLRelationship[],
+  relId: string,
+) {
+  const rel = relationships.find(candidate => candidate.id === relId);
+  if (rel && shared) shared.project.restoreUmlMember(shared.sourceId, rel.sourceId, rel.id);
+}
+
+function requestPermanentRelationshipDelete(
+  relationships: UMLRelationship[],
+  relId: string,
+  onRequestPermanentDelete: (pending: PendingPermanentDelete) => void,
+) {
+  const rel = relationships.find(candidate => candidate.id === relId);
+  if (!rel) return;
+  onRequestPermanentDelete({
+    kind: 'member',
+    classId: rel.sourceId,
+    memberId: rel.id,
+    name: rel.label ?? 'connection',
+  });
+}
+
+function confirmPermanentDelete(
+  shared: UmlSharedDocument | undefined,
+  pending: PendingPermanentDelete | null,
+) {
+  if (!pending || !shared) return;
+  if (pending.kind === 'class') {
+    shared.project.deleteUmlClassPermanently(shared.sourceId, pending.classId);
+    return;
+  }
+  if (pending.memberId) {
+    shared.project.deleteUmlMemberPermanently(shared.sourceId, pending.classId, pending.memberId);
+  }
+}
+
+function localUmlEditing({
+  canEdit,
+  edit,
+  focusedField,
+  selectedClassId,
+  selectedRel,
+}: {
+  canEdit: boolean;
+  edit: UmlDiagramEditState | null;
+  focusedField: Omit<UmlEditing, 'metaModelId'> | null;
+  selectedClassId: string | null;
+  selectedRel: UMLRelationship | null;
+}): Omit<UmlEditing, 'metaModelId'> | null {
+  if (canEdit && focusedField) return focusedField;
+  if (canEdit && edit) {
+    if (edit.kind === 'name') return { classifierId: edit.classId, field: 'name' };
+    if (edit.kind === 'attr') return { classifierId: edit.classId, memberId: edit.attrId, field: 'attribute' };
+    return { classifierId: edit.classId, memberId: edit.opId, field: 'operation' };
+  }
+  if (canEdit && selectedRel) {
+    return { classifierId: selectedRel.sourceId, memberId: selectedRel.id, field: 'relationship' };
+  }
+  if (selectedClassId) return { classifierId: selectedClassId, field: UML_SELECTION_FIELD };
+  return null;
+}
+
+function readUmlFieldTarget(target: EventTarget | null): Omit<UmlEditing, 'metaModelId'> | null {
+  if (!(target instanceof HTMLElement)) return null;
+  const fieldElement = target.closest('[data-uml-field]');
+  if (!(fieldElement instanceof HTMLElement)) return null;
+  const classifierId = fieldElement.dataset.umlClass;
+  const field = fieldElement.dataset.umlField;
+  if (!classifierId || !field) return null;
+  const memberId = fieldElement.dataset.umlMember;
+  return { classifierId, field, ...(memberId ? { memberId } : {}) };
+}

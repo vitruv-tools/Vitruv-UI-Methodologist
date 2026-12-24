@@ -1911,6 +1911,8 @@ export const CanvasPage: React.FC = () => {
         onEcoreContentUpdated={handleUmlPanelEcoreContentUpdated}
         fetchEcoreFile={fetchEcoreFileById}
         collaboration={umlPanelCollaboration(collaboration, isViewOnly)}
+        awareness={collaboration.connection?.awareness ?? null}
+        cursorName={cursorDisplayName({ givenName: user?.givenName, familyName: user?.familyName, username: user?.username })}
       />
 
       {/* Model drawer modal */}

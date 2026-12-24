@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { CLASSIFIERS, PACKAGE, type ElementRefValue, type ExtraElement } from '../../collaboration/document';
+import { CLASSIFIERS, PACKAGE, UML_LAYOUT, type ElementRefValue, type ExtraElement } from '../../collaboration/document';
 
 /** Builders for a metamodel's entries in the shared document, as the server's `setContents` fills them. */
 
@@ -67,7 +67,11 @@ export function entries(classifiers: ClassifierInput[], pkg: { editable?: boolea
 }
 
 /** Adds the entries of metamodel 12 to a document, as the server does when it loads them. */
-export function addEntries(doc: Y.Doc, classifiers: ClassifierInput[], pkg: { editable?: boolean; problems?: string[] } = {}): void {
+export function addEntries(
+  doc: Y.Doc,
+  classifiers: ClassifierInput[],
+  pkg: { editable?: boolean; problems?: string[]; positions?: Record<string, { x: number; y: number }> } = {},
+): void {
   doc.transact(() => {
     doc.getMap(PACKAGE).set('12', new Y.Map<unknown>(Object.entries({
       name: 'cars',
@@ -98,5 +102,10 @@ export function addEntries(doc: Y.Doc, classifiers: ClassifierInput[], pkg: { ed
       })));
     }
     doc.getMap(CLASSIFIERS).set('12', byId);
+    const layout = new Y.Map<unknown>();
+    for (const [id, position] of Object.entries(pkg.positions ?? {})) {
+      layout.set(id, { x: position.x, y: position.y });
+    }
+    doc.getMap(UML_LAYOUT).set('12', layout);
   }, 'server');
 }

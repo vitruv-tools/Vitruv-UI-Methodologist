@@ -33,7 +33,14 @@ import { readViews as readViewList, sameViews, type ViewInput, type ViewState } 
 import type { MetaModelGroup } from '../utils/metaModelGroups';
 import { metaModelGroupsEqual, sanitizeMetaModelGroups } from '../utils/metaModelGroupStorage';
 import { readUmlEntries, type UmlEntries } from './umlEntries';
-import { writeUmlChanges } from './umlEntryChanges';
+import {
+  deleteUmlClassPermanently,
+  deleteUmlMemberPermanently,
+  restoreUmlClass,
+  restoreUmlMember,
+  writeUmlChanges,
+} from './umlEntryChanges';
+import { layoutOf, readUmlLayout, type UmlLayoutPositions } from './umlLayout';
 import type { UMLModel } from '../utils/ecoreToUml';
 
 /**
@@ -411,6 +418,90 @@ export class ProjectDocument {
    */
   changeUmlModel(sourceId: number, before: UMLModel, after: UMLModel): void {
     this.write('change a metamodel', () => writeUmlChanges(this.doc, sourceId, before, after), { undoable: false });
+  }
+
+  /** Restores a deleted class and the members that were deleted with it. */
+  restoreUmlClass(sourceId: number, classId: string): void {
+    this.write('restore a class', () => restoreUmlClass(this.doc, sourceId, classId), { undoable: false });
+  }
+
+  /** Restores a deleted attribute, reference or operation while its class is not deleted. */
+  restoreUmlMember(sourceId: number, classId: string, memberId: string): void {
+    this.write('restore a member', () => restoreUmlMember(this.doc, sourceId, classId, memberId), { undoable: false });
+  }
+
+  /** Removes a deleted class and its members from the document. */
+  deleteUmlClassPermanently(sourceId: number, classId: string): void {
+    this.write('delete a class permanently', () => deleteUmlClassPermanently(this.doc, sourceId, classId), { undoable: false });
+  }
+
+  /** Removes a deleted attribute, reference or operation from the document. */
+  deleteUmlMemberPermanently(sourceId: number, classId: string, memberId: string): void {
+    this.write(
+      'delete a member permanently',
+      () => deleteUmlMemberPermanently(this.doc, sourceId, classId, memberId),
+      { undoable: false },
+    );
+  }
+
+  /** A metamodel's class positions in the UML diagram, by classifier ID. */
+  readUmlLayout(sourceId: number): UmlLayoutPositions {
+    return readUmlLayout(this.doc, sourceId);
+  }
+
+  /**
+   * Moves classes in a metamodel's UML diagram; only positions that differ are written. Nothing is
+   * written while the server hasn't loaded the metamodel's layout. The canvas's undo leaves it
+   * alone.
+   */
+  moveUmlClasses(sourceId: number, positions: ReadonlyMap<string, Position>): void {
+    this.write('move classes', () => this.writeUmlPositions(sourceId, positions, false), { undoable: false });
+  }
+
+  /**
+   * Stores positions of classes that have none yet, e.g. after the first automatic layout. Classes
+   * that already have a position keep it, so a layout another user stored meanwhile isn't replaced.
+   * The canvas's undo leaves it alone. Returns whether anything was written.
+   */
+  seedUmlLayout(sourceId: number, positions: ReadonlyMap<string, Position>): boolean {
+    let written = false;
+    this.write(
+      'store class positions',
+      () => {
+        written = this.writeUmlPositions(sourceId, positions, true);
+      },
+      { undoable: false },
+    );
+    return written;
+  }
+
+  /**
+   * Writes class positions into the metamodel's layout. With `onlyMissing`, a class that already
+   * has a position is left as it is. Returns whether anything was written.
+   */
+  private writeUmlPositions(
+    sourceId: number,
+    positions: ReadonlyMap<string, Position>,
+    onlyMissing: boolean,
+  ): boolean {
+    const layout = layoutOf(this.doc, sourceId);
+    if (layout === undefined) {
+      console.warn(`Not able to move classes: the metamodel's layout is not in the shared document yet.`);
+      return false;
+    }
+    let written = false;
+    for (const [classId, position] of positions) {
+      if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
+      const current = layout.get(classId) as Position | undefined;
+      if (onlyMissing && current !== undefined && Number.isFinite(current.x) && Number.isFinite(current.y)) {
+        continue;
+      }
+      if (current?.x !== position.x || current?.y !== position.y) {
+        layout.set(classId, { x: position.x, y: position.y });
+        written = true;
+      }
+    }
+    return written;
   }
 
   /** Sets entries of the reaction layout; an entry given as `undefined` is removed. */

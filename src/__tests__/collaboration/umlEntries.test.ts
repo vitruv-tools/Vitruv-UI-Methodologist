@@ -28,7 +28,7 @@ describe('reading a metamodel for the UML panel', () => {
     expect(problems).toEqual([]);
   });
 
-  it('leaves out enums, data types and deleted classes', () => {
+  it('leaves out enums and data types, and keeps deleted classes marked deleted', () => {
     const doc = entries([
       { id: 'c1', name: 'Car' },
       { id: 'e1', kind: 'enum', name: 'Color' },
@@ -36,10 +36,10 @@ describe('reading a metamodel for the UML panel', () => {
       { id: 'c2', name: 'Gone', softDeleted: true },
     ]);
 
-    expect(read(doc).model.classes.map(c => c.id)).toEqual(['c1']);
+    expect(read(doc).model.classes.map(c => [c.id, c.deleted === true])).toEqual([['c1', false], ['c2', true]]);
   });
 
-  it('shows attributes of built-in types with their visibility, and leaves out deleted ones', () => {
+  it('shows attributes of built-in types with their visibility, and keeps deleted ones marked deleted', () => {
     const doc = entries([
       { id: 'e1', kind: 'enum', name: 'Color' },
       {
@@ -58,6 +58,7 @@ describe('reading a metamodel for the UML panel', () => {
     expect(read(doc).model.classes[0].attributes).toEqual([
       { id: 'a1', name: 'model', type: 'String', visibility: '+', documentation: 'Its model.' },
       { id: 'a2', name: 'doors', type: 'Int', visibility: '-' },
+      { id: 'a4', name: 'old', type: 'String', visibility: '+', deleted: true },
     ]);
   });
 
@@ -77,7 +78,7 @@ describe('reading a metamodel for the UML panel', () => {
     ]);
   });
 
-  it('shows each supertype that is a live class as an inheritance arrow', () => {
+  it('shows each supertype that is a class as an inheritance arrow, including a deleted one', () => {
     const doc = entries([
       { id: 'c1', name: 'Vehicle' },
       { id: 'c2', name: 'Machine' },
@@ -92,10 +93,11 @@ describe('reading a metamodel for the UML panel', () => {
     expect(read(doc).model.relationships).toEqual([
       { id: supertypeRelationshipId('c4', 'c1'), sourceId: 'c4', targetId: 'c1', type: 'inheritance' },
       { id: supertypeRelationshipId('c4', 'c2'), sourceId: 'c4', targetId: 'c2', type: 'inheritance' },
+      { id: supertypeRelationshipId('c4', 'c3'), sourceId: 'c4', targetId: 'c3', type: 'inheritance' },
     ]);
   });
 
-  it('shows references and class-typed attributes to other live classes as arrows', () => {
+  it('shows references and class-typed attributes to other classes as arrows, including deleted ones', () => {
     const doc = entries([
       {
         id: 'c1',
@@ -126,6 +128,8 @@ describe('reading a metamodel for the UML panel', () => {
         targetMultiplicity: '0..*',
       },
       { id: 'r2', sourceId: 'c1', targetId: 'c3', type: 'association', label: 'owner' },
+      { id: 'r4', sourceId: 'c1', targetId: 'c4', type: 'association', label: 'gone' },
+      { id: 'r5', sourceId: 'c1', targetId: 'c2', type: 'association', label: 'old', deleted: true },
       {
         id: 'a1',
         sourceId: 'c1',

@@ -23,6 +23,102 @@ vi.mock('./utils/umlElkLayout', async importOriginal => ({
 // Testing Library's waitFor only advances fake timers when it finds a global `jest`.
 (globalThis as any).jest = { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) };
 
+/**
+ * Node 26 exposes a process-wide Web Storage backed by `--localstorage-file`. Vitest workers
+ * inherit the same file, so one test's `localStorage.clear()` wipes another file's saved UML
+ * layout. Each jsdom environment gets its own in-memory store instead. The store is a real
+ * `Storage` object, so `Object.keys(localStorage)` and spies on `Storage.prototype` still work.
+ */
+const memoryStores = new WeakMap<Storage, Map<string, string>>();
+const nativeStorage = {
+  length: Object.getOwnPropertyDescriptor(Storage.prototype, 'length'),
+  getItem: Storage.prototype.getItem,
+  setItem: Storage.prototype.setItem,
+  removeItem: Storage.prototype.removeItem,
+  clear: Storage.prototype.clear,
+  key: Storage.prototype.key,
+};
+
+function memoryStore(storage: Storage): Map<string, string> | undefined {
+  return memoryStores.get(storage);
+}
+
+function setStoredKey(storage: Storage, key: string, value: string) {
+  Object.defineProperty(storage, key, {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value,
+  });
+}
+
+Object.defineProperty(Storage.prototype, 'length', {
+  configurable: true,
+  get() {
+    return memoryStore(this)?.size ?? nativeStorage.length?.get?.call(this) ?? 0;
+  },
+});
+Storage.prototype.getItem = function getItem(key: string) {
+  const store = memoryStore(this);
+  if (!store) return nativeStorage.getItem.call(this, key);
+  const value = store.get(String(key));
+  return value ?? null;
+};
+Storage.prototype.setItem = function setItem(key: string, value: string) {
+  const store = memoryStore(this);
+  if (!store) {
+    nativeStorage.setItem.call(this, key, value);
+    return;
+  }
+  const storedKey = String(key);
+  const storedValue = String(value);
+  store.set(storedKey, storedValue);
+  setStoredKey(this, storedKey, storedValue);
+};
+Storage.prototype.removeItem = function removeItem(key: string) {
+  const store = memoryStore(this);
+  if (!store) {
+    nativeStorage.removeItem.call(this, key);
+    return;
+  }
+  const storedKey = String(key);
+  store.delete(storedKey);
+  delete (this as unknown as Record<string, unknown>)[storedKey];
+};
+Storage.prototype.clear = function clear() {
+  const store = memoryStore(this);
+  if (!store) {
+    nativeStorage.clear.call(this);
+    return;
+  }
+  for (const storedKey of store.keys()) {
+    delete (this as unknown as Record<string, unknown>)[storedKey];
+  }
+  store.clear();
+};
+Storage.prototype.key = function key(index: number) {
+  const store = memoryStore(this);
+  if (!store) return nativeStorage.key.call(this, index);
+  return [...store.keys()][index] ?? null;
+};
+
+function createMemoryStorage(): Storage {
+  const storage = Object.create(Storage.prototype) as Storage;
+  memoryStores.set(storage, new Map());
+  return storage;
+}
+
+function installMemoryStorage(name: 'localStorage' | 'sessionStorage') {
+  const storage = createMemoryStorage();
+  Object.defineProperty(globalThis, name, { configurable: true, enumerable: true, value: storage });
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, name, { configurable: true, enumerable: true, value: storage });
+  }
+}
+
+installMemoryStorage('localStorage');
+installMemoryStorage('sessionStorage');
+
 function bytesFromDataUrl(dataUrl: string): Uint8Array {
   const encoded = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const binary = globalThis.atob(encoded);

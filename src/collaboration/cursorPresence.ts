@@ -6,6 +6,8 @@ import type { Awareness } from 'y-protocols/awareness';
  *
  * A user's awareness state is `{ user: { name, color }, cursor: { x, y } | null }`, with the cursor
  * in canvas coordinates, so it lands in the right place however the viewer has panned or zoomed.
+ * The UML panel adds `umlCursor` and `umlEditing` (see `umlPresence.ts`); they are independent of
+ * the canvas cursor.
  */
 
 /** Cursor colors. Chosen so that they can be told apart and read on the light canvas. */

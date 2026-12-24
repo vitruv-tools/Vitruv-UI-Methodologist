@@ -12,6 +12,13 @@ import {
   UmlOperationRow,
 } from './UMLClassMemberRows';
 import {
+  remoteEditingOf,
+  UmlRemoteEditingLabel,
+  UmlRemoteSelectionBadges,
+  umlRemoteEditingStyle,
+  type UmlClassRemotePresence,
+} from './UmlRemotePresenceMarks';
+import {
   UML_CLASS_BOX_EDIT_WIDTH,
   UML_CLASS_BOX_WIDTH,
   UML_CLASS_EMPTY_OPERATION_SECTION_HEIGHT,
@@ -29,6 +36,12 @@ import {
   type UmlZoomTier,
 } from './umlClassDetail';
 import { UMLClassBoxOverview, UMLClassCollapseToggle } from './UMLClassBoxOverview';
+import {
+  UmlDeletedBadge,
+  UmlDeletedMenu,
+  umlDeletedBoxStyle,
+  umlDeletedClassCursor,
+} from './UmlDeletedActions';
 import type {
   UmlDiagramClass,
   UmlDiagramEditState,
@@ -209,6 +222,36 @@ function handleClassBoxSelectClick(
     return;
   }
   onSelect(isAdditiveSelectionEvent(event));
+}
+
+type DeletedMenuState = { x: number; y: number; memberId?: string; name: string };
+
+function deletedClassMenuProps(
+  cls: UmlDiagramClass,
+  deletedActions: UMLClassBoxProps['deletedActions'],
+  boxInteractionProps: ReturnType<typeof getClassBoxInteractionProps>,
+  setDeletedMenu: (menu: DeletedMenuState) => void,
+): Pick<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onKeyDown' | 'role' | 'tabIndex'> {
+  const openMenu = (x: number, y: number) => {
+    if (!cls.deleted || !deletedActions) return;
+    setDeletedMenu({ x, y, name: cls.name });
+  };
+  return {
+    ...boxInteractionProps,
+    ...(cls.deleted && deletedActions ? { role: 'button', tabIndex: 0 } : {}),
+    onClick: event => {
+      boxInteractionProps.onClick?.(event);
+      openMenu(event.clientX, event.clientY);
+    },
+    onKeyDown: event => {
+      boxInteractionProps.onKeyDown?.(event);
+      if (!cls.deleted || !deletedActions) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      openMenu(rect.right, rect.top);
+    },
+  };
 }
 
 function getClassBoxInteractionProps(params: {
@@ -657,6 +700,15 @@ export interface UMLClassBoxProps {
   /** Fades the class out, e.g. when another class is in focus. */
   dimmed?: boolean;
   onHoverChange?: (hovered: boolean) => void;
+  /** Other users who have this class selected or are editing a field of it. */
+  remotePresence?: UmlClassRemotePresence;
+  /** Editors can restore a deleted class or member, or delete it permanently. */
+  deletedActions?: {
+    onRestoreClass: (classId: string) => void;
+    onRequestDeleteClass: (classId: string, name: string) => void;
+    onRestoreMember: (classId: string, memberId: string) => void;
+    onRequestDeleteMember: (classId: string, memberId: string, name: string) => void;
+  };
 }
 
 export const UMLClassBox = ({
@@ -693,6 +745,8 @@ export const UMLClassBox = ({
   onToggleCollapsed,
   dimmed = false,
   onHoverChange,
+  remotePresence,
+  deletedActions,
 }: UMLClassBoxProps) => {
   const dragRef: ClassBoxDragPointRef = useRef<{
     sx: number;
@@ -704,6 +758,7 @@ export const UMLClassBox = ({
   const dragCleanupRef = useRef<ClassBoxDragCleanup | null>(null);
   const [hoveredAttr, setHoveredAttr] = useState<string | null>(null);
   const [hoveredOp, setHoveredOp] = useState<string | null>(null);
+  const [deletedMenu, setDeletedMenu] = useState<{ x: number; y: number; memberId?: string; name: string } | null>(null);
 
   useEffect(() => () => {
     dragCleanupRef.current?.();
@@ -725,17 +780,25 @@ export const UMLClassBox = ({
     displayW,
   });
   const boxHighlighted = isClassBoxHighlighted(selected, connectSource);
-  const boxBorder = getClassBoxBorder(selected, connectSource);
+  const remoteSelection = remotePresence?.selections[0];
+  const boxBorder = remoteSelection
+    ? `2.5px solid ${remoteSelection.color}`
+    : getClassBoxBorder(selected, connectSource);
+  const nameEditor = remoteEditingOf(remotePresence, 'name');
   const boxShadow = getClassBoxBoxShadow(isEditingBox, boxHighlighted);
   const boxZIndex = getClassBoxZIndex(isEditingBox, selected);
-  const boxStyle = getClassBoxOuterStyle({
-    boxBorder,
-    boxShadow,
-    boxZIndex,
-    // The layout and the edges use the computed height, so the box is drawn at exactly that
-    // height; otherwise arrows end in front of or inside the box. Editing rows are taller.
-    height: isEditingBox ? undefined : boxHeight,
-  });
+  const boxStyle = {
+    ...getClassBoxOuterStyle({
+      boxBorder: cls.deleted ? `2px solid #dc2626` : boxBorder,
+      boxShadow,
+      boxZIndex,
+      // The layout and the edges use the computed height, so the box is drawn at exactly that
+      // height; otherwise arrows end in front of or inside the box. Editing rows are taller.
+      height: isEditingBox ? undefined : boxHeight,
+    }),
+    ...umlDeletedBoxStyle(cls.deleted),
+    ...umlDeletedClassCursor(cls.deleted, Boolean(deletedActions)),
+  };
   const boxAriaLabel = getClassBoxAriaLabel(
     cls,
     selected,
@@ -743,6 +806,7 @@ export const UMLClassBox = ({
   );
 
   const handleBoxMouseDown = (event: React.MouseEvent) => {
+    if (!interactive || cls.deleted) return;
     const dragCleanup = startClassBoxDrag({
       event,
       cls,
@@ -785,30 +849,36 @@ export const UMLClassBox = ({
       onMouseEnter={onHoverChange ? () => onHoverChange(true) : undefined}
       onMouseLeave={onHoverChange ? () => onHoverChange(false) : undefined}
     >
+      {remotePresence && <UmlRemoteSelectionBadges selections={remotePresence.selections} />}
       <div
         data-classbox
         {...boxInteractionProps}
         style={boxStyle}
+        {...deletedClassMenuProps(cls, deletedActions, boxInteractionProps, setDeletedMenu)}
       >
+        {cls.deleted && <UmlDeletedBadge />}
         {overviewTier && boxHeight !== undefined ? (
           <UMLClassBoxOverview cls={cls} tier={overviewTier} height={boxHeight} scale={scale} />
         ) : (
         <>
-        <ClassBoxNameSection
-          cls={cls}
-          edit={edit}
-          interactive={interactive}
-          selected={selected}
-          multiSelected={multiSelected}
-          isEditingName={isEditingName}
-          nameSectionH={nameSectionH}
-          didDragRef={didDragRef}
-          onSelect={onSelect}
-          onStartEditName={onStartEditName}
-          onSaveName={onSaveName}
-          onCancelEdit={onCancelEdit}
-          onEditChange={onEditChange}
-        />
+        <div style={{ position: 'relative', ...umlRemoteEditingStyle(nameEditor) }} data-uml-class={cls.id} data-uml-field="name">
+          <UmlRemoteEditingLabel editor={nameEditor} />
+          <ClassBoxNameSection
+            cls={cls}
+            edit={edit}
+            interactive={interactive}
+            selected={selected}
+            multiSelected={multiSelected}
+            isEditingName={isEditingName}
+            nameSectionH={nameSectionH}
+            didDragRef={didDragRef}
+            onSelect={onSelect}
+            onStartEditName={onStartEditName}
+            onSaveName={onSaveName}
+            onCancelEdit={onCancelEdit}
+            onEditChange={onEditChange}
+          />
+        </div>
 
         {showAttributes && (
         <div
@@ -823,13 +893,21 @@ export const UMLClassBox = ({
             <UmlAttributeRow
               key={attr.id}
               attr={attr}
+              classId={cls.id}
               expanded={isEditingBox}
               editing={edit}
               hovered={hoveredAttr === attr.id}
-              showDelete={interactive && selected}
+              showDelete={interactive && selected && !attr.deleted}
+              remoteEditor={remoteEditingOf(remotePresence, 'attribute', attr.id)}
               onMouseEnter={() => setHoveredAttr(attr.id)}
               onMouseLeave={() => setHoveredAttr(null)}
-              onDoubleClick={() => onStartEditAttr(attr.id)}
+              onDoubleClick={() => {
+                if (attr.deleted) return;
+                onStartEditAttr(attr.id);
+              }}
+              onDeletedClick={deletedActions && attr.deleted && !cls.deleted
+                ? point => setDeletedMenu({ x: point.clientX, y: point.clientY, memberId: attr.id, name: attr.name })
+                : undefined}
               onSave={(name, type, visibility, documentation) => onSaveAttr(
                 attr.id,
                 name,
@@ -850,7 +928,7 @@ export const UMLClassBox = ({
               })}
             />
           ))}
-          {interactive && <UmlAddAttributeRow onClick={onAddAttr} />}
+          {interactive && !cls.deleted && <UmlAddAttributeRow onClick={onAddAttr} />}
         </div>
         )}
 
@@ -867,13 +945,21 @@ export const UMLClassBox = ({
             <UmlOperationRow
               key={op.id}
               op={op}
+              classId={cls.id}
               expanded={isEditingBox}
               editing={edit}
               hovered={hoveredOp === op.id}
-              showDelete={interactive && selected}
+              showDelete={interactive && selected && !op.deleted}
+              remoteEditor={remoteEditingOf(remotePresence, 'operation', op.id)}
               onMouseEnter={() => setHoveredOp(op.id)}
               onMouseLeave={() => setHoveredOp(null)}
-              onDoubleClick={() => onStartEditOp(op.id)}
+              onDoubleClick={() => {
+                if (op.deleted) return;
+                onStartEditOp(op.id);
+              }}
+              onDeletedClick={deletedActions && op.deleted && !cls.deleted
+                ? point => setDeletedMenu({ x: point.clientX, y: point.clientY, memberId: op.id, name: op.name })
+                : undefined}
               onSave={(name, returnType, visibility, documentation) => onSaveOp(
                 op.id,
                 name,
@@ -894,7 +980,7 @@ export const UMLClassBox = ({
               })}
             />
           ))}
-          {interactive && <UmlAddOperationRow onClick={onAddOp} />}
+          {interactive && !cls.deleted && <UmlAddOperationRow onClick={onAddOp} />}
         </div>
         )}
         </>
@@ -909,7 +995,7 @@ export const UMLClassBox = ({
         />
       )}
 
-      {interactive && selected && (
+      {interactive && selected && !cls.deleted && (
         <button
           type="button"
           data-no-drag
@@ -937,6 +1023,27 @@ export const UMLClassBox = ({
         >
           ✕
         </button>
+      )}
+
+      {deletedMenu && deletedActions && (
+        <UmlDeletedMenu
+          name={deletedMenu.name}
+          anchor={{ x: deletedMenu.x, y: deletedMenu.y }}
+          actions={{
+            onRestore: () => {
+              if (deletedMenu.memberId) deletedActions.onRestoreMember(cls.id, deletedMenu.memberId);
+              else deletedActions.onRestoreClass(cls.id);
+            },
+            onRequestDeletePermanently: () => {
+              if (deletedMenu.memberId) {
+                deletedActions.onRequestDeleteMember(cls.id, deletedMenu.memberId, deletedMenu.name);
+              } else {
+                deletedActions.onRequestDeleteClass(cls.id, cls.name);
+              }
+            },
+          }}
+          onClose={() => setDeletedMenu(null)}
+        />
       )}
 
     </div>

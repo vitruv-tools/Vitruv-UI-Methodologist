@@ -4,6 +4,7 @@ import { UMLClassBox } from './UMLClassBox';
 import type { UmlClassDetail, UmlZoomTier } from './umlClassDetail';
 import type { UmlDiagramClass, UmlDiagramEditState } from './umlDiagramTypes';
 import type { useUmlDiagramPrimaryEditing } from '../../hooks/useUmlDiagramPrimaryEditing';
+import type { UmlClassRemotePresence } from './UmlRemotePresenceMarks';
 
 type UmlDiagramEditing = ReturnType<typeof useUmlDiagramPrimaryEditing>;
 
@@ -25,7 +26,11 @@ export interface UMLDiagramClassBoxesProps {
   /** Classes that stay highlighted; all others are dimmed. Undefined when nothing is highlighted. */
   highlightedClassIds?: ReadonlySet<string>;
   onHoverChange: (classId: string | null) => void;
+  remotePresenceOf?: (classId: string) => UmlClassRemotePresence | undefined;
+  deletedActions?: UMLClassBoxDeletedActions;
 }
+
+type UMLClassBoxDeletedActions = NonNullable<React.ComponentProps<typeof UMLClassBox>['deletedActions']>;
 
 /** Callbacks shared by all boxes; kept in one stable object so unchanged boxes skip rendering. */
 interface ClassBoxActions extends Pick<UmlDiagramEditing,
@@ -55,6 +60,8 @@ interface ClassBoxItemProps {
   detail: UmlClassDetail;
   boxHeight: number;
   dimmed: boolean;
+  remotePresence?: UmlClassRemotePresence;
+  deletedActions?: UMLClassBoxDeletedActions;
 }
 
 const BOX_SCALE_STEP = Math.log(1.05);
@@ -109,6 +116,8 @@ const UMLDiagramClassBoxItem = memo(({ cls, actions, ...boxProps }: ClassBoxItem
       onEditChange={actions.changeEdit}
       onToggleCollapsed={() => actions.onToggleCollapsed(cls.id)}
       onHoverChange={hovered => actions.onHoverChange(hovered ? cls.id : null)}
+      remotePresence={boxProps.remotePresence}
+      deletedActions={boxProps.deletedActions}
     />
   );
 });
@@ -132,6 +141,8 @@ export const UMLDiagramClassBoxes = ({
   onToggleCollapsed,
   highlightedClassIds,
   onHoverChange,
+  remotePresenceOf,
+  deletedActions,
 }: UMLDiagramClassBoxesProps) => {
   const {
     edit, beginClassDrag, moveClass, finishClassDrag, startNameEdit, saveName, startAttributeEdit,
@@ -175,6 +186,8 @@ export const UMLDiagramClassBoxes = ({
           detail={detailOf(cls.id)}
           boxHeight={heightOf(cls)}
           dimmed={Boolean(highlightedClassIds) && !highlightedClassIds?.has(cls.id)}
+          remotePresence={remotePresenceOf?.(cls.id)}
+          deletedActions={deletedActions}
         />
       ))}
     </>

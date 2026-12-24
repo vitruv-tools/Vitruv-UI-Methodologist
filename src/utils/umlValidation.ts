@@ -95,12 +95,20 @@ function validateRelationship(
     });
   }
 
-  const hasSource = classes.some(c => c.id === rel.sourceId);
-  const hasTarget = classes.some(c => c.id === rel.targetId);
-  if (!hasSource || !hasTarget) {
+  const source = classes.find(c => c.id === rel.sourceId);
+  const target = classes.find(c => c.id === rel.targetId);
+  if (!source || !target) {
     issues.push({
       severity: 'error',
       message: 'A connection references a missing class',
+    });
+    return;
+  }
+  if (rel.deleted !== true && (source.deleted === true || target.deleted === true)) {
+    const deleted = source.deleted === true ? source : target;
+    issues.push({
+      severity: 'warning',
+      message: `A connection points to deleted class "${deleted.name}"`,
     });
   }
 }
@@ -109,7 +117,7 @@ export function validateUmlModel(model: UMLModel, allClasses?: UMLClass[]): UmlV
   const issues: UmlValidationIssue[] = [];
   const classNames = new Map<string, string>();
 
-  model.classes.forEach(cls => validateClass(cls, classNames, issues));
+  model.classes.filter(cls => cls.deleted !== true).forEach(cls => validateClass(cls, classNames, issues));
   const relClasses = allClasses ?? model.classes;
   model.relationships.forEach(rel => validateRelationship(rel, relClasses, issues));
 

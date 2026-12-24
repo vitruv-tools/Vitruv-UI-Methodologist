@@ -48,10 +48,17 @@ export interface UseUmlDiagramPrimaryEditingOptions {
   getCurrentLayoutOffset: () => { offsetX: number; offsetY: number };
   /** Currently selected classes; dragging one of them moves all of them. */
   getSelectedClassIds?: () => string[];
+  /** Called with the classes after a drag moved them, e.g. to write shared positions live. */
+  onClassMoved?: (classes: UmlDiagramClass[], movedIds: ReadonlySet<string>) => void;
   /** Names of the file's enums and data types, which a class must not take. */
   reservedClassNames?: readonly string[];
   /** Called instead of renaming when the new class name is already taken. */
   onClassNameRejected?: (name: string) => void;
+  /**
+   * In a project: deleting greys the element out instead of removing it, so it can be restored.
+   * Outside projects the element is removed, as before.
+   */
+  keepDeleted?: boolean;
 }
 
 export interface UseUmlDiagramPrimaryEditingResult {
@@ -124,8 +131,10 @@ export function useUmlDiagramPrimaryEditing(
     getCurrentViewport,
     getCurrentLayoutOffset,
     getSelectedClassIds,
+    onClassMoved,
     reservedClassNames = NO_RESERVED_NAMES,
     onClassNameRejected,
+    keepDeleted = false,
   }: UseUmlDiagramPrimaryEditingOptions,
 ): UseUmlDiagramPrimaryEditingResult {
   const [edit, setEdit] = useState<UmlDiagramEditState | null>(null);
@@ -246,6 +255,7 @@ export function useUmlDiagramPrimaryEditing(
     const classItem = classesRef.current.find(
       candidate => candidate.id === classId,
     )!;
+    if (classItem.deleted) return;
     setEdit({
       classId,
       kind: 'name',
@@ -264,6 +274,7 @@ export function useUmlDiagramPrimaryEditing(
     const attribute = classItem.attributes.find(
       candidate => candidate.id === attributeId,
     )!;
+    if (classItem.deleted || attribute.deleted) return;
     setEdit({
       classId,
       kind: 'attr',
@@ -286,6 +297,7 @@ export function useUmlDiagramPrimaryEditing(
     const operation = classItem.operations.find(
       candidate => candidate.id === operationId,
     )!;
+    if (classItem.deleted || operation.deleted) return;
     setEdit({
       classId,
       kind: 'op',
@@ -307,10 +319,11 @@ export function useUmlDiagramPrimaryEditing(
 
   const addAttribute = useCallback((classId: string) => {
     flushPendingEdit();
-    recordChange();
     const classItem = classesRef.current.find(
       candidate => candidate.id === classId,
     );
+    if (classItem?.deleted) return;
+    recordChange();
     const uniqueName = nextUniqueAttributeName(
       classItem?.attributes.map(attribute => attribute.name) ?? [],
     );
@@ -341,10 +354,11 @@ export function useUmlDiagramPrimaryEditing(
 
   const addOperation = useCallback((classId: string) => {
     flushPendingEdit();
-    recordChange();
     const classItem = classesRef.current.find(
       candidate => candidate.id === classId,
     );
+    if (classItem?.deleted) return;
+    recordChange();
     const uniqueName = nextUniqueOperationName(
       classItem?.operations.map(operation => operation.name) ?? [],
     );
@@ -381,9 +395,18 @@ export function useUmlDiagramPrimaryEditing(
     setClasses(previousClasses => updateClassById(
       previousClasses,
       classId,
-      classItem => removeAttributeFromClass(classItem, attributeId),
+      classItem => (
+        keepDeleted
+          ? {
+            ...classItem,
+            attributes: classItem.attributes.map(attribute => (
+              attribute.id === attributeId ? { ...attribute, deleted: true } : attribute
+            )),
+          }
+          : removeAttributeFromClass(classItem, attributeId)
+      ),
     ));
-  }, [recordChange, setClasses]);
+  }, [keepDeleted, recordChange, setClasses]);
 
   const deleteOperation = useCallback((
     classId: string,
@@ -393,23 +416,48 @@ export function useUmlDiagramPrimaryEditing(
     setClasses(previousClasses => updateClassById(
       previousClasses,
       classId,
-      classItem => removeOperationFromClass(classItem, operationId),
+      classItem => (
+        keepDeleted
+          ? {
+            ...classItem,
+            operations: classItem.operations.map(operation => (
+              operation.id === operationId ? { ...operation, deleted: true } : operation
+            )),
+          }
+          : removeOperationFromClass(classItem, operationId)
+      ),
     ));
-  }, [recordChange, setClasses]);
+  }, [keepDeleted, recordChange, setClasses]);
 
   const deleteClasses = useCallback((classIds: string[]) => {
     if (classIds.length === 0) return;
     const deletedIds = new Set(classIds);
     recordChange();
-    setClasses(previousClasses => previousClasses.filter(
-      classItem => !deletedIds.has(classItem.id),
-    ));
-    setRelationships(previousRelationships => previousRelationships.filter(
-      relationship => !deletedIds.has(relationship.sourceId)
-        && !deletedIds.has(relationship.targetId),
-    ));
+    if (keepDeleted) {
+      setClasses(previousClasses => previousClasses.map(classItem => (
+        deletedIds.has(classItem.id)
+          ? {
+            ...classItem,
+            deleted: true,
+            attributes: classItem.attributes.map(attribute => ({ ...attribute, deleted: true })),
+            operations: classItem.operations.map(operation => ({ ...operation, deleted: true })),
+          }
+          : classItem
+      )));
+      setRelationships(previousRelationships => previousRelationships.map(relationship => (
+        deletedIds.has(relationship.sourceId) ? { ...relationship, deleted: true } : relationship
+      )));
+    } else {
+      setClasses(previousClasses => previousClasses.filter(
+        classItem => !deletedIds.has(classItem.id),
+      ));
+      setRelationships(previousRelationships => previousRelationships.filter(
+        relationship => !deletedIds.has(relationship.sourceId)
+          && !deletedIds.has(relationship.targetId),
+      ));
+    }
     setSelectedClassId(previousId => (
-      previousId !== null && deletedIds.has(previousId) ? null : previousId
+      previousId !== null && deletedIds.has(previousId) && !keepDeleted ? null : previousId
     ));
     setConnectSourceId(previousId => (
       previousId !== null && deletedIds.has(previousId) ? null : previousId
@@ -418,6 +466,7 @@ export function useUmlDiagramPrimaryEditing(
       previousEdit && deletedIds.has(previousEdit.classId) ? null : previousEdit
     ));
   }, [
+    keepDeleted,
     recordChange,
     setClasses,
     setConnectSourceId,
@@ -584,21 +633,20 @@ export function useUmlDiagramPrimaryEditing(
     dragGroupRef.current ??= collectDragGroup(classId);
     const group = dragGroupRef.current;
     const anchor = group.get(classId);
-    if (!anchor || group.size <= 1) {
-      setClasses(previousClasses => previousClasses.map(classItem => (
+    const next = (!anchor || group.size <= 1)
+      ? classesRef.current.map(classItem => (
         classItem.id === classId ? { ...classItem, x, y } : classItem
-      )));
-      return;
-    }
-    const deltaX = x - anchor.x;
-    const deltaY = y - anchor.y;
-    setClasses(previousClasses => previousClasses.map(classItem => {
-      const start = group.get(classItem.id);
-      return start
-        ? { ...classItem, x: start.x + deltaX, y: start.y + deltaY }
-        : classItem;
-    }));
-  }, [collectDragGroup, recordChange, setClasses]);
+      ))
+      : classesRef.current.map(classItem => {
+        const start = group.get(classItem.id);
+        return start
+          ? { ...classItem, x: start.x + (x - anchor.x), y: start.y + (y - anchor.y) }
+          : classItem;
+      });
+    classesRef.current = next;
+    setClasses(next);
+    onClassMoved?.(next, new Set(group.keys()));
+  }, [collectDragGroup, onClassMoved, recordChange, setClasses]);
 
   const finishClassDrag = useCallback(() => {
     dragHistorySavedRef.current = false;
@@ -636,13 +684,19 @@ export function useUmlDiagramPrimaryEditing(
 
   const deleteRelationship = useCallback((relationshipId: string) => {
     recordChange();
-    setRelationships(previousRelationships => previousRelationships.filter(
-      relationship => relationship.id !== relationshipId,
+    setRelationships(previousRelationships => (
+      keepDeleted
+        ? previousRelationships.map(relationship => (
+          relationship.id === relationshipId && relationship.type !== 'inheritance'
+            ? { ...relationship, deleted: true }
+            : relationship
+        )).filter(relationship => !(relationship.id === relationshipId && relationship.type === 'inheritance'))
+        : previousRelationships.filter(relationship => relationship.id !== relationshipId)
     ));
     setSelectedRelationshipId(previousId => (
       previousId === relationshipId ? null : previousId
     ));
-  }, [recordChange, setRelationships, setSelectedRelationshipId]);
+  }, [keepDeleted, recordChange, setRelationships, setSelectedRelationshipId]);
 
   const updateRelationship = useCallback((
     relationshipId: string,

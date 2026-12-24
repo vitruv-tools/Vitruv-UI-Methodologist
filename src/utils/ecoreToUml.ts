@@ -19,6 +19,8 @@ export interface UMLAttribute {
    * renamed; saving uses this to update the attribute's original Ecore element.
    */
   originId?: string;
+  /** In a project: the attribute is deleted and shown greyed out until it is restored. */
+  deleted?: boolean;
 }
 
 export type UMLVisibility = UMLAttribute['visibility'];
@@ -94,6 +96,8 @@ export interface UMLOperation {
   documentation?: string;
   /** Id the operation had when its file was loaded; see {@link UMLAttribute.originId}. */
   originId?: string;
+  /** In a project: the operation is deleted and shown greyed out until it is restored. */
+  deleted?: boolean;
 }
 
 export interface UMLClass {
@@ -116,6 +120,8 @@ export interface UMLClass {
    * class's original Ecore element. A rename does not change `id` or `originId`.
    */
   originId?: string;
+  /** In a project: the class is deleted and shown greyed out until it is restored. */
+  deleted?: boolean;
 }
 
 /**
@@ -140,6 +146,8 @@ export interface UMLRelationship {
   sourceMultiplicity?: string;
   targetMultiplicity?: string;
   documentation?: string;
+  /** In a project: the reference is deleted and shown greyed out until it is restored. */
+  deleted?: boolean;
 }
 
 export interface UMLModel {

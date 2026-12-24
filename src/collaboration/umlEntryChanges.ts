@@ -3,6 +3,7 @@ import { randomUniqueSuffix } from '../utils/secureRandom';
 import {
   CLASSIFIERS,
   PACKAGE,
+  UML_LAYOUT,
   type ElementRefValue,
   type ExtraElement,
 } from './document';
@@ -69,21 +70,33 @@ class UmlEntryWriter {
   }
 
   write(): void {
-    for (const cls of this.after.classes) {
-      const previous = this.beforeClasses.get(cls.id);
-      const element = this.classElement(cls.id);
-      if (previous === undefined || element === undefined) {
-        this.addClass(cls);
-      } else {
-        this.patchClass(element, cls, previous);
-      }
-    }
+    for (const cls of this.after.classes) this.writeClass(cls);
     this.writeRelationships();
     for (const cls of this.before.classes) {
-      if (!this.afterClasses.has(cls.id)) {
-        this.deleteClass(cls.id);
-      }
+      if (!this.afterClasses.has(cls.id) && cls.deleted !== true) this.deleteClass(cls.id);
     }
+  }
+
+  private writeClass(cls: UMLClass): void {
+    const previous = this.beforeClasses.get(cls.id);
+    const element = this.classElement(cls.id);
+    if (cls.deleted === true) {
+      this.writeDeletedClass(cls, previous, element);
+      return;
+    }
+    if (previous === undefined || element === undefined) {
+      this.addClass(cls);
+      return;
+    }
+    // Restore only when the panel itself brings the class back. A concurrent delete stays,
+    // and the edit is written onto the deleted class so Restore brings it back.
+    if (previous.deleted === true) this.reviveClass(element, cls.id);
+    this.patchClass(element, cls, previous.deleted === true ? undefined : previous);
+  }
+
+  private writeDeletedClass(cls: UMLClass, previous: UMLClass | undefined, element: Element | undefined): void {
+    if (previous !== undefined && previous.deleted !== true) this.deleteClass(cls.id);
+    else if (element !== undefined) this.patchClass(element, cls, previous);
   }
 
   // ── classes ────────────────────────────────────────────────────────────────
@@ -127,7 +140,7 @@ class UmlEntryWriter {
     this.patchMembers(element, 'operations', cls.operations, previous?.operations, newOperation, patchOperation);
   }
 
-  private patchMembers<T extends { id: string }>(
+  private patchMembers<T extends { id: string; deleted?: boolean }>(
     element: Element,
     field: 'attributes' | 'operations',
     members: readonly T[],
@@ -137,22 +150,40 @@ class UmlEntryWriter {
   ): void {
     const previousById = byId(previousMembers ?? []);
     for (const member of members) {
-      const existing = findMember(element, field, member.id);
-      if (existing === undefined) {
-        pushMembers(element, field, [create(member)]);
-        continue;
-      }
-      if (existing.get('softDeleted') === true) {
-        existing.set('softDeleted', false);
-        existing.set('softDeletedVia', null);
-      }
-      patch(existing, member, previousById.get(member.id));
+      this.writeMember(element, field, member, previousById.get(member.id), create, patch);
     }
     if (previousMembers === undefined) return;
     const kept = new Set(members.map(member => member.id));
     for (const member of previousMembers) {
-      if (!kept.has(member.id)) softDelete(findMember(element, field, member.id), null);
+      if (!kept.has(member.id) && member.deleted !== true) {
+        softDelete(findMember(element, field, member.id), null);
+      }
     }
+  }
+
+  private writeMember<T extends { id: string; deleted?: boolean }>(
+    element: Element,
+    field: 'attributes' | 'operations',
+    member: T,
+    previous: T | undefined,
+    create: (member: T) => Element,
+    patch: (member: Element, next: T, previous: T | undefined) => void,
+  ): void {
+    const existing = findMember(element, field, member.id);
+    if (member.deleted === true) {
+      if (previous?.deleted !== true) softDelete(existing, null);
+      else if (existing !== undefined) patch(existing, member, previous);
+      return;
+    }
+    if (existing === undefined) {
+      pushMembers(element, field, [create(member)]);
+      return;
+    }
+    if (existing.get('softDeleted') === true && previous?.deleted === true) {
+      existing.set('softDeleted', false);
+      existing.set('softDeletedVia', null);
+    }
+    patch(existing, member, previous);
   }
 
   private deleteClass(classId: string): void {
@@ -187,12 +218,18 @@ class UmlEntryWriter {
     const afterById = byId(this.after.relationships);
     for (const rel of this.before.relationships) {
       const next = afterById.get(rel.id);
-      if (next === undefined || !this.isSameElement(rel, next)) this.removeRelationship(rel);
+      if (next === undefined || !this.isSameElement(rel, next) || (next.deleted === true && rel.deleted !== true)) {
+        this.removeRelationship(rel);
+      }
     }
     for (const rel of this.after.relationships) {
+      if (rel.deleted === true) continue;
       const previous = beforeById.get(rel.id);
       if (previous === undefined || !this.isSameElement(previous, rel)) {
         this.addRelationship(rel);
+      } else if (previous.deleted === true) {
+        this.reviveRelationship(rel);
+        this.patchRelationship(rel, previous);
       } else {
         this.patchRelationship(rel, previous);
       }
@@ -267,9 +304,19 @@ class UmlEntryWriter {
     }
   }
 
+  private reviveRelationship(rel: UMLRelationship): void {
+    if (rel.type === 'inheritance') return;
+    const member = this.findAssociationMember(rel)?.member;
+    if (member?.get('softDeleted') !== true) return;
+    member.set('softDeleted', false);
+    member.set('softDeletedVia', null);
+  }
+
   private removeRelationship(rel: UMLRelationship): void {
     // A deleted class keeps its arrows, so that restoring it brings them back.
-    if (!this.afterClasses.has(rel.sourceId)) return;
+    // An arrow to a deleted class stays too, shown as a problem.
+    if (this.isDeletedClass(rel.sourceId) || this.isDeletedClass(rel.targetId)) return;
+    if (!this.afterClasses.has(rel.sourceId) || this.afterClasses.get(rel.sourceId)?.deleted === true) return;
     const source = this.classElement(rel.sourceId);
     if (source === undefined) return;
     if (rel.type === 'inheritance') {
@@ -295,6 +342,10 @@ class UmlEntryWriter {
   private classElement(id: string): Element | undefined {
     const element = this.classifiers.get(id);
     return element instanceof Y.Map ? element : undefined;
+  }
+
+  private isDeletedClass(id: string): boolean {
+    return this.afterClasses.get(id)?.deleted === true || this.classElement(id)?.get('softDeleted') === true;
   }
 }
 
@@ -521,4 +572,110 @@ function newElement(fields: Record<string, unknown>): Element {
 
 function byId<T extends { id: string }>(items: readonly T[]): Map<string, T> {
   return new Map(items.map(item => [item.id, item]));
+}
+
+function classifiersOf(doc: Y.Doc, sourceId: number): Y.Map<unknown> | undefined {
+  const pkg = doc.getMap(PACKAGE).get(String(sourceId));
+  const classifiers = doc.getMap(CLASSIFIERS).get(String(sourceId));
+  if (!(pkg instanceof Y.Map) || pkg.get('editable') !== true || !(classifiers instanceof Y.Map)) {
+    return undefined;
+  }
+  return classifiers;
+}
+
+function classOf(classifiers: Y.Map<unknown>, classId: string): Element | undefined {
+  const element = classifiers.get(classId);
+  return element instanceof Y.Map ? element : undefined;
+}
+
+function reviveMember(member: Element): void {
+  member.set('softDeleted', false);
+  member.set('softDeletedVia', null);
+}
+
+/** Restores a deleted class and the members that were deleted with it. */
+export function restoreUmlClass(doc: Y.Doc, sourceId: number, classId: string): void {
+  const classifiers = classifiersOf(doc, sourceId);
+  const element = classifiers === undefined ? undefined : classOf(classifiers, classId);
+  if (element?.get('softDeleted') !== true) return;
+  element.set('softDeleted', false);
+  element.set('softDeletedVia', null);
+  for (const field of MEMBER_FIELDS) {
+    for (const member of members(element, field)) {
+      if (member.get('softDeleted') === true && member.get('softDeletedVia') === classId) {
+        reviveMember(member);
+      }
+    }
+  }
+}
+
+/**
+ * Restores a deleted attribute, reference or operation. Nothing is done while its class is deleted:
+ * restoring the class brings back the members that were deleted with it.
+ */
+export function restoreUmlMember(doc: Y.Doc, sourceId: number, classId: string, memberId: string): void {
+  const classifiers = classifiersOf(doc, sourceId);
+  const element = classifiers === undefined ? undefined : classOf(classifiers, classId);
+  if (element === undefined || element.get('softDeleted') === true) return;
+  for (const field of MEMBER_FIELDS) {
+    const member = findMember(element, field, memberId);
+    if (member?.get('softDeleted') !== true) continue;
+    reviveMember(member);
+    return;
+  }
+}
+
+/** Removes a deleted class and its members from the document. Incoming arrows to it are removed too. */
+export function deleteUmlClassPermanently(doc: Y.Doc, sourceId: number, classId: string): void {
+  const classifiers = classifiersOf(doc, sourceId);
+  const element = classifiers === undefined ? undefined : classOf(classifiers, classId);
+  if (classifiers === undefined || element?.get('softDeleted') !== true) return;
+  classifiers.delete(classId);
+  dropIncomingArrows(classifiers, classId, element);
+  const layout = doc.getMap(UML_LAYOUT).get(String(sourceId));
+  if (layout instanceof Y.Map) layout.delete(classId);
+}
+
+function dropIncomingArrows(classifiers: Y.Map<unknown>, classId: string, deleted: Element): void {
+  for (const [, other] of classifiers) {
+    if (!(other instanceof Y.Map) || other === deleted) continue;
+    dropSupertype(other, classId);
+    dropMembersPointingTo(other, classId);
+  }
+}
+
+function dropSupertype(other: Element, classId: string): void {
+  const supertypes = refs(other.get('supertypes'));
+  const kept = supertypes.filter(ref => !(ref.kind === 'local' && ref.id === classId));
+  if (kept.length !== supertypes.length) other.set('supertypes', kept);
+}
+
+function dropMembersPointingTo(other: Element, classId: string): void {
+  for (const field of ['attributes', 'references'] as const) {
+    const array = other.get(field);
+    if (!(array instanceof Y.Array)) continue;
+    for (let index = array.length - 1; index >= 0; index--) {
+      const member = array.get(index);
+      if (!(member instanceof Y.Map)) continue;
+      const target = member.get(field === 'references' ? 'target' : 'type') as ElementRefValue | null;
+      if (target?.kind === 'local' && target.id === classId) array.delete(index, 1);
+    }
+  }
+}
+
+/** Removes a deleted attribute, reference or operation from the document. */
+export function deleteUmlMemberPermanently(doc: Y.Doc, sourceId: number, classId: string, memberId: string): void {
+  const classifiers = classifiersOf(doc, sourceId);
+  const element = classifiers === undefined ? undefined : classOf(classifiers, classId);
+  if (element === undefined) return;
+  for (const field of MEMBER_FIELDS) {
+    const array = element.get(field);
+    if (!(array instanceof Y.Array)) continue;
+    const index = array.toArray().findIndex(member => member instanceof Y.Map && member.get('id') === memberId);
+    if (index < 0) continue;
+    const member = array.get(index);
+    if (!(member instanceof Y.Map) || member.get('softDeleted') !== true) return;
+    array.delete(index, 1);
+    return;
+  }
 }

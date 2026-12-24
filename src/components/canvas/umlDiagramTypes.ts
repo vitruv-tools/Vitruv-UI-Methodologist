@@ -19,6 +19,8 @@ export interface UmlDiagramClass {
   packagePath?: string[];
   /** Id the class had in its loaded file; see `UMLClass.originId`. */
   originId?: string;
+  /** In a project: the class is deleted and shown greyed out until it is restored. */
+  deleted?: boolean;
 }
 
 interface UmlClassNameEditState {

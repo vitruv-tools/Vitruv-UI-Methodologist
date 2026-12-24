@@ -5,6 +5,7 @@ import type { CanvasUmlPanelState } from '../../types/canvasTab';
 import { canvasUmlLayoutFileName, canvasUmlLayoutScope } from '../../utils/metaModelPreview';
 import type { ProjectDocument } from '../../collaboration/projectDocument';
 import type { UmlSharedDocument } from '../../hooks/useUmlSharedDocument';
+import type { Awareness } from 'y-protocols/awareness';
 
 interface CanvasUmlPanelLayerProps {
   panels: CanvasUmlPanelState[];
@@ -24,6 +25,8 @@ interface CanvasUmlPanelLayerProps {
    * isn't available) and whether this user may change it. `undefined` without one.
    */
   collaboration?: { project: ProjectDocument | null; writable: boolean };
+  awareness?: Awareness | null;
+  cursorName?: string;
 }
 
 /** How a panel shows its metamodel: from the shared document, or from its file. */
@@ -54,6 +57,8 @@ export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
   onEcoreContentUpdated,
   fetchEcoreFile,
   collaboration,
+  awareness = null,
+  cursorName = 'User',
 }) => (
   <>
     {panels.map((panel, idx) => {
@@ -70,6 +75,8 @@ export const CanvasUmlPanelLayer: React.FC<CanvasUmlPanelLayerProps> = ({
         saveContext={inProject ? undefined : buildSaveContext(panel)}
         shared={shared}
         viewOnly={viewOnly || readOnly}
+        awareness={awareness}
+        cursorName={cursorName}
         saveShortcutEnabled={!inProject}
         initialTop={panel.top}
         initialRight={panel.right}

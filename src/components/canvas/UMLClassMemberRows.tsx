@@ -23,6 +23,11 @@ import {
   UML_CLASS_MEMBER_EDIT_ROW_HEIGHT,
   UML_CLASS_MEMBER_ROW_HEIGHT,
 } from './umlDiagramClassMetrics';
+import {
+  UmlRemoteEditingLabel,
+  umlRemoteEditingStyle,
+} from './UmlRemotePresenceMarks';
+import type { RemoteUmlEditing } from '../../collaboration/umlPresence';
 import { handleUmlInlineEditKeyDown } from './umlDiagramKeyboardUtils';
 import { UML } from './umlDiagramTheme';
 import type {
@@ -244,6 +249,23 @@ const UmlMemberRowDisplay = ({
   </div>
 );
 
+function deletedMemberInteraction(
+  onDeletedClick: ((point: { clientX: number; clientY: number }) => void) | undefined,
+) {
+  if (!onDeletedClick) return {};
+  return {
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: (event: React.MouseEvent) => onDeletedClick(event),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      onDeletedClick({ clientX: rect.left, clientY: rect.bottom });
+    },
+  };
+}
+
 function getUmlAttributeEditState(
   editing: UmlDiagramEditState | null,
   attrId: string,
@@ -381,10 +403,12 @@ const UmlAttributeRowEditor = ({
 
 export interface UmlAttributeRowProps {
   attr: UMLAttribute;
+  classId?: string;
   expanded?: boolean;
   editing: UmlDiagramEditState | null;
   hovered: boolean;
   showDelete?: boolean;
+  remoteEditor?: RemoteUmlEditing;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
   onDoubleClick: () => void;
@@ -392,14 +416,17 @@ export interface UmlAttributeRowProps {
   onCancel: () => void;
   onDelete: () => void;
   onEditChange: (name: string, type: string, visibility: UMLVisibility, documentation?: string) => void;
+  onDeletedClick?: (point: { clientX: number; clientY: number }) => void;
 }
 
 export const UmlAttributeRow = ({
   attr,
+  classId,
   expanded = false,
   editing,
   hovered,
   showDelete = false,
+  remoteEditor,
   onMouseEnter,
   onMouseLeave,
   onDoubleClick,
@@ -407,23 +434,37 @@ export const UmlAttributeRow = ({
   onCancel,
   onDelete,
   onEditChange,
+  onDeletedClick,
 }: UmlAttributeRowProps) => {
   const attributeEditState = getUmlAttributeEditState(editing, attr.id);
+  const mark = { position: 'relative' as const, ...umlRemoteEditingStyle(remoteEditor) };
 
   if (attributeEditState) {
     return (
-      <UmlAttributeRowEditor
-        editing={attributeEditState}
-        typeOptions={buildAttributeTypeOptions(attributeEditState.type)}
-        expanded={expanded}
-        onSave={onSave}
-        onCancel={onCancel}
-        onEditChange={onEditChange}
-      />
+      <div style={mark} data-uml-class={classId} data-uml-member={attr.id} data-uml-field="attribute">
+        <UmlRemoteEditingLabel editor={remoteEditor} />
+        <UmlAttributeRowEditor
+          editing={attributeEditState}
+          typeOptions={buildAttributeTypeOptions(attributeEditState.type)}
+          expanded={expanded}
+          onSave={onSave}
+          onCancel={onCancel}
+          onEditChange={onEditChange}
+        />
+      </div>
     );
   }
 
   return (
+    <div
+      style={{ ...mark, ...(attr.deleted ? { opacity: 0.7 } : {}) }}
+      data-uml-class={classId}
+      data-uml-member={attr.id}
+      data-uml-field="attribute"
+      data-uml-deleted={attr.deleted || undefined}
+      {...deletedMemberInteraction(onDeletedClick)}
+    >
+    <UmlRemoteEditingLabel editor={remoteEditor} />
     <UmlMemberRowDisplay
       ariaLabel={`Attribute ${attr.name}: ${normalizeAttributeTypeDisplay(attr.type)}. Press Enter to edit.`}
       hovered={hovered}
@@ -441,6 +482,7 @@ export const UmlAttributeRow = ({
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
+        textDecoration: attr.deleted ? 'line-through' : undefined,
       }}>
         {attr.name}
       </span>
@@ -449,6 +491,7 @@ export const UmlAttributeRow = ({
         {normalizeAttributeTypeDisplay(attr.type)}
       </span>
     </UmlMemberRowDisplay>
+    </div>
   );
 };
 
@@ -644,10 +687,12 @@ const UmlOperationRowEditor = ({
 
 export interface UmlOperationRowProps {
   op: UMLOperation;
+  classId?: string;
   expanded?: boolean;
   editing: UmlDiagramEditState | null;
   hovered: boolean;
   showDelete?: boolean;
+  remoteEditor?: RemoteUmlEditing;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
   onDoubleClick: () => void;
@@ -655,14 +700,17 @@ export interface UmlOperationRowProps {
   onCancel: () => void;
   onDelete: () => void;
   onEditChange: (name: string, returnType: string, visibility: UMLVisibility, documentation?: string) => void;
+  onDeletedClick?: (point: { clientX: number; clientY: number }) => void;
 }
 
 export const UmlOperationRow = ({
   op,
+  classId,
   expanded = false,
   editing,
   hovered,
   showDelete = false,
+  remoteEditor,
   onMouseEnter,
   onMouseLeave,
   onDoubleClick,
@@ -670,23 +718,37 @@ export const UmlOperationRow = ({
   onCancel,
   onDelete,
   onEditChange,
+  onDeletedClick,
 }: UmlOperationRowProps) => {
   const operationEditState = getUmlOperationEditState(editing, op.id);
+  const mark = { position: 'relative' as const, ...umlRemoteEditingStyle(remoteEditor) };
 
   if (operationEditState) {
     return (
-      <UmlOperationRowEditor
-        editing={operationEditState}
-        returnOptions={buildOperationReturnTypeOptions(operationEditState.returnType)}
-        expanded={expanded}
-        onSave={onSave}
-        onCancel={onCancel}
-        onEditChange={onEditChange}
-      />
+      <div style={mark} data-uml-class={classId} data-uml-member={op.id} data-uml-field="operation">
+        <UmlRemoteEditingLabel editor={remoteEditor} />
+        <UmlOperationRowEditor
+          editing={operationEditState}
+          returnOptions={buildOperationReturnTypeOptions(operationEditState.returnType)}
+          expanded={expanded}
+          onSave={onSave}
+          onCancel={onCancel}
+          onEditChange={onEditChange}
+        />
+      </div>
     );
   }
 
   return (
+    <div
+      style={{ ...mark, ...(op.deleted ? { opacity: 0.7 } : {}) }}
+      data-uml-class={classId}
+      data-uml-member={op.id}
+      data-uml-field="operation"
+      data-uml-deleted={op.deleted || undefined}
+      {...deletedMemberInteraction(onDeletedClick)}
+    >
+    <UmlRemoteEditingLabel editor={remoteEditor} />
     <UmlMemberRowDisplay
       ariaLabel={`Operation ${op.name}: ${normalizeOperationReturnType(op.returnType)}. Press Enter to edit.`}
       hovered={hovered}
@@ -704,6 +766,7 @@ export const UmlOperationRow = ({
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
+        textDecoration: op.deleted ? 'line-through' : undefined,
       }}>
         {op.name}()
       </span>
@@ -712,6 +775,7 @@ export const UmlOperationRow = ({
         {normalizeOperationReturnType(op.returnType)}
       </span>
     </UmlMemberRowDisplay>
+    </div>
   );
 };
 
