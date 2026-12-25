@@ -10,8 +10,32 @@ const CARD_COLORS: Record<string, string> = {
 
 const FALLBACK_PALETTE = ['#fca5a5', '#fde68a', '#6ee7b7', '#a5b4fc', '#f9a8d4', '#67e8f9', '#fb923c', '#c4b5fd'];
 
+const CSS_KEY = /^[a-z0-9_-]+$/;
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/**
+ * Reads `--v-domain-<key>` from the document root, so a host can set its own
+ * domain colors (or change the built-in ones) in CSS:
+ *
+ *   :root { --v-domain-cad: #a5cff5; }
+ *
+ * Only `#rgb` and `#rrggbb` are accepted, because callers derive borders and
+ * alpha variants from the hex value (see `darken`). Anything else is ignored.
+ */
+function cssDomainColor(key: string): string | undefined {
+  if (typeof document === 'undefined' || !CSS_KEY.test(key)) return undefined;
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(`--v-domain-${key}`)
+    .trim();
+  if (!HEX_COLOR.test(value)) return undefined;
+  const hex = value.toLowerCase();
+  return hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+}
+
 export function cardColor(domain?: string): string {
   const key = domain?.toLowerCase().trim() || 'default';
+  const fromCss = cssDomainColor(key);
+  if (fromCss) return fromCss;
   if (CARD_COLORS[key]) return CARD_COLORS[key];
   let h = 0;
   for (const char of key) h = (char.codePointAt(0) ?? 0) + ((h << 5) - h);
