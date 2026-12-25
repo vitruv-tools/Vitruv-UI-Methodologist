@@ -11,6 +11,7 @@
  */
 
 import { parseCollaborationUrl } from '../collaboration/collaborationUrl';
+import { resolveApiBaseUrl } from './apiBaseUrl';
 
 interface EnvironmentConfig {
   apiBaseUrl: string;
@@ -44,7 +45,7 @@ validateEnvironment();
  * All environment-specific values should be accessed through this object
  */
 export const config: EnvironmentConfig = {
-  apiBaseUrl: process.env.REACT_APP_API_BASE_URL!,
+  apiBaseUrl: resolveApiBaseUrl(process.env.REACT_APP_API_BASE_URL!),
   collaborationUrl: parseCollaborationUrl(process.env.REACT_APP_COLLABORATION_URL),
   environment: (process.env.REACT_APP_ENV || 'production') as EnvironmentConfig['environment'],
   isDevelopment: process.env.REACT_APP_ENV === 'local',
