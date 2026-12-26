@@ -8,6 +8,7 @@ import {
 import {
   buildReferenceMultiplicities,
   isPrimitiveAttributeType,
+  missingTypeName,
   normalizeAttributeTypeDisplay,
   normalizeOperationReturnType,
   parseTypeName,
@@ -17,6 +18,7 @@ import {
   UML_VISIBILITY_ANNOTATION,
   type StoredMultiplicity,
   type UMLAttribute,
+  type UMLBrokenReference,
   type UMLClass,
   type UMLModel,
   type UMLOperation,
@@ -76,15 +78,16 @@ export function readUmlEntries(doc: Y.Doc, sourceId: number): UmlEntries | undef
   ];
 
   return {
-    model: { classes: classes.map(([id, classifier]) => readClass(id, classifier)), relationships },
+    model: { classes: classes.map(([id, classifier]) => readClass(id, classifier, classifiers)), relationships },
     editable: pkg.get('editable') === true,
     problems: strings(pkg.get('problems')),
   };
 }
 
-function readClass(id: string, classifier: Y.Map<unknown>): UMLClass {
+function readClass(id: string, classifier: Y.Map<unknown>, classifiers: Y.Map<unknown>): UMLClass {
   const description = text(classifier.get('description'));
   const deleted = isDeleted(classifier);
+  const brokenReferences = deleted ? [] : readBrokenReferences(classifier, classifiers);
   return {
     id,
     name: text(classifier.get('name')),
@@ -95,8 +98,33 @@ function readClass(id: string, classifier: Y.Map<unknown>): UMLClass {
     operations: shownMembers(classifier.get('operations')).map(member => readOperation(member, deleted)),
     x: 0,
     y: 0,
+    ...(brokenReferences.length > 0 ? { brokenReferences } : {}),
     ...(deleted ? { deleted: true } : {}),
   };
+}
+
+/** The supertypes and live members of a class whose type is no longer (or never was) in the metamodel. */
+function readBrokenReferences(classifier: Y.Map<unknown>, classifiers: Y.Map<unknown>): UMLBrokenReference[] {
+  const supertypes = classifier.get('supertypes');
+  const liveMembers = (field: string) => shownMembers(classifier.get(field)).filter(member => !isDeleted(member));
+  const candidates = [
+    ...(Array.isArray(supertypes) ? supertypes : []).map(type => ({ kind: 'supertype' as const, name: '', type })),
+    ...liveMembers('attributes').map(member => ({ kind: 'attribute' as const, name: text(member.get('name')), type: member.get('type') })),
+    ...liveMembers('references').map(member => ({ kind: 'reference' as const, name: text(member.get('name')), type: member.get('target') })),
+  ];
+  return candidates.flatMap(({ kind, name, type }) => {
+    const targetName = missingClassifierName(type, classifiers);
+    return targetName === undefined ? [] : [{ kind, name, targetName }];
+  });
+}
+
+function missingClassifierName(value: unknown, classifiers: Y.Map<unknown>): string | undefined {
+  const ref = value as ElementRefValue | null | undefined;
+  if (ref?.kind === 'local') return classifiers.has(ref.id) ? undefined : parseTypeName(ref.fallback);
+  if (!isExternal(ref)) return undefined;
+  return missingTypeName(ref.href, name => (
+    [...classifiers.values()].some(other => other instanceof Y.Map && text(other.get('name')) === name)
+  ));
 }
 
 /**

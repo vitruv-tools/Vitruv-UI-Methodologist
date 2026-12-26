@@ -180,7 +180,7 @@ describe('UMLDiagram in a project', () => {
     expect(p.readUmlModel(12)!.model.relationships).toEqual([
       expect.objectContaining({ id: 'wheels', targetId: 'wheel' }),
     ]);
-    expect(screen.getByText(/A connection points to deleted class "Wheel"/)).toBeInTheDocument();
+    expect(screen.getByText(/points to deleted class "Wheel"/)).toBeInTheDocument();
   });
 
   it('shows the changes of other users right away', () => {

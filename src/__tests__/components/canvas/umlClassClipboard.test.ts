@@ -275,6 +275,13 @@ describe('pasteUmlClassSnapshot', () => {
     expect(second.y - first.y).toBe(UML_PASTE_OFFSET);
   });
 
+  it('does not copy broken references, as a copy has no references to other classes', () => {
+    const broken = { ...classes[0], brokenReferences: [{ kind: 'reference' as const, name: 'x', targetName: 'Ghost' }] };
+    const snapshot = createUmlClassSnapshot([broken], [], [broken.id])!;
+
+    expect(pasteUmlClassSnapshot(snapshot, [broken], []).classes[0]).not.toHaveProperty('brokenReferences');
+  });
+
   it('does not change the snapshot', () => {
     const snapshot = createUmlClassSnapshot(classes, relationships, ['Person', 'Address'])!;
     const before = structuredClone(snapshot);

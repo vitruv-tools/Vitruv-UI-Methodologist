@@ -443,6 +443,8 @@ export const RelationshipEditPanel = ({
     style={{
       position: 'absolute',
       top: DIAGRAM_HINT_TOP,
+      // Browsers give <dialog> `left: 0`, which would win over `right` and cover the problems banner.
+      left: 'auto',
       right: 12,
       bottom: 12,
       zIndex: 35,

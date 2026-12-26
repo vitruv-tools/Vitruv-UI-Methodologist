@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo, forwardRef, useImper
 import { ecoreToUml, UMLRelationship, UMLModel } from '../../utils/ecoreToUml';
 import { saveMetaModelEcore } from '../../utils/saveMetaModelEcore';
 import { umlSemanticSnapshot, umlToEcore } from '../../utils/umlToEcore';
-import { validateUmlModel } from '../../utils/umlValidation';
+import { validateUmlModel, type UmlValidationTarget } from '../../utils/umlValidation';
 import type { UmlEditSnapshot } from '../../hooks/useUmlEditHistory';
 import { useUmlDiagramUndo } from '../../hooks/useUmlDiagramUndo';
 import { useUmlDiagramSelection } from '../../hooks/useUmlDiagramSelection';
@@ -66,6 +66,7 @@ import {
   getDiagramCursor,
   getSaveButtonTitle,
   hasMovedClasses,
+  focusMemberRow,
   isCanvasWheelTarget,
   isClassBoxEditControl,
   isEmptyCanvasTarget,
@@ -728,7 +729,18 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     getBoxHeight: groups.displayHeightOf,
   });
 
+  // Recomputed on every change of the model, including changes other users make to the shared document.
   const validationIssues = useMemo(() => validateUmlModel({ classes, relationships }), [classes, relationships]);
+  const handleSelectIssue = useCallback((target: UmlValidationTarget) => {
+    handleSearchSelect(target.classId);
+    if (target.kind === 'relationship') {
+      selectRelationship(target.relationshipId);
+    } else if (target.kind !== 'class') {
+      // Two frames: the row can only be focused once the class is shown at full detail.
+      const focusRow = () => focusMemberRow(containerRef.current, target.classId, target.memberId);
+      requestAnimationFrame(() => requestAnimationFrame(focusRow));
+    }
+  }, [containerRef, handleSearchSelect, selectRelationship]);
   const selectedRel = selectedRelId ? relationships.find(r => r.id === selectedRelId) ?? null : null;
   const deletedClassIds = useMemo(
     () => new Set(classes.filter(cls => cls.deleted).map(cls => cls.id)),
@@ -926,6 +938,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
           issues={validationIssues}
           classPanelOpen={Boolean(selectedClass)}
           relationshipPanelOpen={Boolean(selectedRel)}
+          onSelectIssue={handleSelectIssue}
         />
       )}
       {interactive && selectedClass && !selectedClass.deleted && (
