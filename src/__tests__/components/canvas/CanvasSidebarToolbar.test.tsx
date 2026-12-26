@@ -91,6 +91,13 @@ describe('CanvasSidebarToolbar', () => {
     ]);
   });
 
+  it.each([false, true])('opens the correspondences, read-only: %s', readOnly => {
+    const onOpenCorrespondences = vi.fn();
+    render(<CanvasSidebarToolbar {...createProps()} readOnly={readOnly} onOpenCorrespondences={onOpenCorrespondences} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Correspondences\./ }));
+    expect(onOpenCorrespondences).toHaveBeenCalledTimes(1);
+  });
+
   it('undoes and redoes through collaboration too', () => {
     const props = createProps();
     render(<CanvasSidebarToolbar {...props} collaborative />);
