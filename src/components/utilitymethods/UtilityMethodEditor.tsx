@@ -34,7 +34,7 @@ import { UTILITY_METHOD_EDITOR_THEME, XTEND_UTILITY_LANGUAGE_ID, setUpXtendUtili
 const NAME_CHECK_DELAY_MS = 350;
 const PREVIEW_DELAY_MS = 600;
 const MARKER_OWNER = 'utilityMethod';
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+const MONO = 'var(--v-font-mono)';
 
 const sectionLabelStyle: React.CSSProperties = {
   display: 'block',
@@ -468,7 +468,7 @@ export const UtilityMethodEditor: React.FC<UtilityMethodEditorProps> = ({ vsumId
               type="button"
               onClick={() => setShowSyntaxHelp(v => !v)}
               aria-expanded={showSyntaxHelp}
-              style={{ border: 'none', background: 'transparent', color: '#049484', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
+              style={{ border: 'none', background: 'transparent', color: 'var(--v-brand)', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
             >
               {showSyntaxHelp ? 'Hide syntax help' : 'Syntax help'}
             </button>
@@ -592,7 +592,7 @@ const utilityMethodButtonStyle: React.CSSProperties = {
   width: '100%',
   marginTop: 4,
   padding: '6px 8px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   border: '1px solid var(--v-border-subtle)',
   background: 'var(--v-surface)',
   cursor: 'pointer',
@@ -602,7 +602,7 @@ const utilityMethodButtonStyle: React.CSSProperties = {
 const parameterCardStyle: React.CSSProperties = {
   marginTop: 6,
   padding: 8,
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   border: '1px solid var(--v-border-subtle)',
   background: 'var(--v-surface)',
 };

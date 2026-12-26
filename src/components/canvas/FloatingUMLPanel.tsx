@@ -61,10 +61,10 @@ const DIAGRAM_AREA_STYLE = {
 
 /** Vitruv toolbar tokens — aligned with UMLDiagram / canvas */
 const V = {
-  primary: '#049484',
+  primary: 'var(--v-brand)',
   primarySoft: 'var(--v-uml-primary-soft)',
   primaryBorder: 'var(--v-uml-primary-border)',
-  primaryRing: 'rgba(4,148,132,0.15)',
+  primaryRing: 'color-mix(in srgb, var(--v-brand) 15%, transparent)',
   ink: 'var(--v-text)',
   text: 'var(--v-text-secondary)',
   textMuted: 'var(--v-text-muted)',
@@ -272,7 +272,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
           zIndex: 40,
           background: 'var(--v-chrome-bg)',
           border: `1px solid ${V.primaryBorder}`,
-          boxShadow: `0 4px 14px ${V.primaryRing}, 0 0 0 1px rgba(4,148,132,0.05)`,
+          boxShadow: `0 4px 14px ${V.primaryRing}, 0 0 0 1px color-mix(in srgb, var(--v-brand) 5%, transparent)`,
           display: 'flex',
           alignItems: 'center',
           height: PAGE_TOOLBAR_HEIGHT,
@@ -353,7 +353,7 @@ export const FloatingUMLPanel: React.FC<FloatingUMLPanelProps> = ({
             width: 34,
             height: 34,
             border: `1px solid ${V.border}`,
-            borderRadius: 8,
+            borderRadius: 'var(--v-radius-control)',
             background: V.surface,
             color: V.ink,
             cursor: 'pointer',
@@ -552,7 +552,7 @@ const getToolbarBtnStyle = (
     minWidth: label ? 88 : 34,
     padding: label ? '0 10px' : 0,
     border: `1px solid ${borderColor}`,
-    borderRadius: 8,
+    borderRadius: 'var(--v-radius-control)',
     background,
     color,
     cursor: disabled ? 'default' : 'pointer',
@@ -636,7 +636,7 @@ const ZoomButton: React.FC<{ title: string; onClick: () => void; children: React
       style={{
         width: 32, height: 32,
         border: '1px solid var(--v-border)',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         background: hov ? 'var(--v-chrome-hover)' : 'var(--v-chrome-bg)',
         color: hov ? 'var(--v-chrome-icon-hover)' : 'var(--v-chrome-icon)',
         boxShadow: '0 1px 4px rgba(0,0,0,0.08)',

@@ -283,8 +283,8 @@ describe('CanvasProjectAccessControls', () => {
     expect(accountProps.account).toEqual({
       initials: 'GH',
       displayName: 'Grace Hopper',
-      avatarBackground: 'linear-gradient(135deg, #049484, #06b89e)',
-      ringColor: '#049484',
+      avatarBackground: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-bright))',
+      ringColor: 'var(--v-brand)',
     });
     expect(accountProps.siblingMenuOpen).toBe(false);
     expect(accountProps.dismissalBoundaryRef.current).toBeInstanceOf(HTMLDivElement);

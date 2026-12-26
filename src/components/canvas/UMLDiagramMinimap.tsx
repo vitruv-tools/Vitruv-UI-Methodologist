@@ -215,7 +215,7 @@ export function UMLDiagramMinimap<C extends UMLDiagramMinimapClass>({
         padding: 0,
         background: 'var(--v-surface)',
         border: '1px solid var(--v-border)',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         boxShadow: 'var(--v-card-shadow)',
         overflow: 'hidden',
         zIndex: 5,
@@ -232,8 +232,8 @@ export function UMLDiagramMinimap<C extends UMLDiagramMinimapClass>({
             y={viewportRect.y}
             width={viewportRect.w}
             height={viewportRect.h}
-            fill="rgba(4, 148, 132, 0.05)"
-            stroke="#049484"
+            fill="color-mix(in srgb, var(--v-brand) 5%, transparent)"
+            stroke="var(--v-brand)"
             strokeWidth={1.25}
             rx={2}
             pointerEvents="none"

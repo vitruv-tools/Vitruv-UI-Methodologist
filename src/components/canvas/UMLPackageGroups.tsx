@@ -70,7 +70,7 @@ export const UMLPackageFrames = memo(({
             height: frame.height,
             border: `1.5px dashed ${UML.boxBorder}`,
             borderRadius: 10,
-            background: 'rgba(4,148,132,0.035)',
+            background: 'color-mix(in srgb, var(--v-brand) 3.5%, transparent)',
             pointerEvents: 'none',
           }}
         >

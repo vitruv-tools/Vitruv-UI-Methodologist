@@ -23,7 +23,7 @@ const td: React.CSSProperties = { ...thtdBase, userSelect: 'text' };
 const tdCenter: React.CSSProperties = { ...td, textAlign: 'center', userSelect: 'none' };
 const dangerBtn: React.CSSProperties = {
   padding: '6px 10px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   cursor: 'pointer',
   fontWeight: 600,
   fontSize: 12,

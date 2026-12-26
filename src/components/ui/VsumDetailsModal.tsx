@@ -27,17 +27,17 @@ const TabButton: React.FC<TabButtonProps> = ({ label, isActive, onClick }) => (
   <button
     onClick={onClick}
     style={{
-      background: isActive ? '#049484' : 'var(--v-surface)',
+      background: isActive ? 'var(--v-brand)' : 'var(--v-surface)',
       color: isActive ? '#fff' : 'var(--v-text-secondary)',
       border: isActive ? 'none' : '1px solid var(--v-border)',
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       padding: '8px 16px',
       cursor: 'pointer',
       fontWeight: 600,
       fontSize: 13,
       fontFamily: 'Georgia, serif',
       transition: 'all 0.2s ease',
-      boxShadow: isActive ? '0 2px 8px rgba(4, 148, 132, 0.3)' : 'none',
+      boxShadow: isActive ? '0 2px 8px color-mix(in srgb, var(--v-brand) 30%, transparent)' : 'none',
     }}
   >
     {label}
@@ -62,7 +62,7 @@ const ActionButton: React.FC<ActionButtonProps> = ({
   const getVariantStyles = () => {
     const baseStyle = {
       padding: '10px 20px',
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       fontWeight: 600,
       cursor: disabled ? 'not-allowed' : 'pointer',
       fontSize: 14,
@@ -75,9 +75,9 @@ const ActionButton: React.FC<ActionButtonProps> = ({
         return {
           ...baseStyle,
           border: 'none',
-          background: 'linear-gradient(135deg, #049484 0%, #037368 100%)',
+          background: 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)',
           color: '#fff',
-          boxShadow: '0 2px 8px rgba(4, 148, 132, 0.3)',
+          boxShadow: '0 2px 8px color-mix(in srgb, var(--v-brand) 30%, transparent)',
           padding: '10px 24px',
         };
       case 'danger':
@@ -112,7 +112,7 @@ const ActionButton: React.FC<ActionButtonProps> = ({
     switch (variant) {
       case 'primary':
         e.currentTarget.style.transform = 'translateY(-1px)';
-        e.currentTarget.style.boxShadow = '0 4px 12px rgba(4, 148, 132, 0.4)';
+        e.currentTarget.style.boxShadow = '0 4px 12px color-mix(in srgb, var(--v-brand) 40%, transparent)';
         break;
       case 'danger':
         e.currentTarget.style.background = '#dc2626';
@@ -131,7 +131,7 @@ const ActionButton: React.FC<ActionButtonProps> = ({
     switch (variant) {
       case 'primary':
         e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.boxShadow = '0 2px 8px rgba(4, 148, 132, 0.3)';
+        e.currentTarget.style.boxShadow = '0 2px 8px color-mix(in srgb, var(--v-brand) 30%, transparent)';
         break;
       case 'danger':
         e.currentTarget.style.background = 'var(--v-danger-bg)';
@@ -186,7 +186,7 @@ const ConfirmButton: React.FC<ConfirmButtonProps> = ({ label, onClick, variant, 
 
   const style: React.CSSProperties = {
     padding: '10px 24px',
-    borderRadius: 8,
+    borderRadius: 'var(--v-radius-control)',
     border: isConfirm ? 'none' : '1px solid var(--v-border)',
     background: getBackgroundColor(),
     color: isConfirm ? '#fff' : 'var(--v-text-secondary)',
@@ -239,9 +239,9 @@ const dangerAccent = {
 
 const successAccent = {
   disabledBg: '#a5d6d3',
-  gradient: 'linear-gradient(135deg, #049484 0%, #037368 100%)',
-  shadow: '0 2px 8px rgba(4, 148, 132, 0.3)',
-  shadowHover: '0 4px 12px rgba(4, 148, 132, 0.4)',
+  gradient: 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)',
+  shadow: '0 2px 8px color-mix(in srgb, var(--v-brand) 30%, transparent)',
+  shadowHover: '0 4px 12px color-mix(in srgb, var(--v-brand) 40%, transparent)',
 };
 
 const overlay: React.CSSProperties = {
@@ -268,7 +268,7 @@ const dialog: React.CSSProperties = {
   maxWidth: '95vw',
   maxHeight: '90vh',
   background: 'var(--v-surface)',
-  borderRadius: 12,
+  borderRadius: 'var(--v-radius-card)',
   boxShadow: 'var(--v-card-shadow)',
   overflow: 'hidden',
   display: 'flex',
@@ -279,7 +279,7 @@ const dialog: React.CSSProperties = {
 };
 const header: React.CSSProperties = {
   padding: '20px 24px',
-  borderBottom: '2px solid #049484',
+  borderBottom: '2px solid var(--v-brand)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -302,7 +302,7 @@ const textInput: React.CSSProperties = {
   width: '100%', 
   padding: '12px 14px', 
   border: '2px solid var(--v-border)', 
-  borderRadius: 8, 
+  borderRadius: 'var(--v-radius-control)', 
   fontSize: 14,
   outline: 'none',
   transition: 'all 0.2s ease',
@@ -334,7 +334,7 @@ const confirmBox: React.CSSProperties = {
   width: 460,
   maxWidth: '90vw',
   background: 'var(--v-surface)',
-  borderRadius: 12,
+  borderRadius: 'var(--v-radius-card)',
   boxShadow: 'var(--v-card-shadow)',
   overflow: 'hidden',
   fontFamily: 'Georgia, serif',
@@ -343,7 +343,7 @@ const confirmBox: React.CSSProperties = {
 };
 const confirmHeader: React.CSSProperties = {
   padding: '16px 20px',
-  borderBottom: '2px solid #049484',
+  borderBottom: '2px solid var(--v-brand)',
   fontWeight: 700,
   color: 'var(--v-text)',
   fontSize: 18,
@@ -378,7 +378,7 @@ const ErrorMessage: React.FC<ErrorMessageProps> = ({ message, onDismiss }) => (
       border: '1px solid var(--v-danger-border)',
       background: 'var(--v-danger-bg)',
       color: 'var(--v-danger-text)',
-      borderRadius: 8,
+      borderRadius: 'var(--v-radius-control)',
       fontSize: onDismiss ? 13 : 12,
       display: 'flex',
       alignItems: 'center',
@@ -428,9 +428,9 @@ const VersionRestoreButton: React.FC<VersionRestoreButtonProps> = ({
   
   const style: React.CSSProperties = {
     padding: '8px 16px',
-    borderRadius: 8,
-    border: '1px solid #049484',
-    background: isRestoring ? '#bfdbfe' : '#049484',
+    borderRadius: 'var(--v-radius-control)',
+    border: '1px solid var(--v-brand)',
+    background: isRestoring ? '#bfdbfe' : 'var(--v-brand)',
     color: '#fff',
     fontWeight: 600,
     fontSize: 13,
@@ -449,8 +449,8 @@ const VersionRestoreButton: React.FC<VersionRestoreButtonProps> = ({
 
   const handleMouseLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!isDisabled) {
-      e.currentTarget.style.background = '#049484';
-      e.currentTarget.style.borderColor = '#049484';
+      e.currentTarget.style.background = 'var(--v-brand)';
+      e.currentTarget.style.borderColor = 'var(--v-brand)';
     }
   };
 
@@ -526,7 +526,7 @@ const VersionCard: React.FC<VersionCardProps> = ({
     <div
       className={isCurrent ? 'version-card-current' : 'version-card-hover'}
       style={{
-        border: isCurrent ? '2px solid #049484' : '1px solid var(--v-border)',
+        border: isCurrent ? '2px solid var(--v-brand)' : '1px solid var(--v-border)',
         borderRadius: 10,
         padding: 16,
         background: isCurrent ? 'var(--v-brand-soft)' : 'var(--v-surface)',
@@ -547,7 +547,7 @@ const VersionCard: React.FC<VersionCardProps> = ({
               width: 32,
               height: 32,
               borderRadius: '50%',
-              background: isCurrent ? '#049484' : '#6c757d',
+              background: isCurrent ? 'var(--v-brand)' : '#6c757d',
               color: '#fff',
               fontWeight: 700,
               fontSize: 14,
@@ -564,8 +564,8 @@ const VersionCard: React.FC<VersionCardProps> = ({
                     display: 'inline-flex',
                     alignItems: 'center',
                     padding: '2px 8px',
-                    borderRadius: 12,
-                    background: '#049484',
+                    borderRadius: 'var(--v-radius-card)',
+                    background: 'var(--v-brand)',
                     color: '#fff',
                     fontSize: 11,
                     fontWeight: 600,
@@ -738,9 +738,9 @@ export const VsumDetailsModal: React.FC<Props> = ({ isOpen, vsumId, onClose, onS
           readOnly={!canManage}
           disabled={!canManage}
           onFocus={(e) => {
-            e.currentTarget.style.borderColor = '#049484';
+            e.currentTarget.style.borderColor = 'var(--v-brand)';
             e.currentTarget.style.background = 'var(--v-input-bg)';
-            e.currentTarget.style.boxShadow = '0 0 0 3px rgba(4, 148, 132, 0.1)';
+            e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--v-brand) 10%, transparent)';
           }}
           onBlur={(e) => {
             e.currentTarget.style.borderColor = 'var(--v-border)';
@@ -860,7 +860,7 @@ export const VsumDetailsModal: React.FC<Props> = ({ isOpen, vsumId, onClose, onS
             width: 40, 
             height: 40, 
             border: '3px solid var(--v-border)', 
-            borderTop: '3px solid #049484', 
+            borderTop: '3px solid var(--v-brand)', 
             borderRadius: '50%', 
             animation: 'spin 1s linear infinite',
             marginBottom: 12
@@ -908,7 +908,7 @@ export const VsumDetailsModal: React.FC<Props> = ({ isOpen, vsumId, onClose, onS
           marginBottom: 8,
           padding: '8px 12px',
           background: 'var(--v-surface-muted)',
-          borderRadius: 8,
+          borderRadius: 'var(--v-radius-control)',
           border: '1px solid var(--v-border)'
         }}>
           <strong>Total versions:</strong> {versions.length} • <strong>Current:</strong> Version #{currentVersionId}

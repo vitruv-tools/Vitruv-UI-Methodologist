@@ -59,7 +59,7 @@ const sidebarCardStyle: React.CSSProperties = {
   top: 'auto',
   zIndex: 'auto',
   background: 'var(--v-chrome-bg)',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   boxShadow: '0 4px 16px rgba(0,0,0,0.13), 0 0 0 1px rgba(0,0,0,0.07)',
   display: 'flex',
   flexDirection: 'column',
@@ -118,7 +118,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
   tourId,
 }) => {
   const [hovered, setHovered] = useState(false);
-  const activeColor = color || '#049484';
+  const activeColor = color || 'var(--v-brand)';
   const isFilled = Boolean(filled || active);
   const background = getSidebarButtonBackground(isFilled, activeColor, hovered, disabled);
   const iconColor = getSidebarButtonIconColor(disabled, isFilled, hovered);
@@ -266,7 +266,7 @@ const DownloadMenuItem: React.FC<{
       }}
     >
       <span style={{
-        display: 'flex', flexShrink: 0, color: disabled ? '#c8d3dd' : '#049484',
+        display: 'flex', flexShrink: 0, color: disabled ? '#c8d3dd' : 'var(--v-brand)',
         animation: loading ? 'spin 0.9s linear infinite' : undefined,
       }}
       >
@@ -416,7 +416,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
             onClick={onCheckBuild}
             loading={checkingBuild}
             disabled={busy}
-            color="#049484"
+            color="var(--v-brand)"
           >
             <CheckBuildIcon />
           </SidebarButton>

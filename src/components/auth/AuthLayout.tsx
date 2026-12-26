@@ -237,7 +237,7 @@ export const AuthErrorBanner: React.FC<AuthErrorBannerProps> = ({ message }) => 
   return (
     <div style={{
       backgroundColor: '#fef2f2', color: '#991b1b',
-      padding: '12px', borderRadius: '8px', marginBottom: '16px',
+      padding: '12px', borderRadius: 'var(--v-radius-control)', marginBottom: '16px',
       fontSize: '14px', whiteSpace: 'pre-line', lineHeight: '1.5',
     }}>
       ⚠️ {message}

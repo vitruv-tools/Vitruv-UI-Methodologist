@@ -34,7 +34,7 @@ const relationRow: React.CSSProperties = {
   alignItems: 'center',
   gap: 8,
   padding: '8px 12px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   border: '1px solid var(--v-border)',
   background: 'var(--v-surface-muted)',
   fontSize: 13,
@@ -44,10 +44,10 @@ const relationRow: React.CSSProperties = {
 
 const addButton: React.CSSProperties = {
   padding: '8px 16px',
-  borderRadius: 8,
-  border: '1px dashed #049484',
+  borderRadius: 'var(--v-radius-control)',
+  border: '1px dashed var(--v-brand)',
   background: 'var(--v-brand-soft)',
-  color: '#049484',
+  color: 'var(--v-brand)',
   fontWeight: 600,
   fontSize: 13,
   cursor: 'pointer',
@@ -58,7 +58,7 @@ const formBox: React.CSSProperties = {
   marginTop: 12,
   padding: 16,
   borderRadius: 10,
-  border: '2px dashed #049484',
+  border: '2px dashed var(--v-brand)',
   background: 'var(--v-brand-soft)',
 };
 
@@ -66,7 +66,7 @@ const selectStyle: React.CSSProperties = {
   width: '100%',
   padding: '10px 12px',
   border: '2px solid var(--v-border)',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   fontSize: 14,
   fontFamily: 'Georgia, serif',
   background: 'var(--v-input-bg)',
@@ -76,8 +76,8 @@ const selectStyle: React.CSSProperties = {
 
 const fileButton: React.CSSProperties = {
   padding: '10px 14px',
-  border: '2px solid #049484',
-  borderRadius: 8,
+  border: '2px solid var(--v-brand)',
+  borderRadius: 'var(--v-radius-control)',
   background: 'var(--v-surface)',
   color: 'var(--v-text)',
   fontSize: 13,
@@ -225,7 +225,7 @@ export const LinkMetaModelsPanel: React.FC<Props> = ({
             <div key={r.id} style={relationRow}>
               <span style={{ fontWeight: 700, color: 'var(--v-text)' }}>{nameFor(r.sourceId)}</span>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--v-text-muted)' }}>{versionFor(r.sourceId)}</span>
-              <span style={{ color: '#049484' }}>→</span>
+              <span style={{ color: 'var(--v-brand)' }}>→</span>
               <span style={{ fontWeight: 700, color: 'var(--v-text)' }}>{nameFor(r.targetId)}</span>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--v-text-muted)' }}>{versionFor(r.targetId)}</span>
               {(r.reactionFileId ?? r.reactionFileStorageId) && (
@@ -304,11 +304,11 @@ export const LinkMetaModelsPanel: React.FC<Props> = ({
               type="button"
               style={{
                 padding: '10px 20px',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 border: 'none',
                 background: linking
                   ? '#a5d6d3'
-                  : 'linear-gradient(135deg, #049484 0%, #037368 100%)',
+                  : 'linear-gradient(135deg, var(--v-brand) 0%, var(--v-brand-strong) 100%)',
                 color: '#fff',
                 fontWeight: 600,
                 fontSize: 14,
@@ -324,7 +324,7 @@ export const LinkMetaModelsPanel: React.FC<Props> = ({
               type="button"
               style={{
                 padding: '10px 20px',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 border: '1px solid var(--v-border)',
                 background: 'var(--v-surface)',
                 color: 'var(--v-text-secondary)',

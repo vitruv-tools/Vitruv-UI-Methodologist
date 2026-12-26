@@ -133,7 +133,7 @@ function banner(tone: Tone, role: 'status' | 'alert', message: string): React.Re
         zIndex: 2000,
         maxWidth: 'min(640px, 90vw)',
         padding: '8px 14px',
-        borderRadius: 8,
+        borderRadius: 'var(--v-radius-control)',
         border: `1px solid ${border}`,
         background,
         color,

@@ -29,7 +29,7 @@ export const UML_VIEW_SELECT_STYLE: CSSProperties = {
   height: 34,
   padding: '0 8px',
   border: `1px solid ${UML.border}`,
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   background: 'var(--v-chrome-hover)',
   color: UML.ink,
   fontSize: 11,

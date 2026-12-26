@@ -65,7 +65,7 @@
   width: 100%;
   padding: 14px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--v-radius-card);
   font-size: 16px;
   font-weight: 700;
   cursor: pointer;

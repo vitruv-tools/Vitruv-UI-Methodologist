@@ -47,7 +47,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ user, onClose, onNam
           width: 'min(760px, 94vw)',
           maxHeight: '88vh',
           background: 'var(--v-surface)',
-          borderRadius: 12,
+          borderRadius: 'var(--v-radius-card)',
           boxShadow: 'var(--v-card-shadow)',
           border: '1px solid var(--v-card-border)',
           display: 'flex',

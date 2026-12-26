@@ -6,11 +6,11 @@ import { modalBackdropStyle, modalDialogShellStyle } from './modalUtils';
 
 /** Application-wide typography */
 export const APP_FONT =
-  'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+  'var(--v-font-sans)';
 
 /** Brand teal used for primary actions */
-export const BRAND_COLOR = '#049484';
-export const BRAND_COLOR_HOVER = '#037368';
+export const BRAND_COLOR = 'var(--v-brand)';
+export const BRAND_COLOR_HOVER = 'var(--v-brand-strong)';
 
 /** Destructive actions */
 export const DANGER_COLOR = '#dc2626';
@@ -19,7 +19,7 @@ export const DANGER_COLOR_HOVER = '#b91c1c';
 /** Large modal panel (code editor, UML viewer, etc.) */
 export const largeModalPanelStyle: React.CSSProperties = {
   backgroundColor: 'var(--v-surface)',
-  borderRadius: '12px',
+  borderRadius: 'var(--v-radius-card)',
   width: '90%',
   maxWidth: '1200px',
   height: '85vh',
@@ -73,7 +73,7 @@ export const modalCloseButtonStyle: React.CSSProperties = {
   fontSize: '18px',
   width: '32px',
   height: '32px',
-  borderRadius: '8px',
+  borderRadius: 'var(--v-radius-control)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -105,7 +105,7 @@ export const labelStyle: React.CSSProperties = {
   fontWeight: 600,
   color: 'var(--v-text-secondary)',
   marginBottom: '6px',
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontFamily: 'var(--v-font-sans)',
   letterSpacing: '0.01em',
 };
 
@@ -113,19 +113,19 @@ export const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '10px 12px',
   border: '1.5px solid var(--v-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--v-radius-control)',
   fontSize: '14px',
   boxSizing: 'border-box',
   transition: 'all 0.2s ease',
   background: 'var(--v-surface-muted)',
   color: 'var(--v-text)',
-  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+  fontFamily: 'var(--v-font-sans)',
 };
 
 export const errorMessageStyle: React.CSSProperties = {
   padding: '10px 14px',
   margin: '8px 0',
-  borderRadius: '8px',
+  borderRadius: 'var(--v-radius-control)',
   fontSize: '13px',
   fontWeight: '500',
   backgroundColor: 'var(--v-danger-bg)',
@@ -136,7 +136,7 @@ export const errorMessageStyle: React.CSSProperties = {
 export const successMessageStyle: React.CSSProperties = {
   padding: '10px 14px',
   margin: '8px 0',
-  borderRadius: '8px',
+  borderRadius: 'var(--v-radius-control)',
   fontSize: '13px',
   fontWeight: '500',
   backgroundColor: 'var(--v-success-bg)',
@@ -156,7 +156,7 @@ export const progressBarContainerStyle: React.CSSProperties = {
 
 export const progressBarStyle: React.CSSProperties = {
   height: '100%',
-  backgroundColor: '#049484',
+  backgroundColor: 'var(--v-brand)',
   borderRadius: '4px',
   transition: 'width 0.3s ease',
   width: '0%',

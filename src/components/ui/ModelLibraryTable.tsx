@@ -87,12 +87,12 @@ interface ModelDetailModalProps {
   onHome?: () => void;
 }
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 const DARK = '#0B1720';
 
 const detailInputSt: React.CSSProperties = {
   width: '100%', padding: '9px 12px',
-  border: '1.5px solid var(--v-border)', borderRadius: 8,
+  border: '1.5px solid var(--v-border)', borderRadius: 'var(--v-radius-control)',
   fontSize: 13, color: 'var(--v-text)', background: 'var(--v-input-bg)',
   boxSizing: 'border-box', outline: 'none',
   fontFamily: FONT, transition: 'border-color 0.15s',
@@ -254,10 +254,10 @@ export const ModelDetailModal: React.FC<ModelDetailModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' }}>
             {/* BoxIcon — same as model cards */}
             <svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32" fill="none" style={{ flexShrink: 0 }}>
-              <path d="M16 5L27 11V21L16 27L5 21V11L16 5Z" stroke="#049484" strokeWidth="1.6" fill="#04948422" strokeLinejoin="round" />
-              <path d="M16 5V27" stroke="#049484" strokeWidth="1.3" strokeLinecap="round" />
-              <path d="M5 11L27 11" stroke="#049484" strokeWidth="1.3" strokeLinecap="round" />
-              <path d="M16 5L5 11L16 17L27 11L16 5Z" stroke="#049484" strokeWidth="1.3" fill="#04948418" strokeLinejoin="round" />
+              <path d="M16 5L27 11V21L16 27L5 21V11L16 5Z" stroke="var(--v-brand)" strokeWidth="1.6" fill="color-mix(in srgb, var(--v-brand) 13.3%, transparent)" strokeLinejoin="round" />
+              <path d="M16 5V27" stroke="var(--v-brand)" strokeWidth="1.3" strokeLinecap="round" />
+              <path d="M5 11L27 11" stroke="var(--v-brand)" strokeWidth="1.3" strokeLinecap="round" />
+              <path d="M16 5L5 11L16 17L27 11L16 5Z" stroke="var(--v-brand)" strokeWidth="1.3" fill="color-mix(in srgb, var(--v-brand) 9.4%, transparent)" strokeLinejoin="round" />
             </svg>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--v-text)', letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               Model Preview: <span style={{ color: 'var(--v-text-secondary)', fontWeight: 600 }}>{displayModel.name}</span>
@@ -304,7 +304,7 @@ export const ModelDetailModal: React.FC<ModelDetailModalProps> = ({
               <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
                 <div>
                   <label htmlFor="model-detail-name" style={detailFieldLabelSt}>Name</label>
-                  <input id="model-detail-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} style={detailInputSt} onFocus={e => (e.currentTarget.style.borderColor = '#049484')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
+                  <input id="model-detail-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} style={detailInputSt} onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
                 </div>
                 <div>
                   <label htmlFor="model-detail-version" style={detailFieldLabelSt}>Version</label>
@@ -316,22 +316,22 @@ export const ModelDetailModal: React.FC<ModelDetailModalProps> = ({
                 </div>
                 <div>
                   <label htmlFor="model-detail-description" style={detailFieldLabelSt}>Description</label>
-                  <textarea id="model-detail-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={3} style={{ ...detailInputSt, resize: 'vertical', minHeight: 72 }} onFocus={e => (e.currentTarget.style.borderColor = '#049484')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
+                  <textarea id="model-detail-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={3} style={{ ...detailInputSt, resize: 'vertical', minHeight: 72 }} onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
                 </div>
                 <div>
                   <label htmlFor="model-detail-domain" style={detailFieldLabelSt}>Domain</label>
-                  <input id="model-detail-domain" value={form.domain} onChange={e => setForm(f => ({ ...f, domain: e.target.value }))} style={detailInputSt} onFocus={e => (e.currentTarget.style.borderColor = '#049484')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
+                  <input id="model-detail-domain" value={form.domain} onChange={e => setForm(f => ({ ...f, domain: e.target.value }))} style={detailInputSt} onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')} onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')} />
                 </div>
-                {error   && <div style={{ padding: '8px 12px', background: 'var(--v-danger-bg)', border: '1px solid var(--v-danger-border)', borderRadius: 8, fontSize: 12, color: 'var(--v-danger-text)' }}>{error}</div>}
-                {success && <div style={{ padding: '8px 12px', background: 'var(--v-success-bg)', border: '1px solid var(--v-success-border)', borderRadius: 8, fontSize: 12, color: 'var(--v-success-text)' }}>{success}</div>}
+                {error   && <div style={{ padding: '8px 12px', background: 'var(--v-danger-bg)', border: '1px solid var(--v-danger-border)', borderRadius: 'var(--v-radius-control)', fontSize: 12, color: 'var(--v-danger-text)' }}>{error}</div>}
+                {success && <div style={{ padding: '8px 12px', background: 'var(--v-success-bg)', border: '1px solid var(--v-success-border)', borderRadius: 'var(--v-radius-control)', fontSize: 12, color: 'var(--v-success-text)' }}>{success}</div>}
                 <div style={{ marginTop: 'auto', paddingTop: 8, display: 'flex', gap: 8 }}>
                   <button type="button" onClick={() => setEditing(false)}
-                    style={{ flex: 1, padding: '8px 0', border: '1px solid var(--v-border)', borderRadius: 8, background: 'var(--v-surface)', color: 'var(--v-text-secondary)', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}
+                    style={{ flex: 1, padding: '8px 0', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', background: 'var(--v-surface)', color: 'var(--v-text-secondary)', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'var(--v-surface-hover)')} onMouseLeave={e => (e.currentTarget.style.background = 'var(--v-surface)')}>
                     Cancel
                   </button>
                   <button type="submit" disabled={!canSave}
-                    style={{ flex: 1, padding: '8px 0', background: canSave ? DARK : '#94a3b8', color: '#fff', border: 'none', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: canSave ? 'pointer' : 'not-allowed', fontFamily: FONT }}
+                    style={{ flex: 1, padding: '8px 0', background: canSave ? DARK : '#94a3b8', color: '#fff', border: 'none', borderRadius: 'var(--v-radius-control)', fontSize: 12, fontWeight: 600, cursor: canSave ? 'pointer' : 'not-allowed', fontFamily: FONT }}
                     onMouseEnter={e => { if (canSave) (e.currentTarget as HTMLButtonElement).style.background = '#1e293b'; }}
                     onMouseLeave={e => { if (canSave) (e.currentTarget as HTMLButtonElement).style.background = DARK; }}>
                     {saving ? 'Saving…' : 'Save'}
@@ -350,7 +350,7 @@ export const ModelDetailModal: React.FC<ModelDetailModalProps> = ({
                           setForm({ name: displayModel.name || '', description: displayModel.description || '', domain: displayModel.domain || '', keywords: displayModel.keyword || [] });
                           setEditing(true);
                         }}
-                        style={{ border: 'none', background: 'none', padding: 0, color: '#049484', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}
+                        style={{ border: 'none', background: 'none', padding: 0, color: 'var(--v-brand)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}
                       >
                         Edit details
                       </button>
@@ -568,7 +568,7 @@ const filterTagStyle: React.CSSProperties = {
   padding: '4px 10px',
   borderRadius: 999,
   background: 'var(--v-brand-soft)',
-  border: `1px solid ${BRAND_COLOR}33`,
+  border: `1px solid color-mix(in srgb, ${BRAND_COLOR} 20%, transparent)`,
   color: BRAND_COLOR,
   fontSize: 12,
   fontWeight: 500,
@@ -647,7 +647,7 @@ const AdvancedSearchModal: React.FC<AdvancedSearchModalProps> = ({
         maxHeight: 'min(85vh, 640px)',
         overflowY: 'auto',
         background: 'var(--v-surface)',
-        borderRadius: 12,
+        borderRadius: 'var(--v-radius-card)',
         boxShadow: '0 20px 50px rgba(11, 23, 32, 0.18), 0 4px 14px rgba(11, 23, 32, 0.08)',
         fontFamily: APP_FONT,
         pointerEvents: 'auto',
@@ -659,7 +659,7 @@ const AdvancedSearchModal: React.FC<AdvancedSearchModalProps> = ({
         alignItems: 'center',
         justifyContent: 'space-between',
         padding: '16px 20px',
-        background: 'linear-gradient(135deg, #049484, #037368)',
+        background: 'linear-gradient(135deg, var(--v-brand), var(--v-brand-strong))',
         borderRadius: '12px 12px 0 0',
       }}>
         <div id="advanced-search-title" style={{ fontSize: 15, fontWeight: 600, color: '#ffffff', letterSpacing: '-0.01em' }}>
@@ -1030,7 +1030,7 @@ export const ModelLibraryTable: React.FC<ModelLibraryTableProps> = ({ onModelOpe
         <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700, color: 'var(--v-text)', letterSpacing: '-0.02em' }}>Model Library</h1>
         <button type="button"
           onClick={() => setShowCreate(true)}
-          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 18px', background: '#0B1720', color: '#fff', border: 'none', borderRadius: 9, fontSize: 14, fontWeight: 600, cursor: 'pointer', boxShadow: '0 1px 4px rgba(11,23,32,0.25)', transition: 'background 0.15s', fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}
+          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 18px', background: '#0B1720', color: '#fff', border: 'none', borderRadius: 9, fontSize: 14, fontWeight: 600, cursor: 'pointer', boxShadow: '0 1px 4px rgba(11,23,32,0.25)', transition: 'background 0.15s', fontFamily: 'var(--v-font-sans)' }}
           onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = '#0B1720'; }}
           onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = '#1e293b'; }}
         >
@@ -1051,10 +1051,10 @@ export const ModelLibraryTable: React.FC<ModelLibraryTableProps> = ({ onModelOpe
               gap: 8,
               padding: '8px 14px',
               border: '1px solid',
-              borderColor: hasActiveFilters ? '#049484' : 'var(--v-border)',
-              borderRadius: 8,
+              borderColor: hasActiveFilters ? 'var(--v-brand)' : 'var(--v-border)',
+              borderRadius: 'var(--v-radius-control)',
               background: hasActiveFilters ? 'var(--v-brand-soft)' : 'var(--v-surface)',
-              color: hasActiveFilters ? '#049484' : 'var(--v-text-secondary)',
+              color: hasActiveFilters ? 'var(--v-brand)' : 'var(--v-text-secondary)',
               fontSize: 13,
               fontWeight: 600,
               cursor: 'pointer',
@@ -1069,7 +1069,7 @@ export const ModelLibraryTable: React.FC<ModelLibraryTableProps> = ({ onModelOpe
                 height: 18,
                 padding: '0 5px',
                 borderRadius: 999,
-                background: '#049484',
+                background: 'var(--v-brand)',
                 color: '#fff',
                 fontSize: 11,
                 fontWeight: 700,
@@ -1092,7 +1092,7 @@ export const ModelLibraryTable: React.FC<ModelLibraryTableProps> = ({ onModelOpe
               style={{
                 padding: '8px 12px',
                 border: '1px solid var(--v-border)',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 background: 'var(--v-surface)',
                 color: 'var(--v-text-muted)',
                 fontSize: 13,
@@ -1127,12 +1127,12 @@ export const ModelLibraryTable: React.FC<ModelLibraryTableProps> = ({ onModelOpe
       {/* Table area */}
       <div style={{ flex: 1, padding: '16px 40px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         {error && (
-          <div style={{ padding: '10px 14px', background: 'var(--v-danger-bg)', border: '1px solid var(--v-danger-border)', borderRadius: 8, fontSize: 13, color: 'var(--v-danger-text)', marginBottom: 12 }}>
+          <div style={{ padding: '10px 14px', background: 'var(--v-danger-bg)', border: '1px solid var(--v-danger-border)', borderRadius: 'var(--v-radius-control)', fontSize: 13, color: 'var(--v-danger-text)', marginBottom: 12 }}>
             {error}
           </div>
         )}
 
-        <div style={{ flex: 1, background: 'var(--v-surface)', border: '1px solid var(--v-border)', borderRadius: 12, overflow: 'auto', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
+        <div style={{ flex: 1, background: 'var(--v-surface)', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-card)', overflow: 'auto', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--v-border-subtle)' }}>
@@ -1309,9 +1309,9 @@ const PageBtn: React.FC<PageBtnProps> = ({ children, active, disabled, onClick }
     style={{
       padding: '6px 11px',
       border: '1px solid',
-      borderColor: active ? '#049484' : 'var(--v-border)',
+      borderColor: active ? 'var(--v-brand)' : 'var(--v-border)',
       borderRadius: 7,
-      background: active ? '#049484' : 'var(--v-surface)',
+      background: active ? 'var(--v-brand)' : 'var(--v-surface)',
       color,
       fontSize: 13,
       fontWeight: active ? 600 : 400,

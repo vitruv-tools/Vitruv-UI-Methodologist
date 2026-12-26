@@ -48,7 +48,7 @@ const panelStyle: React.CSSProperties = {
   zIndex: 1,
   background: 'var(--v-surface)',
   color: 'var(--v-text)',
-  borderRadius: 12,
+  borderRadius: 'var(--v-radius-card)',
   border: '1px solid var(--v-border)',
   boxShadow: '0 24px 64px rgba(0, 0, 0, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08)',
   width: 760,
@@ -70,7 +70,7 @@ const groupHeadingStyle: React.CSSProperties = {
 
 const problemItemStyle: React.CSSProperties = {
   border: '1px solid var(--v-border-subtle)',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   padding: '10px 12px',
   background: 'var(--v-surface)',
 };
@@ -150,7 +150,7 @@ const followUpStyle: React.CSSProperties = {
 
 const footerButtonStyle: React.CSSProperties = {
   padding: '8px 14px',
-  borderRadius: 8,
+  borderRadius: 'var(--v-radius-control)',
   fontWeight: 600,
   fontSize: 14,
   cursor: 'pointer',
@@ -346,7 +346,7 @@ export const BuildProblemsDialog: React.FC<BuildProblemsDialogProps> = ({
                   style={{
                     margin: '8px 0 0',
                     padding: '6px 10px',
-                    borderRadius: 8,
+                    borderRadius: 'var(--v-radius-control)',
                     fontSize: 13,
                     background: 'var(--v-warning-bg)',
                     border: '1px solid var(--v-warning-border)',

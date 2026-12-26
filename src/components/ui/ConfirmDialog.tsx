@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import { MODAL_Z_INDEX, modalBackdropStyle, useModalBodyLock } from './modalUtils';
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -190,7 +190,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 padding: '11px 16px',
                 background: 'var(--v-surface)',
                 border: '1.5px solid var(--v-border)',
-                borderRadius: '8px',
+                borderRadius: 'var(--v-radius-control)',
                 color: 'var(--v-text-secondary)',
                 cursor: 'pointer',
                 fontSize: '14px',
@@ -217,7 +217,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               padding: '11px 16px',
               background: theme.buttonBg,
               border: 'none',
-              borderRadius: '8px',
+              borderRadius: 'var(--v-radius-control)',
               color: '#fff',
               cursor: 'pointer',
               fontSize: '14px',

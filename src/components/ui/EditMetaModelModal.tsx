@@ -5,7 +5,7 @@ import { KeywordTagsInput } from './KeywordTagsInput';
 import { MODAL_Z_INDEX, modalBackdropStyle, useModalBodyLock } from './modalUtils';
 import { displayMetaModelVersion } from '../../utils/metaModelVersion';
 
-const FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT = 'var(--v-font-sans)';
 const DARK = '#0B1720';
 
 interface EditMetaModelModalProps {
@@ -114,7 +114,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
               type="text" value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
               style={inputSt}
-              onFocus={e => (e.currentTarget.style.borderColor = '#049484')}
+              onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')}
               onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')}
               required
             />
@@ -135,7 +135,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
               onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
               rows={3}
               style={{ ...inputSt, resize: 'vertical', minHeight: 80 }}
-              onFocus={e => (e.currentTarget.style.borderColor = '#049484')}
+              onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')}
               onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')}
               required
             />
@@ -146,7 +146,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
               type="text" value={form.domain}
               onChange={e => setForm(f => ({ ...f, domain: e.target.value }))}
               style={inputSt}
-              onFocus={e => (e.currentTarget.style.borderColor = '#049484')}
+              onFocus={e => (e.currentTarget.style.borderColor = 'var(--v-brand)')}
               onBlur={e => (e.currentTarget.style.borderColor = 'var(--v-border)')}
               required
             />
@@ -164,7 +164,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
         <div style={{ padding: '16px 20px', borderTop: '1px solid var(--v-border)', display: 'flex', gap: 10, flexShrink: 0 }}>
           <button
             type="button" onClick={onClose}
-            style={{ flex: 1, padding: '9px 0', border: '1px solid var(--v-border)', borderRadius: 8, background: 'var(--v-surface)', color: 'var(--v-text-secondary)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, transition: 'all 0.15s' }}
+            style={{ flex: 1, padding: '9px 0', border: '1px solid var(--v-border)', borderRadius: 'var(--v-radius-control)', background: 'var(--v-surface)', color: 'var(--v-text-secondary)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, transition: 'all 0.15s' }}
             onMouseEnter={e => (e.currentTarget.style.background = 'var(--v-surface-hover)')}
             onMouseLeave={e => (e.currentTarget.style.background = 'var(--v-surface)')}
           >Cancel</button>
@@ -172,7 +172,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
             type="submit"
             onClick={handleSubmit as any}
             disabled={disabled}
-            style={{ flex: 1, padding: '9px 0', border: 'none', borderRadius: 8, background: disabled ? 'var(--v-disabled-bg)' : DARK, color: '#fff', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', fontFamily: FONT, transition: 'background 0.15s' }}
+            style={{ flex: 1, padding: '9px 0', border: 'none', borderRadius: 'var(--v-radius-control)', background: disabled ? 'var(--v-disabled-bg)' : DARK, color: '#fff', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', fontFamily: FONT, transition: 'background 0.15s' }}
             onMouseEnter={e => { if (!disabled) (e.currentTarget.style.background = '#1e293b'); }}
             onMouseLeave={e => { if (!disabled) (e.currentTarget.style.background = DARK); }}
           >{isLoading ? 'Saving…' : 'Save changes'}</button>
@@ -188,7 +188,7 @@ export const EditMetaModelModal: React.FC<EditMetaModelModalProps> = ({
 
 const inputSt: React.CSSProperties = {
   width: '100%', padding: '9px 12px',
-  border: '1.5px solid var(--v-border)', borderRadius: 8,
+  border: '1.5px solid var(--v-border)', borderRadius: 'var(--v-radius-control)',
   fontSize: 13, color: 'var(--v-text)', background: 'var(--v-input-bg)',
   boxSizing: 'border-box', outline: 'none',
   fontFamily: FONT, transition: 'border-color 0.15s',
@@ -203,7 +203,7 @@ const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, 
 
 const Msg: React.FC<{ type: 'error' | 'success'; children: React.ReactNode }> = ({ type, children }) => (
   <div style={{
-    padding: '9px 12px', borderRadius: 8, fontSize: 12, fontWeight: 500, marginBottom: 12,
+    padding: '9px 12px', borderRadius: 'var(--v-radius-control)', fontSize: 12, fontWeight: 500, marginBottom: 12,
     background: type === 'error' ? 'var(--v-danger-bg)' : 'var(--v-success-bg)',
     border: `1px solid ${type === 'error' ? 'var(--v-danger-border)' : 'var(--v-success-border)'}`,
     color: type === 'error' ? 'var(--v-danger-text)' : 'var(--v-success-text)',

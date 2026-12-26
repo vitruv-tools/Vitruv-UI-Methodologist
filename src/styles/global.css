@@ -114,7 +114,7 @@ code {
 }
 
 .react-flow .react-flow__controls.react-flow__panel {
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   position: fixed;
   left: calc(350px + 16px); /* account for sidebar */
@@ -123,7 +123,7 @@ code {
 }
 
 .react-flow__minimap {
-  border-radius: 8px;
+  border-radius: var(--v-radius-control);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   /* position inherits from React Flow (absolute inside canvas) so it stays visible next to the tools panel */
 }

@@ -2,14 +2,14 @@ import React, { useState } from 'react';
 import type { TourPoint, TourRect } from './tourPosition';
 import type { TourStep } from './tourSteps';
 
-export const TOUR_FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-const BRAND = '#049484';
+export const TOUR_FONT = 'var(--v-font-sans)';
+const BRAND = 'var(--v-brand)';
 const BRAND_HOVER = '#038472';
 const TEXT_MUTED = 'var(--v-text-muted)';
 const BORDER = 'var(--v-border)';
 const EASE = 'cubic-bezier(.4,0,.2,1)';
 const DIM_SHADOW = '0 0 0 9999px rgba(15, 23, 42, 0.38)';
-const RING_SHADOW = `0 0 0 2px ${BRAND}, 0 0 0 7px rgba(4, 148, 132, 0.22)`;
+const RING_SHADOW = `0 0 0 2px ${BRAND}, 0 0 0 7px color-mix(in srgb, var(--v-brand) 22%, transparent)`;
 
 export const TOUR_CARD_WIDTH = 300;
 
@@ -29,7 +29,7 @@ export const TOUR_CSS = `
 }
 .vtour-ripple {
   position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%;
-  background: rgba(4, 148, 132, 0.28); border: 2px solid rgba(4, 148, 132, 0.6);
+  background: color-mix(in srgb, var(--v-brand) 28%, transparent); border: 2px solid color-mix(in srgb, var(--v-brand) 60%, transparent);
   opacity: 0; animation: vtour-ripple 1.8s ease-out 0.75s infinite;
 }
 .vtour-press { transform-origin: 2px 2px; animation: vtour-press 1.8s ease-in-out 0.75s infinite; }
@@ -163,7 +163,7 @@ export function TourCard({
         boxSizing: 'border-box',
         margin: 0,
         padding: '14px 16px 12px',
-        borderRadius: 12,
+        borderRadius: 'var(--v-radius-card)',
         background: 'var(--v-surface)',
         color: 'var(--v-text)',
         border: '1px solid var(--v-card-border)',

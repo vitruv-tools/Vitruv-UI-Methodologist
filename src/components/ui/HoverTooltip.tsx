@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 
-const APP_FONT = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+const APP_FONT = 'var(--v-font-sans)';
 
 export interface HoverTooltipProps {
   label: string;
@@ -70,7 +70,7 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({
             pointerEvents: 'none',
             maxWidth: 240,
             padding: description ? '8px 10px' : '6px 10px',
-            borderRadius: 8,
+            borderRadius: 'var(--v-radius-control)',
             background: '#0f172a',
             color: '#ffffff',
             fontFamily: APP_FONT,

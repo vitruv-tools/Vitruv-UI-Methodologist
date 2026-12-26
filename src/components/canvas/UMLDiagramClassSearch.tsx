@@ -61,7 +61,7 @@ export const UMLDiagramClassSearch = ({ classes, onSelectClass }: UMLDiagramClas
           width: 150,
           padding: '0 10px',
           border: `1px solid ${UML.border}`,
-          borderRadius: 8,
+          borderRadius: 'var(--v-radius-control)',
           background: 'var(--v-chrome-hover)',
           color: UML.ink,
           fontSize: 12,

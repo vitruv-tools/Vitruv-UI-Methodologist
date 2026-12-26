@@ -62,7 +62,7 @@ export const JavaCodeViewerModal: React.FC<JavaCodeViewerModalProps> = ({
               {title}
             </h3>
             {subtitle && (
-              <div style={{ fontSize: 12, color: 'var(--v-text-muted)', marginTop: 2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+              <div style={{ fontSize: 12, color: 'var(--v-text-muted)', marginTop: 2, fontFamily: 'var(--v-font-mono)' }}>
                 {subtitle}
               </div>
             )}

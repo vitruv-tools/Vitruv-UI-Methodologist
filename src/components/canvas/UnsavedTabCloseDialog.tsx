@@ -48,7 +48,7 @@ export const UnsavedTabCloseDialog: React.FC<UnsavedTabCloseDialogProps> = ({
           style={{
             pointerEvents: 'auto',
             background: 'var(--v-surface)',
-            borderRadius: 12,
+            borderRadius: 'var(--v-radius-card)',
             boxShadow: 'var(--v-card-shadow)',
             width: 400,
             maxWidth: '92vw',
@@ -72,9 +72,9 @@ export const UnsavedTabCloseDialog: React.FC<UnsavedTabCloseDialogProps> = ({
               onClick={onSave}
               style={{
                 padding: '10px 14px',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 border: 'none',
-                background: '#049484',
+                background: 'var(--v-brand)',
                 color: '#fff',
                 fontWeight: 600,
                 fontSize: 14,
@@ -89,7 +89,7 @@ export const UnsavedTabCloseDialog: React.FC<UnsavedTabCloseDialogProps> = ({
               onClick={onCloseWithoutSaving}
               style={{
                 padding: '10px 14px',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 border: '1px solid var(--v-danger-border)',
                 background: 'var(--v-surface)',
                 color: 'var(--v-danger-text)',
@@ -106,7 +106,7 @@ export const UnsavedTabCloseDialog: React.FC<UnsavedTabCloseDialogProps> = ({
               onClick={onCancel}
               style={{
                 padding: '10px 14px',
-                borderRadius: 8,
+                borderRadius: 'var(--v-radius-control)',
                 border: '1px solid var(--v-border)',
                 background: 'var(--v-surface)',
                 color: 'var(--v-text-secondary)',

@@ -774,7 +774,7 @@ export function CodeEditorModal({
             flex: 1,
             overflow: 'hidden',
             margin: '0 16px 12px',
-            borderRadius: '8px',
+            borderRadius: 'var(--v-radius-control)',
             border: '1px solid var(--v-border)',
             background: 'var(--v-input-bg)',
           }}
