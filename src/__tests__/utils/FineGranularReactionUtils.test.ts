@@ -406,6 +406,24 @@ describe('confirmDeleteFineGranularReaction', () => {
     expect(new VsumDetailsHelper(1).get().metaModelsRelation).toHaveLength(0);
   });
 
+  it('also removes the edge the canvas shows for a reaction that was opened elsewhere', () => {
+    seedLastFine();
+    const removed: string[] = [];
+    const other: Edge = {
+      ...fineEdge,
+      id: 'other',
+      data: { ecore: { ...fineEdge.data.ecore, eObjectTargetId: 'http://persons#PersonRegister' } },
+    };
+
+    confirmDeleteFineGranularReaction(
+      { ...fineEdge, id: 'from-overview' },
+      [fineEdge, other],
+      (id) => removed.push(id),
+    );
+
+    expect(removed).toEqual(['from-overview', 'f']);
+  });
+
   it('keeps a coarse relation that still has a reaction file', () => {
     seedLastFine();
     const helper = new VsumDetailsHelper(1);
