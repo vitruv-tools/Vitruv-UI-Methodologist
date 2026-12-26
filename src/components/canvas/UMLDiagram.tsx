@@ -5,6 +5,7 @@ import { umlSemanticSnapshot, umlToEcore } from '../../utils/umlToEcore';
 import { validateUmlModel, type UmlValidationTarget } from '../../utils/umlValidation';
 import type { UmlEditSnapshot } from '../../hooks/useUmlEditHistory';
 import { useUmlDiagramUndo } from '../../hooks/useUmlDiagramUndo';
+import { useUmlSharedUndo } from '../../hooks/useUmlSharedUndo';
 import { useUmlDiagramSelection } from '../../hooks/useUmlDiagramSelection';
 import {
   applyLayoutToUmlClasses,
@@ -112,7 +113,8 @@ interface UMLDiagramProps {
   saveContext?: UmlDiagramSaveContext;
   /**
    * In a project: the diagram shows the metamodel's entries in the shared document instead of
-   * `ecoreContent`, and writes every edit into them right away. There is no Save and no undo.
+   * `ecoreContent`, and writes every edit into them right away. There is no Save, and
+   * undo only takes back this user's own changes.
    */
   shared?: UmlSharedDocument;
   onHistoryChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
@@ -160,7 +162,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   const draggingIdsRef = useRef<ReadonlySet<string>>(new Set());
   const {
     view: sharedView,
+    history: sharedHistory,
+    undo: undoShared,
+    redo: redoShared,
     moveClasses: moveSharedClasses,
+    endDrag: endSharedDrag,
     seedPositions: seedSharedPositions,
   } = useUmlSharedDocument({
     shared,
@@ -240,27 +246,35 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
   (classesOverride?: UmlDiagramClass[]) => void
   >(() => {});
 
-  const applySnapshot = useCallback((snapshot: UmlEditSnapshot) => {
-    setClasses(snapshot.classes);
-    setRelationships(snapshot.relationships);
+  const handleHistoryStep = useCallback(() => {
     cancelPrimaryEditRef.current();
     resetInteractionState();
   }, [resetInteractionState]);
-  const {
-    historyCanUndo,
-    historyCanRedo,
-    recordChange,
-    handleUndo,
-    handleRedo,
-    clearHistory,
-  } = useUmlDiagramUndo({
+  const applySnapshot = useCallback((snapshot: UmlEditSnapshot) => {
+    setClasses(snapshot.classes);
+    setRelationships(snapshot.relationships);
+    handleHistoryStep();
+  }, [handleHistoryStep]);
+  const isShared = Boolean(shared);
+  const snapshotUndo = useUmlDiagramUndo({
     // In a project, undoing a snapshot would take back what others did meanwhile.
     interactive: interactive && !shared,
     classesRef,
     relationshipsRef,
     applySnapshot,
+    onHistoryChange: snapshotHistoryListener(isShared, onHistoryChange),
+  });
+  const { recordChange, clearHistory } = snapshotUndo;
+  const sharedUndo = useUmlSharedUndo({
+    enabled: isShared,
+    interactive,
+    history: sharedHistory,
+    undo: undoShared,
+    redo: redoShared,
+    onStep: handleHistoryStep,
     onHistoryChange,
   });
+  const { historyCanUndo, historyCanRedo, handleUndo, handleRedo } = umlUndoControls(isShared, sharedUndo, snapshotUndo);
 
   const getModel = useCallback((): UMLModel => ({
     classes: classesRef.current,
@@ -445,7 +459,7 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
     onClassMoved: shared
       ? (moved, movedIds) => {
         draggingIdsRef.current = movedIds;
-        moveSharedClasses(moved);
+        moveSharedClasses(moved, { dragging: true });
       }
       : undefined,
   });
@@ -475,10 +489,11 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       ...editing,
       finishClassDrag: () => {
         draggingIdsRef.current = new Set();
+        endSharedDrag();
         editing.finishClassDrag();
       },
     };
-  }, [editing, focusLayout.active, focusLayout.beginDrag, focusLayout.moveClass, moveSharedClasses, shared]);
+  }, [editing, focusLayout.active, focusLayout.beginDrag, focusLayout.moveClass, endSharedDrag, shared]);
   cancelPrimaryEditRef.current = cancelEdit;
 
   const {
@@ -898,7 +913,6 @@ export const UMLDiagram = forwardRef<UMLDiagramHandle, UMLDiagramProps>(({
       {interactive && (
         <UMLDiagramToolbar
           connectMode={connectMode}
-          showUndo={!shared}
           canUndo={historyCanUndo}
           canRedo={historyCanRedo}
           canDelete={canDelete}
@@ -1014,6 +1028,20 @@ function umlPanelInteractive(
   editable: boolean | undefined,
 ): boolean {
   return interactiveProp && (!shared || editable === true);
+}
+
+type UmlUndoControls = ReturnType<typeof useUmlSharedUndo>;
+
+function umlUndoControls(isShared: boolean, sharedUndo: UmlUndoControls, snapshotUndo: UmlUndoControls): UmlUndoControls {
+  return isShared ? sharedUndo : snapshotUndo;
+}
+
+/** In a project the shared history is reported, not the one of snapshots, which is never used there. */
+function snapshotHistoryListener(
+  isShared: boolean,
+  onHistoryChange: UMLDiagramProps['onHistoryChange'],
+): UMLDiagramProps['onHistoryChange'] {
+  return isShared ? undefined : onHistoryChange;
 }
 
 function sharedAwareness(shared: UmlSharedDocument | undefined, awareness: Awareness | null): Awareness | null {

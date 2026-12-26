@@ -1,5 +1,6 @@
 import type { ProjectDocument } from './projectDocument';
 import type { UmlEntries } from './umlEntries';
+import type { UmlHistory, UmlStep, UndoHistory } from './umlHistory';
 import { sameUmlLayout, type UmlLayoutPositions } from './umlLayout';
 import type { Position } from './document';
 import type { UMLModel } from '../utils/ecoreToUml';
@@ -28,7 +29,17 @@ export interface UmlPanelPort {
    * panel places them from `positions`.
    */
   show(view: UmlView): void;
+  /** Called when what the user can undo or redo in this metamodel changes. */
+  onHistoryChange?(history: UndoHistory): void;
 }
+
+const NO_HISTORY: UndoHistory = { canUndo: false, canRedo: false };
+
+/** All moves of one drag are one undo step; {@link UmlSync.endDrag} ends it. */
+const DRAG_STEP: UmlStep = { key: 'drag' };
+
+/** A pause in typing a description that ends the undo step. */
+const TYPING_PAUSE_MS = 1000;
 
 /**
  * Keeps a UML panel and a metamodel's entries in the shared document in line.
@@ -48,6 +59,9 @@ export interface UmlPanelPort {
  * see it live. Classes without a position are laid out by the panel; {@link seedPositions} stores
  * those positions if they are still missing.
  *
+ * **Undo.** The history starts and stops with this sync and only has the user's own changes in this
+ * metamodel (see {@link UmlHistory}). What an undo changes is shown like a change of another user.
+ *
  * Nothing is written while the panel is read-only: for viewers and while the connection is
  * unavailable ({@link setWritable}), and for metamodels the document marks as not editable. Changes
  * the panel shows anyway are replaced with the document's at the next change.
@@ -62,6 +76,7 @@ export class UmlSync {
   private stopListening: (() => void) | undefined;
   /** Set while this sync writes, so that its own change isn't taken for one of another user. */
   private writing = false;
+  private history: UmlHistory | undefined;
 
   constructor(
     private readonly project: ProjectDocument,
@@ -78,6 +93,7 @@ export class UmlSync {
     };
     this.project.doc.on('update', onUpdate);
     this.stopListening = () => this.project.doc.off('update', onUpdate);
+    this.history = this.project.openUmlHistory(this.sourceId, state => this.panel.onHistoryChange?.(state));
     this.refresh();
   }
 
@@ -85,6 +101,11 @@ export class UmlSync {
   stop(): void {
     this.stopListening?.();
     this.stopListening = undefined;
+    if (this.history !== undefined) {
+      this.project.closeUmlHistory(this.sourceId, this.history);
+      this.history = undefined;
+      this.panel.onHistoryChange?.(NO_HISTORY);
+    }
     this.known = undefined;
     this.knownPositions = new Map();
     this.shown = undefined;
@@ -119,7 +140,7 @@ export class UmlSync {
     if (sameUmlModel(known, panel)) return;
     this.writing = true;
     try {
-      this.project.changeUmlModel(this.sourceId, known, panel);
+      this.project.changeUmlModel(this.sourceId, known, panel, typingStep(known, panel));
     } finally {
       this.writing = false;
     }
@@ -128,18 +149,41 @@ export class UmlSync {
 
   /**
    * Writes the positions of classes the user moved. Called while a class is dragged, so the others
-   * see it live, and after the user arranges the diagram.
+   * see it live, and after the user arranges the diagram. While `dragging`, the moves are one undo
+   * step until {@link endDrag}.
    */
-  moveClasses(positions: ReadonlyMap<string, Position>): void {
+  moveClasses(positions: ReadonlyMap<string, Position>, { dragging = false }: { dragging?: boolean } = {}): void {
     if (this.stopListening === undefined || this.known === undefined || !this.canWrite()) return;
     if (positions.size === 0) return;
     this.writing = true;
     try {
-      this.project.moveUmlClasses(this.sourceId, positions);
+      this.project.moveUmlClasses(this.sourceId, positions, dragging ? DRAG_STEP : undefined);
     } finally {
       this.writing = false;
     }
     this.refresh({ panel: this.panel.read() });
+  }
+
+  /** The user let go of the classes: the next drag is another undo step. */
+  endDrag(): void {
+    this.history?.endStep();
+  }
+
+  /** Takes back the user's last step in this metamodel; `false` if there is nothing to undo. */
+  undo(): boolean {
+    return this.stepHistory(history => history.undo());
+  }
+
+  /** Brings back the step that was undone last; `false` if there is none. */
+  redo(): boolean {
+    return this.stepHistory(history => history.redo());
+  }
+
+  private stepHistory(step: (history: UmlHistory) => boolean): boolean {
+    if (this.history === undefined || !this.canWrite()) return false;
+    // What isn't written yet is the user's last step.
+    this.pushLocalChanges();
+    return step(this.history);
   }
 
   /**
@@ -209,6 +253,37 @@ export class UmlSync {
   private canWrite(): boolean {
     return this.writable && this.shown?.editable === true;
   }
+}
+
+/**
+ * The step a change belongs to if it only changes the description of one class, member or arrow:
+ * the panel writes it with every key, and it should be one step until the user pauses.
+ */
+function typingStep(before: UMLModel, after: UMLModel): UmlStep | undefined {
+  const previous = descriptions(before);
+  const changed = [...descriptions(after)].filter(([key, value]) => previous.has(key) && previous.get(key) !== value);
+  if (changed.length !== 1 || !sameUmlModel(withoutDescriptions(before), withoutDescriptions(after))) return undefined;
+  return { key: `description:${changed[0][0]}`, maxPauseMs: TYPING_PAUSE_MS };
+}
+
+function descriptions(model: UMLModel): Map<string, string> {
+  const elements = [
+    ...model.classes.flatMap(cls => [cls, ...cls.attributes, ...(cls.operations ?? [])]),
+    ...model.relationships,
+  ];
+  return new Map(elements.map(element => [element.id, element.documentation ?? '']));
+}
+
+function withoutDescriptions(model: UMLModel): UMLModel {
+  const strip = <T extends { documentation?: string }>(element: T): T => ({ ...element, documentation: undefined });
+  return {
+    classes: model.classes.map(cls => ({
+      ...strip(cls),
+      attributes: cls.attributes.map(attribute => strip(attribute)),
+      operations: (cls.operations ?? []).map(operation => strip(operation)),
+    })),
+    relationships: model.relationships.map(relationship => strip(relationship)),
+  };
 }
 
 /** Positions of the panel's classes that differ from those in the document. */

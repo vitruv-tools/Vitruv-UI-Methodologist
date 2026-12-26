@@ -4,13 +4,14 @@ vi.mock('../../../components/canvas/UMLDiagramMinimap', async () => (await impor
 vi.mock('../../../utils/umlDiagramGeometry', async () => (await import('../../../testSupport/umlDiagram/mockFactories')).umlDiagramGeometryMock());
 
 import { createRef, type RefObject } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import * as Y from 'yjs';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UMLDiagram, type UMLDiagramHandle } from '../../../components/canvas/UMLDiagram';
 import { ProjectDocument } from '../../../collaboration/projectDocument';
 import type { UmlSharedDocument } from '../../../hooks/useUmlSharedDocument';
 import type { UMLModel } from '../../../utils/ecoreToUml';
 import { hasSavedUmlLayout, loadUmlViewport, saveUmlLayout, buildUmlLayoutPayload } from '../../../utils/umlLayoutStorage';
-import { buildDocument } from '../../collaboration/testDocuments';
+import { buildDocument, sync } from '../../collaboration/testDocuments';
 import { addEntries, builtIn, type ClassifierInput } from '../../collaboration/umlTestEntries';
 import { Awareness } from 'y-protocols/awareness';
 
@@ -84,15 +85,15 @@ describe('UMLDiagram in a project', () => {
     localStorage.clear();
   });
 
-  it('shows the classes of the shared document, without Save, Undo and Redo', () => {
+  it('shows the classes of the shared document, with Undo and Redo but without Save', () => {
     renderShared(project());
 
     expect(classBox('Car')).toBeDefined();
     expect(classBox('Wheel')).toBeDefined();
     expect(screen.getByTitle('Add class')).toBeInTheDocument();
     expect(screen.queryByText('Save')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Undo (Ctrl+Z)')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Redo (Ctrl+Shift+Z)')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Undo (Ctrl+Z)')).toBeDisabled();
+    expect(screen.getByTitle('Redo (Ctrl+Shift+Z)')).toBeDisabled();
   });
 
   it('shows that the metamodel is loading until its entries are in the document', () => {
@@ -216,6 +217,103 @@ describe('UMLDiagram in a project', () => {
     expect(screen.queryByTitle('Add class')).not.toBeInTheDocument();
   });
 
+  describe('undo and redo', () => {
+    const saved = { car: { x: 100, y: 50 }, wheel: { x: 500, y: 50 } };
+    const undoButton = () => screen.getByTitle('Undo (Ctrl+Z)');
+    const redoButton = () => screen.getByTitle('Redo (Ctrl+Shift+Z)');
+    const isDeleted = (p: ProjectDocument, id: string) => (
+      p.readUmlModel(12)!.model.classes.find(c => c.id === id)?.deleted === true
+    );
+
+    it('undoes and redoes with the toolbar, and clears the selection', () => {
+      const p = project({ positions: saved });
+      renderShared(p);
+
+      fireEvent.click(screen.getByTitle('Add class'));
+      expect(shownNames(p)).toHaveLength(3);
+
+      fireEvent.click(undoButton());
+      expect(shownNames(p)).toEqual(['Car', 'Wheel']);
+      expect(p.readUmlLayout(12).size).toBe(2);
+      expect(undoButton()).toBeDisabled();
+      expect(screen.getByTitle('Delete selected class or connection')).toBeDisabled();
+
+      fireEvent.click(redoButton());
+      expect(shownNames(p)).toHaveLength(3);
+      expect(p.readUmlLayout(12).size).toBe(3);
+      expect(redoButton()).toBeDisabled();
+    });
+
+    it('undoes and redoes with the keyboard, and keeps what another user changed', () => {
+      const p = project({ positions: saved });
+      const bob = new ProjectDocument(new Y.Doc());
+      sync(p.doc, bob.doc);
+      renderShared(p);
+      fireEvent.click(classBox('Wheel')!);
+      fireEvent.click(screen.getByTitle('Delete selected class or connection'));
+      bob.changeUmlModel(12, bob.readUmlModel(12)!.model, renamed(bob.readUmlModel(12)!.model, 'car', 'Auto'));
+      act(() => sync(bob.doc, p.doc));
+
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+      expect(isDeleted(p, 'wheel')).toBe(false);
+      expect(classBox('Auto')).toBeDefined();
+
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
+      expect(isDeleted(p, 'wheel')).toBe(true);
+      expect(classBox('Auto')).toBeDefined();
+    });
+
+    it('undoes one drag at a time, however many positions were written', () => {
+      const p = project({ positions: saved });
+      renderShared(p);
+      const drag = (from: number, to: number[]) => {
+        fireEvent.mouseDown(classBox('Car')!, { clientX: from, clientY: 100, button: 0 });
+        to.forEach(x => fireEvent.mouseMove(window, { clientX: x, clientY: 100 }));
+        fireEvent.mouseUp(window, { clientX: to.at(-1), clientY: 100 });
+      };
+      drag(100, [120, 140, 160]);
+      const afterFirst = p.readUmlLayout(12).get('car');
+      drag(160, [180, 200]);
+
+      fireEvent.click(undoButton());
+      expect(p.readUmlLayout(12).get('car')).toEqual(afterFirst);
+      fireEvent.click(undoButton());
+      expect(p.readUmlLayout(12).get('car')).toEqual(saved.car);
+      expect(undoButton()).toBeDisabled();
+    });
+
+    it('has nothing to undo after the first automatic layout is stored', async () => {
+      const p = project();
+      renderShared(p);
+
+      await waitFor(() => expect(p.readUmlLayout(12).size).toBe(2));
+
+      expect(undoButton()).toBeDisabled();
+    });
+
+    it('does nothing for a user who may no longer edit', () => {
+      const p = project({ positions: saved });
+      const { rerender } = renderShared(p);
+      fireEvent.click(screen.getByTitle('Add class'));
+
+      rerender(<UMLDiagram ecoreContent="" fileName="cars.ecore" interactive shared={{ project: p, sourceId: 12, writable: false }} />);
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+
+      expect(shownNames(p)).toHaveLength(3);
+      expect(screen.queryByTitle('Undo (Ctrl+Z)')).not.toBeInTheDocument();
+    });
+
+    it('reports what can be undone', () => {
+      const onHistoryChange = vi.fn();
+      const p = project({ positions: saved });
+      render(<UMLDiagram ecoreContent="" fileName="cars.ecore" interactive onHistoryChange={onHistoryChange} shared={{ project: p, sourceId: 12, writable: true }} />);
+
+      fireEvent.click(screen.getByTitle('Add class'));
+
+      expect(onHistoryChange).toHaveBeenLastCalledWith({ canUndo: true, canRedo: false });
+    });
+  });
+
   describe('class positions', () => {
     const saved = { car: { x: 100, y: 50 }, wheel: { x: 500, y: 50 } };
     const savedByName = { Car: saved.car, Wheel: saved.wheel };
@@ -252,6 +350,18 @@ describe('UMLDiagram in a project', () => {
       expect(p.readUmlLayout(12).get('car')).toEqual({ x: 140, y: 80 });
 
       fireEvent.mouseUp(window, { clientX: 140, clientY: 130 });
+    });
+
+    it('shows the class where the user drags it, and where they let it go', () => {
+      const ref = createRef<UMLDiagramHandle>();
+      renderShared(project({ positions: saved }), {}, ref);
+
+      fireEvent.mouseDown(classBox('Car')!, { clientX: 100, clientY: 100, button: 0 });
+      fireEvent.mouseMove(window, { clientX: 140, clientY: 130 });
+      expect(positions(ref).Car).toEqual({ x: 140, y: 80 });
+
+      fireEvent.mouseUp(window, { clientX: 140, clientY: 130 });
+      expect(positions(ref).Car).toEqual({ x: 140, y: 80 });
     });
 
     it('shows a move of another user right away', () => {
