@@ -100,6 +100,18 @@ export interface UMLOperation {
   deleted?: boolean;
 }
 
+/**
+ * A supertype, or the type of an attribute or reference, that names a class the metamodel does not
+ * have. There is no class to draw an arrow to, so it is only listed as a problem.
+ */
+export interface UMLBrokenReference {
+  kind: 'attribute' | 'reference' | 'supertype';
+  /** Name of the attribute or reference; empty for a supertype. */
+  name: string;
+  /** Name of the missing class. */
+  targetName: string;
+}
+
 export interface UMLClass {
   id: string;       // fixed id; renaming the class does not change it
   name: string;     // display name (editable)
@@ -115,6 +127,8 @@ export interface UMLClass {
    * package of a file is left out, so classes directly in it have no path.
    */
   packagePath?: string[];
+  /** What the class refers to that does not exist; left out if there is nothing. */
+  brokenReferences?: UMLBrokenReference[];
   /**
    * Id the class had in the loaded file (its sanitized name). Saving uses it to update that
    * class's original Ecore element. A rename does not change `id` or `originId`.
@@ -260,6 +274,17 @@ export function parseTypeName(eType: string): string {
   return parts.at(-1) || 'Unknown';
 }
 
+/**
+ * The name of the missing type a reference such as `#//Person` points to, or `undefined` if the type
+ * exists or can't be checked: built-in types, types of other files and references by position.
+ */
+export function missingTypeName(href: string, hasType: (name: string) => boolean): string | undefined {
+  const reference = href.trim();
+  if (!reference.startsWith('#//') || reference.includes('@')) return undefined;
+  const name = parseTypeName(reference);
+  return isPrimitiveAttributeType(name) || hasType(name) ? undefined : name;
+}
+
 function isClassTypeReference(eType: string, classIds: Set<string>): boolean {
   if (!eType.includes('#')) return false;
   const targetId = sanitize(parseTypeName(eType));
@@ -376,6 +401,22 @@ function parseClassOperations(cls: Element, id: string, origins: UmlEcoreOrigins
   }
 
   return operations;
+}
+
+function findBrokenReferences(cls: Element, hasType: (name: string) => boolean): UMLBrokenReference[] {
+  const broken: UMLBrokenReference[] = [];
+  const check = (kind: UMLBrokenReference['kind'], name: string, href: string) => {
+    const targetName = missingTypeName(href, hasType);
+    if (targetName !== undefined) broken.push({ kind, name, targetName });
+  };
+  for (const superType of (cls.getAttribute('eSuperTypes') ?? '').split(/\s+/)) {
+    check('supertype', '', superType);
+  }
+  for (const feature of cls.querySelectorAll('eStructuralFeatures')) {
+    const kind = getElementType(feature).includes('EReference') ? 'reference' : 'attribute';
+    check(kind, feature.getAttribute('name') ?? '', feature.getAttribute('eType') ?? '');
+  }
+  return broken;
 }
 
 function isPackageElement(element: Element): boolean {
@@ -597,6 +638,21 @@ function buildRelationships(
   return relationships;
 }
 
+function addBrokenReferences(
+  document: Document,
+  classMap: Map<string, UMLClass>,
+  origins: UmlEcoreOrigins,
+): void {
+  const typeNames = new Set(
+    Array.from(document.querySelectorAll('eClassifiers'), element => element.getAttribute('name')),
+  );
+  for (const [key, element] of origins.classes) {
+    const broken = findBrokenReferences(element, name => typeNames.has(name));
+    const umlClass = classMap.get(key);
+    if (umlClass && broken.length > 0) umlClass.brokenReferences = broken;
+  }
+}
+
 /** A parsed Ecore file: its document, the UML model read from it, and where each part came from. */
 export interface ParsedEcoreUml {
   document: Document;
@@ -616,6 +672,7 @@ export function parseEcoreUml(ecoreContent: string): ParsedEcoreUml | null {
     const classIds = buildClassIdSet(classElems);
     const { classMap, deferredClassRefs } = buildClassMap(classElems, classIds, origins);
     const relationships = buildRelationships(classElems, classMap, deferredClassRefs, origins);
+    addBrokenReferences(document, classMap, origins);
     return {
       document,
       model: { classes: Array.from(classMap.values()), relationships },

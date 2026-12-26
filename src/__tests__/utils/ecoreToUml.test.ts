@@ -1,4 +1,5 @@
 import { ecoreToUml, nextUniqueAttributeName } from '../../utils/ecoreToUml';
+import { umlToEcore } from '../../utils/umlToEcore';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -316,6 +317,43 @@ describe('ecoreToUml – references', () => {
     const xml = wrap(eClass('Node', eRef('missing', 'Ghost')));
     const { relationships } = ecoreToUml(xml);
     expect(relationships).toHaveLength(0);
+  });
+
+  it('records supertypes and types that are not in the file', () => {
+    const body = eRef('missing', 'Ghost') + eAttr('home', '#//Address') + eRef('self', 'Node');
+    const { classes } = ecoreToUml(wrap(eClass('Node', body, 'eSuperTypes="#//Base #//sub/Other"')));
+    expect(classes[0].brokenReferences).toEqual([
+      { kind: 'supertype', name: '', targetName: 'Base' },
+      { kind: 'supertype', name: '', targetName: 'Other' },
+      { kind: 'reference', name: 'missing', targetName: 'Ghost' },
+      { kind: 'attribute', name: 'home', targetName: 'Address' },
+    ]);
+  });
+
+  it('keeps a reference to a missing class in the file when something else is saved', () => {
+    const xml = wrap(eClass('Node', eRef('missing', 'Ghost'), 'eSuperTypes="#//Base"'));
+    const { classes, relationships } = ecoreToUml(xml);
+
+    const saved = umlToEcore({ classes: [{ ...classes[0], name: 'Renamed' }], relationships }, xml);
+
+    expect(saved).toContain('name="Renamed"');
+    expect(saved).toContain('eType="#//Ghost"');
+    expect(saved).toContain('eSuperTypes="#//Base"');
+  });
+
+  it('does not take enums, built-in types, other files or positions for missing classes', () => {
+    const ecore = 'http://www.eclipse.org/emf/2002/Ecore';
+    const body = eAttr('color', '#//Color')
+      + eAttr('text', '#//EString')
+      + eAttr('name', `ecore:EDataType ${ecore}#//EString`)
+      + '<eStructuralFeatures xsi:type="ecore:EReference" name="other" eType="ecore:EClass other.ecore#//Thing"/>'
+      + '<eStructuralFeatures xsi:type="ecore:EReference" name="first" eType="#//@eClassifiers.0"/>'
+      + '<eStructuralFeatures xsi:type="ecore:EReference" name="untyped"/>';
+    const { classes } = ecoreToUml(wrap(
+      eClass('Node', body, `eSuperTypes="ecore:EClass ${ecore}#//EObject"`)
+        + '<eClassifiers xsi:type="ecore:EEnum" name="Color"/>',
+    ));
+    expect(classes[0]).not.toHaveProperty('brokenReferences');
   });
 
   it('assigns a distinct id to each relationship', () => {

@@ -2,6 +2,7 @@ import type React from 'react';
 import type { UMLRelationship } from '../../utils/ecoreToUml';
 import type { MetaModelSaveMetadata } from '../../utils/saveMetaModelEcore';
 import { umlClassLayoutKey, type UmlPositionMap } from '../../utils/umlLayoutStorage';
+import { UML } from './umlDiagramTheme';
 import type { UmlDiagramClass } from './umlDiagramTypes';
 
 /** Helpers of the UML diagram canvas that do not depend on component state. */
@@ -47,6 +48,29 @@ export function isPastePositionTarget(target: EventTarget | null): boolean {
     '[data-uml-toolbar], [data-uml-minimap], [data-class-edit-panel], [data-rel-edit-panel], '
       + '[data-uml-connect-banner], [data-uml-validation]',
   );
+}
+
+const MEMBER_HIGHLIGHT_DURATION_MS = 2500;
+
+/** Marks an element for a moment, then fades out. */
+function flashHighlight(element: HTMLElement): void {
+  // Not every environment supports animations (jsdom); the highlight is only a visual hint.
+  if (typeof element.animate !== 'function') return;
+  const marked = { backgroundColor: UML.primaryRing, boxShadow: `inset 0 0 0 2px ${UML.primary}` };
+  element.animate(
+    [marked, { ...marked, offset: 0.7 }, { backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 2px transparent' }],
+    { duration: MEMBER_HIGHLIGHT_DURATION_MS },
+  );
+}
+
+/** Moves the keyboard focus to the row of an attribute or operation in its class box, and highlights it. */
+export function focusMemberRow(container: HTMLElement | null, classId: string, memberId: string): void {
+  const rows = Array.from(container?.querySelectorAll<HTMLElement>('[data-uml-member]') ?? []);
+  const row = rows.find(el => el.dataset.umlClass === classId && el.dataset.umlMember === memberId);
+  if (!row) return;
+  flashHighlight(row);
+  // The first control of a row: its edit button, or the first field while the row is being edited.
+  row.querySelector<HTMLElement>('button, input, select, textarea')?.focus({ preventScroll: true });
 }
 
 /** `library` persists to the metamodel library API; `workspace` persists to the project's copy via `persistWorkspaceEcore`. */

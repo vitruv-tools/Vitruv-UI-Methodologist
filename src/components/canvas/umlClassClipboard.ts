@@ -121,9 +121,9 @@ function centerGroupOn(
   }));
 }
 
-/** A copy is a new class: it is not tied to the original's element in the file. */
+/** A copy is a new class: it is not tied to the original's element in the file, nor to what is broken there. */
 function copyClass(
-  { originId: _classOrigin, ...classItem }: UMLClass,
+  { originId: _classOrigin, brokenReferences: _brokenReferences, ...classItem }: UMLClass,
   id: string,
   name: string,
   offset: number,

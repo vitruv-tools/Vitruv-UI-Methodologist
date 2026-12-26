@@ -39,6 +39,39 @@ describe('reading a metamodel for the UML panel', () => {
     expect(read(doc).model.classes.map(c => [c.id, c.deleted === true])).toEqual([['c1', false], ['c2', true]]);
   });
 
+  it('records what live members and supertypes point to that is not in the metamodel', () => {
+    const doc = entries([
+      { id: 'e1', kind: 'enum', name: 'Color' },
+      {
+        id: 'c1',
+        name: 'Car',
+        supertypes: [local('gone', 'Vehicle')],
+        attributes: [
+          { id: 'a1', name: 'color', type: local('e1', 'Color') },
+          { id: 'a2', name: 'model', type: builtIn('EString') },
+          { id: 'a3', name: 'home', type: { kind: 'external', href: '#//Address' } },
+          { id: 'a4', name: 'paint', type: { kind: 'external', href: '#//Color' } },
+          { id: 'a5', name: 'untyped', type: null },
+        ],
+        references: [
+          { id: 'r1', name: 'wheels', target: local('gone2', 'Wheel') },
+          { id: 'r2', name: 'old', target: local('gone3', 'Old'), softDeleted: true },
+        ],
+      },
+      { id: 'c2', name: 'Deleted', supertypes: [local('gone', 'Vehicle')], softDeleted: true },
+    ]);
+
+    const { classes, relationships } = read(doc).model;
+
+    expect(relationships).toEqual([]);
+    expect(classes[0].brokenReferences).toEqual([
+      { kind: 'supertype', name: '', targetName: 'Vehicle' },
+      { kind: 'attribute', name: 'home', targetName: 'Address' },
+      { kind: 'reference', name: 'wheels', targetName: 'Wheel' },
+    ]);
+    expect(classes[1]).not.toHaveProperty('brokenReferences');
+  });
+
   it('shows attributes of built-in types with their visibility, and keeps deleted ones marked deleted', () => {
     const doc = entries([
       { id: 'e1', kind: 'enum', name: 'Color' },

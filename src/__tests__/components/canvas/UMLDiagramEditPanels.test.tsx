@@ -156,6 +156,14 @@ describe('RelationshipEditPanel connection name', () => {
     return { onUpdate, field: screen.getByLabelText('Connection name') };
   }
 
+  it('is anchored to the right, overriding the default left offset of a dialog', () => {
+    renderPanel(false);
+
+    const panel = document.querySelector<HTMLElement>('[data-rel-edit-panel]');
+    expect(panel?.style.left).toBe('auto');
+    expect(panel?.style.right).toBe('12px');
+  });
+
   it('changes the name with every key outside projects', () => {
     const { onUpdate, field } = renderPanel(false);
 

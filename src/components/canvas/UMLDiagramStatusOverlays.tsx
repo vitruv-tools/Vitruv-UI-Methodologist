@@ -1,5 +1,9 @@
-import type { FC } from 'react';
-import type { UmlValidationIssue } from '../../utils/umlValidation';
+import { useState, type CSSProperties, type FC } from 'react';
+import {
+  hasUmlValidationErrors,
+  type UmlValidationIssue,
+  type UmlValidationTarget,
+} from '../../utils/umlValidation';
 import {
   DIAGRAM_HINT_TOP,
   UML,
@@ -238,45 +242,111 @@ export interface UMLDiagramValidationBannerProps {
   issues: UmlValidationIssue[];
   classPanelOpen: boolean;
   relationshipPanelOpen: boolean;
+  /** Select the class, member or relationship an issue is about. */
+  onSelectIssue?: (target: UmlValidationTarget) => void;
 }
 
+function issueCountLabel(issues: UmlValidationIssue[]): string {
+  const errors = issues.filter(issue => issue.severity === 'error').length;
+  const warnings = issues.length - errors;
+  const parts: string[] = [];
+  if (errors > 0) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
+  if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
+  return parts.join(', ');
+}
+
+const issueRowStyle: CSSProperties = {
+  display: 'flex',
+  gap: 6,
+  width: '100%',
+  padding: '2px 4px',
+  border: 'none',
+  borderRadius: 4,
+  background: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  textAlign: 'left',
+};
+
+/** The message alone is not unique: two classes with the same name can have the same problem. */
+function issueKey(issue: UmlValidationIssue): string {
+  return JSON.stringify([issue.message, issue.target]);
+}
+
+interface ValidationIssueRowProps {
+  readonly issue: UmlValidationIssue;
+  readonly onSelect?: (target: UmlValidationTarget) => void;
+}
+
+const ValidationIssueRow: FC<ValidationIssueRowProps> = ({ issue, onSelect }) => {
+  const { target } = issue;
+  const content = (
+    <>
+      <span aria-hidden>{issue.severity === 'error' ? '⛔' : '⚠'}</span>
+      <span>{issue.message}</span>
+    </>
+  );
+  if (!target || !onSelect) return <div style={issueRowStyle}>{content}</div>;
+  return (
+    <button
+      type="button"
+      title="Select"
+      onClick={() => onSelect(target)}
+      style={{ ...issueRowStyle, cursor: 'pointer', textDecoration: 'underline dotted' }}
+    >
+      {content}
+    </button>
+  );
+};
+
+/** Live list of every problem in the metamodel; clicking a problem selects what it is about. */
 export const UMLDiagramValidationBanner: FC<UMLDiagramValidationBannerProps> = ({
   issues,
   classPanelOpen,
   relationshipPanelOpen,
+  onSelectIssue,
 }) => {
+  const [expanded, setExpanded] = useState(true);
   const inset = getValidationBannerInset(classPanelOpen, relationshipPanelOpen);
+  const hasErrors = hasUmlValidationErrors(issues);
   return (
-    <div
+    <section
       data-uml-validation
+      aria-label="Metamodel problems"
       style={{
         position: 'absolute',
         top: DIAGRAM_HINT_TOP,
         left: inset.left,
         right: inset.right,
         zIndex: 31,
-        padding: '8px 12px',
+        padding: '6px 8px',
         borderRadius: 8,
-        background: '#fffbeb',
-        border: '1px solid #fcd34d',
-        color: '#92400e',
+        background: hasErrors ? '#fef2f2' : '#fffbeb',
+        border: `1px solid ${hasErrors ? '#fecaca' : '#fcd34d'}`,
+        color: hasErrors ? '#991b1b' : '#92400e',
         fontSize: 11,
         fontFamily: UML.fontSans,
         lineHeight: 1.45,
-        maxHeight: 72,
-        overflowY: 'auto',
       }}
     >
-      {issues.slice(0, 4).map((issue, idx) => (
-        <div key={`${issue.message}-${idx}`}>
-          {issue.severity === 'error' ? '⛔' : '⚠'} {issue.message}
-        </div>
-      ))}
-      {issues.length > 4 && (
-        <div style={{ marginTop: 4, fontStyle: 'italic' }}>
-          +{issues.length - 4} more issue(s)
-        </div>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(open => !open)}
+        style={{ ...issueRowStyle, fontWeight: 600, cursor: 'pointer' }}
+      >
+        <span aria-hidden>{expanded ? '▾' : '▸'}</span>
+        <span>Metamodel problems: {issueCountLabel(issues)}</span>
+      </button>
+      {expanded && (
+        <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, maxHeight: 160, overflowY: 'auto' }}>
+          {issues.map(issue => (
+            <li key={issueKey(issue)}>
+              <ValidationIssueRow issue={issue} onSelect={onSelectIssue} />
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </section>
   );
 };
