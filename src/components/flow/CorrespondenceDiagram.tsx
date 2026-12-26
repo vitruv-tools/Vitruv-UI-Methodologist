@@ -186,6 +186,7 @@ export const CorrespondenceDiagram: React.FC<CorrespondenceDiagramProps> = ({
     viewBox={`0 0 ${layout.width} ${layout.height}`}
     fontFamily={DIAGRAM_FONT}
     style={{ display: 'block', margin: '0 auto', flexShrink: 0 }}
+    aria-label={`Corresponding classes of ${layout.left.title} and ${layout.right.title}`}
     data-testid="correspondence-diagram"
   >
     <rect width={layout.width} height={layout.height} fill={BACKGROUND} />

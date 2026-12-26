@@ -76,7 +76,7 @@ describe('CorrespondenceModal', () => {
 
   it('shows the classes of both meta models and a labelled line for each two that correspond', () => {
     renderModal();
-    const diagram = within(screen.getByTestId('correspondence-diagram'));
+    const diagram = within(screen.getByLabelText('Corresponding classes of persons and families'));
 
     ['persons', 'families'].forEach(name => expect(diagram.getByText(name)).toBeInTheDocument());
     ['PersonRegister', 'Person', 'FamilyRegister', 'Member', 'Family'].forEach(name => (

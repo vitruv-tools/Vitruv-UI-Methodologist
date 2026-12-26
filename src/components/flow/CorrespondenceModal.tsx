@@ -95,12 +95,12 @@ const Notices: React.FC<{
   return (
     <>
       {correspondences.length === 0 && (
-        <div style={noticeStyle} role="status">No low-code reaction connects classes of these meta-models yet.</div>
+        <output style={noticeStyle}>No low-code reaction connects classes of these meta-models yet.</output>
       )}
       {unresolved.length > 0 && (
-        <div style={{ ...noticeStyle, color: 'var(--v-warning-text)', background: 'var(--v-warning-bg)' }} role="status">
+        <output style={{ ...noticeStyle, color: 'var(--v-warning-text)', background: 'var(--v-warning-bg)' }}>
           {`Not shown, because a class is no longer in its meta-model: ${missing}`}
-        </div>
+        </output>
       )}
       {fileEdges.length > 0 && (
         <div style={noticeStyle}>
@@ -261,7 +261,7 @@ export const CorrespondenceModal: React.FC<CorrespondenceModalProps> = ({
                 checked={showUnconnected}
                 onChange={event => setShowUnconnected(event.target.checked)}
               />
-              Show classes without reactions
+              <span>Show classes without reactions</span>
             </label>
             <ActionButton size="sm" disabled={!layout} onClick={() => { void exportAs('png'); }}>Export PNG</ActionButton>
             <ActionButton size="sm" disabled={!layout} onClick={() => { void exportAs('svg'); }}>Export SVG</ActionButton>
