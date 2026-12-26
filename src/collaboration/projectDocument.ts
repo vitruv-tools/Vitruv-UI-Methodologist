@@ -40,6 +40,7 @@ import {
   restoreUmlMember,
   writeUmlChanges,
 } from './umlEntryChanges';
+import { UML_ORIGIN, UmlHistory, type UmlStep, type UndoHistory } from './umlHistory';
 import { layoutOf, readUmlLayout, type UmlLayoutPositions } from './umlLayout';
 import type { UMLModel } from '../utils/ecoreToUml';
 
@@ -52,11 +53,7 @@ export const LOCAL_ORIGIN = Symbol('canvas');
 /** Origin of this client's changes that are not the user's own step, so that undo leaves them alone. */
 const UNTRACKED_ORIGIN = Symbol('canvas, not undoable');
 
-/** What there is to undo and redo for this user. */
-export interface UndoHistory {
-  canUndo: boolean;
-  canRedo: boolean;
-}
+export type { UndoHistory } from './umlHistory';
 
 /**
  * Changes of one undo step are merged as long as the step isn't closed with `stopCapturing()`.
@@ -95,6 +92,8 @@ export class ProjectDocument {
   /** The last change was part of a drag that is still going on, so the next one belongs to it. */
   private stepOpen = false;
   private readonly historyListeners = new Set<(history: UndoHistory) => void>();
+  /** Undo histories of the open UML panels, by `sourceId`. They are separate from the canvas's. */
+  private readonly umlHistories = new Map<number, Set<UmlHistory>>();
 
   constructor(readonly doc: Y.Doc) {
     this.undoManager = new Y.UndoManager([doc.getMap(MODELS), doc.getMap(RELATIONS), doc.getMap(LAYOUT), doc.getMap(VIEWS)], {
@@ -411,31 +410,55 @@ export class ProjectDocument {
   }
 
   /**
+   * Starts an undo history of the user's own changes in a metamodel's UML diagram, for as long as
+   * its panel is open; {@link closeUmlHistory} ends it.
+   */
+  openUmlHistory(sourceId: number, onChange: (history: UndoHistory) => void): UmlHistory {
+    const history = new UmlHistory(this.doc, sourceId, onChange);
+    const open = this.umlHistories.get(sourceId) ?? new Set();
+    this.umlHistories.set(sourceId, open.add(history));
+    return history;
+  }
+
+  closeUmlHistory(sourceId: number, history: UmlHistory): void {
+    history.destroy();
+    this.umlHistories.get(sourceId)?.delete(history);
+  }
+
+  /**
    * Writes what the user changed in a metamodel's UML diagram: what differs between `before`, what
    * the panel showed when it last matched the document, and `after`, what it shows now (see
-   * {@link writeUmlChanges}). One transaction. The canvas's undo leaves it alone. Nothing is
-   * written if the metamodel isn't editable.
+   * {@link writeUmlChanges}). One transaction, together with the positions of new classes, and one
+   * step for the panel's undo unless it continues `step`. Nothing is written if the metamodel isn't
+   * editable.
    */
-  changeUmlModel(sourceId: number, before: UMLModel, after: UMLModel): void {
-    this.write('change a metamodel', () => writeUmlChanges(this.doc, sourceId, before, after), { undoable: false });
+  changeUmlModel(sourceId: number, before: UMLModel, after: UMLModel, step?: UmlStep): void {
+    this.writeUml('change a metamodel', sourceId, () => {
+      writeUmlChanges(this.doc, sourceId, before, after);
+      const known = new Set(before.classes.map(cls => cls.id));
+      const added = after.classes.filter(cls => !known.has(cls.id));
+      if (added.length > 0 && layoutOf(this.doc, sourceId) !== undefined) {
+        this.writeUmlPositions(sourceId, new Map(added.map(cls => [cls.id, { x: cls.x, y: cls.y }])), true);
+      }
+    }, step);
   }
 
   /** Restores a deleted class and the members that were deleted with it. */
   restoreUmlClass(sourceId: number, classId: string): void {
-    this.write('restore a class', () => restoreUmlClass(this.doc, sourceId, classId), { undoable: false });
+    this.writeUml('restore a class', sourceId, () => restoreUmlClass(this.doc, sourceId, classId));
   }
 
   /** Restores a deleted attribute, reference or operation while its class is not deleted. */
   restoreUmlMember(sourceId: number, classId: string, memberId: string): void {
-    this.write('restore a member', () => restoreUmlMember(this.doc, sourceId, classId, memberId), { undoable: false });
+    this.writeUml('restore a member', sourceId, () => restoreUmlMember(this.doc, sourceId, classId, memberId));
   }
 
-  /** Removes a deleted class and its members from the document. */
+  /** Removes a deleted class and its members from the document. Undo doesn't bring them back. */
   deleteUmlClassPermanently(sourceId: number, classId: string): void {
     this.write('delete a class permanently', () => deleteUmlClassPermanently(this.doc, sourceId, classId), { undoable: false });
   }
 
-  /** Removes a deleted attribute, reference or operation from the document. */
+  /** Removes a deleted attribute, reference or operation from the document. Undo doesn't bring it back. */
   deleteUmlMemberPermanently(sourceId: number, classId: string, memberId: string): void {
     this.write(
       'delete a member permanently',
@@ -451,17 +474,17 @@ export class ProjectDocument {
 
   /**
    * Moves classes in a metamodel's UML diagram; only positions that differ are written. Nothing is
-   * written while the server hasn't loaded the metamodel's layout. The canvas's undo leaves it
-   * alone.
+   * written while the server hasn't loaded the metamodel's layout. One step for the panel's undo,
+   * unless it continues `step`.
    */
-  moveUmlClasses(sourceId: number, positions: ReadonlyMap<string, Position>): void {
-    this.write('move classes', () => this.writeUmlPositions(sourceId, positions, false), { undoable: false });
+  moveUmlClasses(sourceId: number, positions: ReadonlyMap<string, Position>, step?: UmlStep): void {
+    this.writeUml('move classes', sourceId, () => this.writeUmlPositions(sourceId, positions, false), step);
   }
 
   /**
    * Stores positions of classes that have none yet, e.g. after the first automatic layout. Classes
    * that already have a position keep it, so a layout another user stored meanwhile isn't replaced.
-   * The canvas's undo leaves it alone. Returns whether anything was written.
+   * It is not a step of the user, so no undo takes it back. Returns whether anything was written.
    */
   seedUmlLayout(sourceId: number, positions: ReadonlyMap<string, Position>): boolean {
     let written = false;
@@ -563,7 +586,7 @@ export class ProjectDocument {
       const next = this.read();
       const changes = diffProjectState(previous, next);
       previous = next;
-      if (origin !== LOCAL_ORIGIN && origin !== UNTRACKED_ORIGIN && hasChanges(changes)) {
+      if (origin !== LOCAL_ORIGIN && origin !== UNTRACKED_ORIGIN && origin !== UML_ORIGIN && hasChanges(changes)) {
         listener(changes, next);
       }
     };
@@ -582,7 +605,8 @@ export class ProjectDocument {
       joinsStep = false,
       keepsStepOpen = false,
       undoable = true,
-    }: { joinsStep?: boolean; keepsStepOpen?: boolean; undoable?: boolean } = {},
+      origin = undoable ? LOCAL_ORIGIN : UNTRACKED_ORIGIN,
+    }: { joinsStep?: boolean; keepsStepOpen?: boolean; undoable?: boolean; origin?: symbol } = {},
   ): void {
     if (!this.isLoaded()) {
       console.warn(`Not able to ${what}: the project is not loaded into the shared document yet.`);
@@ -591,8 +615,16 @@ export class ProjectDocument {
     if (!joinsStep) {
       this.undoManager.stopCapturing();
     }
-    this.doc.transact(change, undoable ? LOCAL_ORIGIN : UNTRACKED_ORIGIN);
+    this.doc.transact(change, origin);
     this.stepOpen = keepsStepOpen;
+  }
+
+  /** Runs a user's change of a UML diagram: a step for the undo of its panel, not of the canvas. */
+  private writeUml(what: string, sourceId: number, change: () => void, step?: UmlStep): void {
+    for (const history of this.umlHistories.get(sourceId) ?? []) {
+      history.beginChange(step);
+    }
+    this.write(what, change, { origin: UML_ORIGIN });
   }
 
   private setPosition(key: string, position: Position): void {

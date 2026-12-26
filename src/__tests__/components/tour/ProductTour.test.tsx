@@ -103,6 +103,8 @@ describe('ProductTour', () => {
   it('moves on when the user clicks the highlighted control', async () => {
     renderTour({}, ['add-meta-models']);
     await screen.findByText('Start by adding meta-models');
+    // The card's buttons can be used once the tour also listens for clicks on the control.
+    await screen.findByRole('button', { name: 'Next' });
     fireEvent.click(screen.getByText('add-meta-models'));
     expect(await screen.findByText('Connect your models')).toBeInTheDocument();
   });

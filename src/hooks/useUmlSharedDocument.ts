@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectDocument } from '../collaboration/projectDocument';
 import { movedUmlPositions, UmlSync, type UmlView } from '../collaboration/umlSync';
+import type { UndoHistory } from '../collaboration/umlHistory';
 import type { UmlLayoutPositions } from '../collaboration/umlLayout';
 import type { UMLRelationship } from '../utils/ecoreToUml';
 import { applyUmlDiagramLayout } from '../utils/umlClassLayout';
@@ -35,11 +36,22 @@ export interface UseUmlSharedDocumentOptions {
 
 export interface UseUmlSharedDocumentResult {
   view: UmlView | undefined;
-  /** Writes the positions of classes the user moved, so the others see them live. */
-  moveClasses: (classes: readonly UmlDiagramClass[]) => void;
+  /** What this user can undo and redo in this metamodel; nothing while it isn't editable. */
+  history: UndoHistory;
+  /** Take back, or bring back, this user's last step. `false` if there is none. */
+  undo: () => boolean;
+  redo: () => boolean;
+  /**
+   * Writes the positions of classes the user moved, so the others see them live. The moves while
+   * `dragging` are one undo step until `endDrag`.
+   */
+  moveClasses: (classes: readonly UmlDiagramClass[], options?: { dragging?: boolean }) => void;
+  endDrag: () => void;
   /** Stores positions of classes that have none yet, after the automatic layout. */
   seedPositions: (classes: readonly UmlDiagramClass[]) => void;
 }
+
+const NO_HISTORY: UndoHistory = { canUndo: false, canRedo: false };
 
 /**
  * Shows a metamodel's entries in the shared document in the UML diagram, and writes every change of
@@ -61,6 +73,7 @@ export function useUmlSharedDocument({
   onLoadedWithoutLayout,
 }: UseUmlSharedDocumentOptions): UseUmlSharedDocumentResult {
   const [view, setView] = useState<UmlView | undefined>(undefined);
+  const [history, setHistory] = useState<UndoHistory>(NO_HISTORY);
   const syncRef = useRef<UmlSync | null>(null);
   const onLoadedRef = useRef({ onLoadedWithSavedLayout, onLoadedWithoutLayout });
   onLoadedRef.current = { onLoadedWithSavedLayout, onLoadedWithoutLayout };
@@ -81,6 +94,7 @@ export function useUmlSharedDocument({
     let loaded = false;
     const umlSync = new UmlSync(project, sourceId, {
       read: () => ({ classes: classesRef.current, relationships: relationshipsRef.current }),
+      onHistoryChange: setHistory,
       show: (next) => {
         setView(next);
         positionsRef.current = next.positions;
@@ -137,10 +151,16 @@ export function useUmlSharedDocument({
     }
   }, [classes, relationships]);
 
-  const moveClasses = useCallback((next: readonly UmlDiagramClass[]) => {
+  const moveClasses = useCallback((next: readonly UmlDiagramClass[], options?: { dragging?: boolean }) => {
     const moved = movedUmlPositions(positionsRef.current, { classes: [...next], relationships: [] });
-    if (moved.size > 0) syncRef.current?.moveClasses(moved);
-  }, []);
+    if (moved.size === 0) return;
+    // Writing the move shows the document again, which keeps dragged classes where this ref has them.
+    classesRef.current = [...next];
+    syncRef.current?.moveClasses(moved, options);
+  }, [classesRef]);
+  const endDrag = useCallback(() => syncRef.current?.endDrag(), []);
+  const undo = useCallback(() => syncRef.current?.undo() ?? false, []);
+  const redo = useCallback(() => syncRef.current?.redo() ?? false, []);
 
   const seedPositions = useCallback((next: readonly UmlDiagramClass[]) => {
     const positions = new Map(next.map(cls => [cls.id, { x: cls.x, y: cls.y }]));
@@ -148,7 +168,15 @@ export function useUmlSharedDocument({
     awaitingLayoutRef.current = false;
   }, []);
 
-  return { view, moveClasses, seedPositions };
+  return {
+    view,
+    history: view?.editable ? history : NO_HISTORY,
+    undo,
+    redo,
+    moveClasses,
+    endDrag,
+    seedPositions,
+  };
 }
 
 /**
