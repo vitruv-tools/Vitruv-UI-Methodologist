@@ -1,3 +1,4 @@
+import { resolveApiBaseUrl } from '../config/apiBaseUrl';
 import { AuthService } from '../services/auth';
 
 /**
@@ -17,7 +18,7 @@ export const LSP_CLOSE_OVERLOAD = 1013;
 
 /** Builds the WebSocket URL of an LSP endpoint such as `/lsp` or `/ocl-lsp` for a project. */
 export function lspWebSocketUrl(path: string, vsumId: string | number): string {
-  const apiBase = process.env.REACT_APP_API_BASE_URL || 'http://localhost:9811';
+  const apiBase = resolveApiBaseUrl(process.env.REACT_APP_API_BASE_URL || 'http://localhost:9811');
   const wsBase = apiBase.replace('https://', 'wss://').replace('http://', 'ws://');
   return `${wsBase}${path}?vsumId=${encodeURIComponent(String(vsumId))}`;
 }

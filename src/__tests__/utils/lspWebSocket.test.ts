@@ -19,6 +19,12 @@ describe('lspWebSocketUrl', () => {
     process.env.REACT_APP_API_BASE_URL = 'https://api.example.com';
     expect(lspWebSocketUrl('/ocl-lsp', '7')).toBe('wss://api.example.com/ocl-lsp?vsumId=7');
   });
+
+  it('connects to the host that served the page for same-origin', () => {
+    process.env.REACT_APP_API_BASE_URL = 'same-origin';
+    const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws');
+    expect(lspWebSocketUrl('/lsp', 7)).toBe(`${wsOrigin}/lsp?vsumId=7`);
+  });
 });
 
 describe('openLspWebSocket', () => {
