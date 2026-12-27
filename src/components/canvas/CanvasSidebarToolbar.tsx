@@ -8,6 +8,7 @@ interface CanvasSidebarToolbarProps {
   onOpenReactionEditor?: () => void;
   onToggleModelDrawer: () => void;
   onOpenUtilityMethods?: () => void;
+  onOpenScenarios?: () => void;
   onDownloadProject: () => void;
   onDownloadJar: () => void;
   onDownloadBundle: () => void;
@@ -170,6 +171,16 @@ const ToolboxIcon = () => (
   </svg>
 );
 
+/** A numbered list of steps. */
+const ScenariosIcon = () => (
+  <svg aria-hidden="true" data-icon="scenarios" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 5h1v4" />
+    <path d="M4 15h2l-2 4h2" />
+    <line x1="10" y1="7" x2="20" y2="7" />
+    <line x1="10" y1="17" x2="20" y2="17" />
+  </svg>
+);
+
 const PointerIcon = () => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
     <path d="M4 4l7 18 3-7 7-3z" />
@@ -295,6 +306,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
   onOpenReactionEditor,
   onToggleModelDrawer,
   onOpenUtilityMethods,
+  onOpenScenarios,
   onDownloadProject,
   onDownloadJar,
   onDownloadBundle,
@@ -446,6 +458,18 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
             onClick={onOpenUtilityMethods}
           >
             <ToolboxIcon />
+          </SidebarButton>
+        )}
+
+        {onOpenScenarios && (
+          <SidebarButton
+            label="Change scenarios"
+            description={readOnly
+              ? 'View the change scenarios of this project'
+              : 'Describe use cases as sequences of changes'}
+            onClick={onOpenScenarios}
+          >
+            <ScenariosIcon />
           </SidebarButton>
         )}
 

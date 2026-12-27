@@ -673,3 +673,59 @@ describe('ApiService – getLowCodeReactionsMetadata', () => {
     expect(options.method ?? 'GET').toBe('GET');
   });
 });
+
+describe('ApiService – change scenarios', () => {
+  const { AuthService } = (authModule as unknown) as { AuthService: { ensureValidToken: Mock } };
+  beforeEach(() => { AuthService.ensureValidToken.mockResolvedValue('mock-token'); });
+  afterEach(() => vi.restoreAllMocks());
+
+  const step = { metamodel: 'http://persons', eClass: 'http://persons#Person', feature: null, kind: 'CREATED' as const };
+  const scenario = { id: 3, vsumId: 7, name: 'Register', steps: [step], createdAt: 't', updatedAt: 't' };
+
+  const lastCall = () => {
+    const calls = (global.fetch as Mock).mock.calls;
+    return calls.at(-1) as [string, RequestInit];
+  };
+
+  it('GETs the scenarios of a VSUM, not wrapped in data', async () => {
+    mockFetch([scenario]);
+    vi.spyOn(global, 'fetch');
+    await expect(apiService.getScenarios(7)).resolves.toEqual([scenario]);
+    const [url, options] = lastCall();
+    expect(url).toContain('/api/v1/vsums/7/scenarios');
+    expect(options.method ?? 'GET').toBe('GET');
+  });
+
+  it('POSTs a new scenario with name and steps', async () => {
+    mockFetch(scenario, 201);
+    vi.spyOn(global, 'fetch');
+    await expect(apiService.createScenario(7, { name: 'Register', steps: [step] })).resolves.toEqual(scenario);
+    const [url, options] = lastCall();
+    expect(url).toMatch(/\/api\/v1\/vsums\/7\/scenarios$/);
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body as string)).toEqual({ name: 'Register', steps: [step] });
+  });
+
+  it('PUTs the name and all steps of a scenario', async () => {
+    mockFetch(scenario);
+    vi.spyOn(global, 'fetch');
+    await apiService.updateScenario(7, 3, { name: 'Renamed', steps: [] });
+    const [url, options] = lastCall();
+    expect(url).toContain('/api/v1/vsums/7/scenarios/3');
+    expect(options.method).toBe('PUT');
+    expect(JSON.parse(options.body as string)).toEqual({ name: 'Renamed', steps: [] });
+  });
+
+  it('DELETEs a scenario', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce({ ok: true, status: 204, text: async () => '' } as unknown as Response);
+    await apiService.deleteScenario(7, 3);
+    const [url, options] = lastCall();
+    expect(url).toContain('/api/v1/vsums/7/scenarios/3');
+    expect(options.method).toBe('DELETE');
+  });
+
+  it('rejects with the backend message when saving fails', async () => {
+    mockFetch({ message: 'name: must not be blank' }, 400);
+    await expect(apiService.updateScenario(7, 3, { name: ' ', steps: [] })).rejects.toThrow('name: must not be blank');
+  });
+});
