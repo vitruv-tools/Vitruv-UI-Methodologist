@@ -25,7 +25,7 @@ const NewScenarioField: React.FC<{ busy: boolean; onCreate: (name: string) => Pr
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => inputRef.current?.focus(), []);
   const problem = scenarioNameProblem(name);
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setTouched(true);
     if (problem || busy) return;

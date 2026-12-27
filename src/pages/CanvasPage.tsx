@@ -517,6 +517,11 @@ export const CanvasPage: React.FC = () => {
 
   const activeTab = openTabs.find(t => t.instanceId === activeInstanceId);
   const activeProjectId = activeTab?.projectId ?? (id ? Number(id) : undefined);
+  /** Opens the change scenarios with the current canvas nodes; there is nothing to open without a project. */
+  const openScenarios = useMemo(
+    () => (activeProjectId ? () => setScenarioNodes(flowCanvasRef.current?.getNodes?.() ?? []) : undefined),
+    [activeProjectId],
+  );
 
   // Without collaboration, every change of the groups is saved right away (#794); with it, the
   // collaboration server saves the groups the canvas shares.
@@ -1977,7 +1982,7 @@ export const CanvasPage: React.FC = () => {
         onOpenReactionEditor={handleOpenReactionEditor}
         onToggleModelDrawer={() => setShowDrawer(d => !d)}
         onOpenUtilityMethods={activeProjectId ? () => setShowUtilityMethods(true) : undefined}
-        onOpenScenarios={activeProjectId ? () => setScenarioNodes(flowCanvasRef.current?.getNodes?.() ?? []) : undefined}
+        onOpenScenarios={openScenarios}
         onDownloadProject={handleDownloadProject}
         onDownloadJar={handleDownloadJar}
         onDownloadBundle={handleDownloadBundle}

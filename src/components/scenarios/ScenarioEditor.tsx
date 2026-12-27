@@ -59,7 +59,7 @@ export const ScenarioEditor: React.FC<ScenarioEditorProps> = ({ state, metamodel
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, fontSize: 12, fontWeight: 700, color: 'var(--v-text-secondary)' }}>
-              Name
+              <span>Name</span>
               <input
                 value={draft.name}
                 onChange={e => state.setName(e.target.value)}

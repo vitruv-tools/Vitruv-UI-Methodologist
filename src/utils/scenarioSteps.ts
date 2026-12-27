@@ -45,7 +45,7 @@ export function isFeatureKind(kind: ChangeKind): boolean {
 /** Whether a feature can be changed by a step of this kind. */
 export function featureFitsKind(feature: ScenarioFeature, kind: ChangeKind): boolean {
   const fit = FEATURE_KINDS[kind];
-  return fit !== undefined && fit.type === feature.type && fit.many === feature.many;
+  return fit?.type === feature.type && fit.many === feature.many;
 }
 
 /** The features of a class, inherited ones included, that a step of this kind can change. */

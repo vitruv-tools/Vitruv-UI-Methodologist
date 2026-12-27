@@ -96,7 +96,7 @@ export const ScenariosModal: React.FC<ScenariosModalProps> = ({ isOpen, vsumId, 
 
   const renderBody = () => {
     if (state.loading && state.scenarios.length === 0) {
-      return <div style={{ ...mutedTextStyle, padding: 20 }} role="status">Loading change scenarios…</div>;
+      return <output style={{ ...mutedTextStyle, padding: 20, display: 'block' }}>Loading change scenarios…</output>;
     }
     if (state.loadError) {
       return (

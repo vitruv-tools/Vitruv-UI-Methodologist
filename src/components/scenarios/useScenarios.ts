@@ -199,7 +199,7 @@ export function useScenarios(vsumId: number | null, isOpen: boolean) {
     running,
     actionError,
     dismissActionError: () => setActionError(null),
-    saveError: saveError && saveError.scenarioId === selectedId ? saveError.message : null,
+    saveError: saveError?.scenarioId === selectedId ? saveError.message : null,
     unsaved: draftIsDirty(draft, selected) || stepFormIsDirty(stepForm),
     open,
     save,

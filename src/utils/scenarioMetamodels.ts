@@ -243,9 +243,9 @@ export function superTypesOf(cls: ScenarioClass, metamodels: ScenarioMetamodel[]
 export function allFeaturesOf(cls: ScenarioClass, metamodels: ScenarioMetamodel[]): ScenarioFeature[] {
   const visited: ScenarioClass[] = [cls];
   const features: ScenarioFeature[] = [];
-  // Breadth first: `visited` grows while it is walked, and holds every class only once.
-  for (let index = 0; index < visited.length; index++) {
-    const current = visited[index];
+  // Breadth first: `visited` grows while it is walked (the loop visits the added classes too) and
+  // holds every class only once.
+  for (const current of visited) {
     features.push(...current.features.filter(feature => !features.some(known => known.id === feature.id)));
     for (const superType of superTypesOf(current, metamodels)) {
       if (!visited.includes(superType)) visited.push(superType);
