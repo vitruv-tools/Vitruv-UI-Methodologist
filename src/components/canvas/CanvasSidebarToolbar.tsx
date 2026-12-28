@@ -6,6 +6,7 @@ interface CanvasSidebarToolbarProps {
   addReactionMode: boolean;
   onToggleReactionMode: () => void;
   onOpenReactionEditor?: () => void;
+  onOpenCorrespondences?: () => void;
   onToggleModelDrawer: () => void;
   onOpenUtilityMethods?: () => void;
   onDownloadProject: () => void;
@@ -183,6 +184,18 @@ const ReactionIcon = () => (
   </svg>
 );
 
+/** Two columns of classes with lines between them. */
+const CorrespondencesIcon = () => (
+  <svg aria-hidden="true" data-icon="correspondences" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="4" width="6" height="5" rx="1" />
+    <rect x="2" y="15" width="6" height="5" rx="1" />
+    <rect x="16" y="4" width="6" height="5" rx="1" />
+    <rect x="16" y="15" width="6" height="5" rx="1" />
+    <line x1="8" y1="6.5" x2="16" y2="6.5" />
+    <line x1="8" y1="6.5" x2="16" y2="17.5" />
+  </svg>
+);
+
 const UndoIcon = () => (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 7h11a5 5 0 0 1 0 10H3" />
@@ -293,6 +306,7 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
   addReactionMode,
   onToggleReactionMode,
   onOpenReactionEditor,
+  onOpenCorrespondences,
   onToggleModelDrawer,
   onOpenUtilityMethods,
   onDownloadProject,
@@ -436,6 +450,16 @@ export const CanvasSidebarToolbar: React.FC<CanvasSidebarToolbarProps> = ({
         )}
 
         {!readOnly && <SidebarDivider />}
+
+        {onOpenCorrespondences && (
+          <SidebarButton
+            label="Correspondences"
+            description="See which classes of related meta-models correspond"
+            onClick={onOpenCorrespondences}
+          >
+            <CorrespondencesIcon />
+          </SidebarButton>
+        )}
 
         {onOpenUtilityMethods && (
           <SidebarButton

@@ -259,6 +259,13 @@ export function confirmDeleteFineGranularReaction(
   const removed = deleteFineGranularReactionEdgeFromVsumDetails(selectedEdge);
   if (!removed) return true;
   removeEdge(selectedEdge.id);
+  // A reaction opened from the correspondence overview has an edge of its own. The canvas may show
+  // the same reaction with another one, which would bring the reaction back into the store.
+  const deletedPair = fineGranularEdgePairKey(selectedEdge);
+  canvasEdges
+    .filter((edge) => edge.id !== selectedEdge.id && isFineGranularReactionEdge(edge)
+      && fineGranularEdgePairKey(edge) === deletedPair)
+    .forEach((edge) => removeEdge(edge.id));
   removeOrphanCoarseReactionAfterFineDelete(selectedEdge, canvasEdges, removeEdge);
   return true;
 }

@@ -1793,6 +1793,12 @@ export const CanvasPage: React.FC = () => {
       );
     }
   }, [showPopup]);
+
+  const handleOpenCorrespondences = useCallback(() => {
+    if (flowCanvasRef.current?.openCorrespondences?.()) return;
+    showPopup('Connect two meta-models on the canvas first to see which of their classes correspond.', 'info');
+  }, [showPopup]);
+
   const handleHistoryChange = useCallback((undoAvailable: boolean, redoAvailable: boolean) => {
     setCanUndo(undoAvailable);
     setCanRedo(redoAvailable);
@@ -1964,6 +1970,7 @@ export const CanvasPage: React.FC = () => {
         addReactionMode={addReactionMode}
         onToggleReactionMode={() => setAddReactionMode(v => !v)}
         onOpenReactionEditor={handleOpenReactionEditor}
+        onOpenCorrespondences={handleOpenCorrespondences}
         onToggleModelDrawer={() => setShowDrawer(d => !d)}
         onOpenUtilityMethods={activeProjectId ? () => setShowUtilityMethods(true) : undefined}
         onDownloadProject={handleDownloadProject}

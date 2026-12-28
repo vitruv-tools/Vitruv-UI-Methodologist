@@ -7,6 +7,8 @@ import { useModalBodyLock } from '../../components/ui/modalUtils';
 import { canvasModeStorageKey } from '../../utils/canvasModeStorage';
 
 const mockNavigate = vi.fn();
+/** Whether the mocked canvas has related meta models. */
+const mockHasRelations = { current: false };
 const mockOpenReactionFileAt = vi.fn();
 const mockOpenMetaModelFile = vi.fn();
 let mockRouteId = '10';
@@ -71,6 +73,7 @@ vi.mock('../../components/flow/FlowCanvas', async () => {
         replaceMetaModelGroups: (groups: unknown) => mockReplacedGroups.push(groups),
         fitUmlView: vi.fn(),
         openSelectedReactionEditor: vi.fn(() => false),
+        openCorrespondences: () => mockHasRelations.current,
         openReactionFileAt: mockOpenReactionFileAt,
         openMetaModelFile: mockOpenMetaModelFile,
       }), [nodes, viewport, locked]);
@@ -348,6 +351,20 @@ describe('CanvasPage save shortcut', () => {
     } finally {
       localStorage.clear();
     }
+  });
+
+  it('says what to do when there are no related meta-models to show correspondences of (#813)', async () => {
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+    const button = screen.getByRole('button', { name: /^Correspondences\./ });
+
+    mockHasRelations.current = true;
+    fireEvent.click(button);
+    expect(screen.queryByTestId('canvas-popup-notification')).not.toBeInTheDocument();
+
+    mockHasRelations.current = false;
+    fireEvent.click(button);
+    expect(await screen.findByTestId('canvas-popup-notification')).toHaveTextContent('Connect two meta-models');
   });
 
   it('leaves Cmd+S to an open editor or dialog', async () => {

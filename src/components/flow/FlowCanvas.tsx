@@ -55,6 +55,8 @@ import {
 import { metaModelDisplayColor } from '../../utils/metaModelColors';
 import { ConnectionLine } from './ConnectionLine';
 import { ReactionEditorModal } from './ReactionEditorModal';
+import { CorrespondenceModal, type OpenedMapping } from './CorrespondenceModal';
+import { findRelatedMetaModels, relatedMetaModelsIdOfEdge } from '../../utils/correspondences';
 import { NeoJoinEditorModal, type NeoJoinEditorState } from './NeoJoinEditorModal';
 import { findMetaModelNodeByFileId, findReactionEdgeByFileId } from './flowCanvasProblemNavigation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -217,6 +219,7 @@ import { useSelectedEdgeStore } from '../../store/SelectedEdge';
 import { ActiveVsumDetails, hasActiveVsumDetailsStore } from '../../store/ActiveVsumDetails';
 import type { FlowEcoreEdge } from '../../types/flow';
 import {
+  createExistingFineGranularReactionEdge,
   createFineGranularReactionEdge,
   isFineGranularReactionEdge,
   onFineGranularEdgeClick,
@@ -333,6 +336,11 @@ export interface FlowCanvasHandle {
   autoLayoutEcoreBoxes: () => void;
   fitUmlView: () => void;
   openSelectedReactionEditor: () => boolean;
+  /**
+   * Shows which classes of related meta models correspond, starting with the selected relation if
+   * there is one (#813). Returns false if no meta models on the canvas are related.
+   */
+  openCorrespondences?: () => boolean;
   /**
    * Opens the reaction file with this id in the Reaction Editor, at `position` if given.
    * Returns false if no reaction link on the canvas uses the file.
@@ -586,6 +594,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
     const [connectionDragState, setConnectionDragState] = useState<ConnectionDragState | null>(null);
     const [codeEditorState, setCodeEditorState] = useState<CodeEditorState | null>(null);
     const [neoJoinEditor, setNeoJoinEditor] = useState<NeoJoinEditorState | null>(null);
+    /** The correspondence overview, if it is open, and the relation it was opened for. */
+    const [correspondences, setCorrespondences] = useState<{ relationId?: string } | null>(null);
     const [routingStyle] = useState<'curved' | 'orthogonal'>('orthogonal');
     const [hoveredMergeGroup, setHoveredMergeGroup] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<PendingDeleteState | null>(null);
@@ -1386,6 +1396,18 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
     // ── Reaction code editor ──────────────────────────────────────────────────
 
+    const openLowCodeReaction = useCallback((fineEdge: FlowEcoreEdge) => {
+      // Infer reaction file id from parent coarse relation if missing (commit 004 / c599c0a6)
+      if (!fineEdge.data?.reactionFileId) {
+        const inferredId = tryInferReactionFileIdForFineGranularReactionEdge(fineEdge);
+        if (inferredId !== undefined && fineEdge.data) {
+          fineEdge.data.reactionFileId = inferredId;
+        }
+      }
+      onFineGranularEdgeClick(fineEdge);
+      setLowCodeEditorOpen(true);
+    }, []);
+
     const handleEdgeDoubleClick = useCallback(async (
       edgeId: string,
       initialPosition?: CodeEditorState['initialPosition'],
@@ -1395,16 +1417,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
 
       // Fine-granular reaction edges open the Low Code editor
       if (isFineGranularReactionEdge(edge)) {
-        // Infer reaction file id from parent coarse relation if missing (commit 004 / c599c0a6)
-        const fineEdge = edge as FlowEcoreEdge;
-        if (!fineEdge.data?.reactionFileId) {
-          const inferredId = tryInferReactionFileIdForFineGranularReactionEdge(fineEdge);
-          if (inferredId !== undefined && fineEdge.data) {
-            fineEdge.data.reactionFileId = inferredId;
-          }
-        }
-        onFineGranularEdgeClick(fineEdge);
-        setLowCodeEditorOpen(true);
+        openLowCodeReaction(edge as FlowEcoreEdge);
         return;
       }
 
@@ -1430,7 +1443,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
         reactionFileId,
         initialPosition,
       });
-    }, [edges, nodes]);
+    }, [edges, nodes, openLowCodeReaction]);
 
     const openSelectedReactionEditor = useCallback((): boolean => {
       const selected = edges.filter(e => e.selected && e.type === 'reactions');
@@ -1448,6 +1461,36 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       void handleEdgeDoubleClick(edge.id, position);
       return true;
     }, [edges, handleEdgeDoubleClick]);
+
+    const openCorrespondences = useCallback((): boolean => {
+      // A project that was opened a moment ago may not be in the store yet; its canvas is enough then.
+      const relations = hasActiveVsumDetailsStore() ? new ActiveVsumDetails().get().metaModelsRelation : [];
+      if (findRelatedMetaModels(nodes, edges, relations).length === 0) return false;
+      const selected = edges.find(e => e.selected && e.type === 'reactions');
+      setCorrespondences({ relationId: selected && relatedMetaModelsIdOfEdge(selected, nodes) });
+      return true;
+    }, [nodes, edges]);
+
+    const closeCorrespondences = useCallback(() => setCorrespondences(null), []);
+
+    const openCorrespondenceMapping = useCallback(({ mapping, from, to }: OpenedMapping) => {
+      setCorrespondences(null);
+      syncIdentifierMapFromCanvasNodes(nodes);
+      // The editor needs an edge to work on. This one isn't added to the canvas, which only shows
+      // the edges between classes in the reaction view.
+      openLowCodeReaction(createExistingFineGranularReactionEdge(
+        mapping.relation,
+        from.nsUri,
+        to.nsUri,
+        from.nodeId,
+        to.nodeId,
+      ));
+    }, [nodes, openLowCodeReaction]);
+
+    const openCorrespondenceFile = useCallback((edgeId: string) => {
+      setCorrespondences(null);
+      void handleEdgeDoubleClick(edgeId);
+    }, [handleEdgeDoubleClick]);
 
     const handleCloseCodeEditor = useCallback(() => setCodeEditorState(null), []);
 
@@ -2290,6 +2333,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       autoLayoutEcoreBoxes,
       fitUmlView,
       openSelectedReactionEditor,
+      openCorrespondences,
       openReactionFileAt,
       openMetaModelFile,
       openViewTypeFileAt,
@@ -2305,7 +2349,7 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
       removeReactionRelation,
       setVsumCircle,
       setDeletedMetaModels,
-    }), [setVsumCircle, setDeletedMetaModels, removeEcoreFileBySourceId, setEcorePositions, upsertReactionRelation, removeReactionRelation, openViewTypeFileAt, handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, openReactionFileAt, openMetaModelFile, establishBaseline, locked]);
+    }), [setVsumCircle, setDeletedMetaModels, removeEcoreFileBySourceId, setEcorePositions, upsertReactionRelation, removeReactionRelation, openViewTypeFileAt, handleToolClick, loadDiagramData, nodes, edges, viewTypes, addEcoreFile, updateEcoreDisplayName, updateEcoreFileData, resetExpandedFile, undo, redo, canUndo, canRedo, getReactionEdges, getWorkspaceSnapshot, autoLayoutEcoreBoxes, fitUmlView, openSelectedReactionEditor, openCorrespondences, openReactionFileAt, openMetaModelFile, establishBaseline, locked]);
 
     // ── Render mapping ────────────────────────────────────────────────────────
 
@@ -2789,6 +2833,17 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(
             onDelete={allowedOrNothing(editable, handleDeleteEdge)}
             vsumId={vsumId}
             readOnly={readOnly}
+          />
+        )}
+
+        {correspondences && (
+          <CorrespondenceModal
+            nodes={nodes}
+            edges={edges}
+            initialRelationId={correspondences.relationId}
+            onOpenMapping={openCorrespondenceMapping}
+            onOpenReactionsFile={openCorrespondenceFile}
+            onClose={closeCorrespondences}
           />
         )}
 

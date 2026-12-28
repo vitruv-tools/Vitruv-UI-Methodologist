@@ -3,6 +3,10 @@ import React, { createRef } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { FlowCanvas } from '../../../components/flow/FlowCanvas';
 import { apiService } from '../../../services/api';
+import { useProjectStore } from '../../../store/Project';
+import { useSelectedEdgeStore } from '../../../store/SelectedEdge';
+import { createVsumDetailsStore, deleteVsumDetailsStore } from '../../../store/VsumDetails';
+import { getLowCodeReactionConfig } from '../../../utils/LowCodeReactionUtils';
 
 // Props of the last rendered <ReactFlow>, and stable stand-ins for handlers the canvas wraps.
 const mockReactFlowProps: { current: any } = { current: null };
@@ -118,6 +122,7 @@ vi.mock('../../../components/flow/CodeEditorModal', () => ({
 vi.mock('../../../services/api', () => ({
   apiService: {
     getFile: vi.fn(),
+    getLowCodeReactionsMetadata: () => Promise.resolve({ data: { reactionMetadataMap: {} } }),
     getVsumDetails: vi.fn().mockResolvedValue({ data: { views: [] }, message: 'ok' }),
     uploadFile: vi.fn().mockResolvedValue({ data: { id: 42 } }),
     updateReactionFile: vi.fn().mockResolvedValue(undefined),
@@ -1282,5 +1287,108 @@ describe('FlowCanvas – opening the files of build problems', () => {
     expect(opened).toBe(true);
     expect(onEcoreFileExpand).toHaveBeenCalledWith('b.ecore', '<b/>', expect.objectContaining({ ecoreFileId: 20 }));
     expect(ref.current.openMetaModelFile(99)).toBe(false);
+  });
+});
+
+describe('FlowCanvas – correspondences between classes (#813)', () => {
+  const VSUM_ID = 813;
+  const metaModel = (sourceId: number, name: string, className: string) => ({
+    id: `ecore-${sourceId}`,
+    type: 'ecoreFile',
+    position: { x: 0, y: 0 },
+    data: {
+      fileName: `${name}.ecore`,
+      nsUri: `http://${name}`,
+      metaModelSourceId: sourceId,
+      fileContent: `<ecore:EPackage xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="${name}" nsURI="http://${name}">
+        <eClassifiers xsi:type="ecore:EClass" name="${className}"/></ecore:EPackage>`,
+    },
+  });
+  const relationEdge = (id: string, source: number, target: number, data: object) => ({
+    id, source: `ecore-${source}`, target: `ecore-${target}`, type: 'reactions', data,
+  });
+
+  beforeEach(() => {
+    mockFlowNodes.current = [
+      metaModel(1, 'persons', 'Person'), metaModel(2, 'families', 'Member'), metaModel(3, 'uml', 'Class'),
+    ];
+    mockFlowEdges.current = [
+      relationEdge('persons-families', 1, 2, { reactionFileId: 7, code: 'reaction code' }),
+      relationEdge('families-uml', 2, 3, {}),
+    ];
+    useProjectStore.getState().setActiveId(VSUM_ID);
+    createVsumDetailsStore(VSUM_ID, {
+      metaModels: [],
+      metaModelsRelation: [{
+        id: 1,
+        sourceId: 1,
+        targetId: 2,
+        reactionFileId: 7,
+        reactionFileStorageId: 7,
+        fineGranularMetaModelRelationSet: [{
+          id: 4,
+          sourceId: 'http://persons#Person',
+          targetId: 'http://families#Member',
+          lowCodeReactionRequestBase: { reactionName: 'personCreated' },
+        }],
+      }],
+    });
+  });
+
+  afterEach(() => {
+    mockFlowNodes.current = [];
+    mockFlowEdges.current = [];
+    deleteVsumDetailsStore(VSUM_ID);
+    useProjectStore.getState().setActiveId(null);
+    useSelectedEdgeStore.getState().clearSelectedEdge();
+  });
+
+  function openCorrespondences(): boolean {
+    const ref = createRef<any>();
+    render(<FlowCanvas ref={ref} />);
+    let opened = false;
+    act(() => { opened = ref.current.openCorrespondences(); });
+    return opened;
+  }
+
+  it('opens the low-code configuration of a clicked line', async () => {
+    expect(openCorrespondences()).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Person and Member: personCreated' }));
+    });
+
+    expect(screen.queryByTestId('correspondence-diagram')).not.toBeInTheDocument();
+    expect(screen.getByText('Low Code Reaction')).toBeInTheDocument();
+    const edge = useSelectedEdgeStore.getState().selectedEdge;
+    expect(edge?.data).toMatchObject({
+      fineRelationId: 4,
+      reactionFileId: 7,
+      ecore: { fromModel: 'http://persons', toModel: 'http://families', eObjectSourceId: 'http://persons#Person' },
+    });
+    // The editor finds what is saved for the reaction with this edge.
+    expect(edge && getLowCodeReactionConfig(edge)).toEqual({ reactionName: 'personCreated' });
+  });
+
+  it('opens the reactions file of the relation', async () => {
+    openCorrespondences();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open persons → families' }));
+    });
+    expect(screen.queryByTestId('correspondence-diagram')).not.toBeInTheDocument();
+    expect(mockCodeEditorProps.current).toMatchObject({ edgeId: 'persons-families', initialCode: 'reaction code' });
+  });
+
+  it('starts with the selected relation', () => {
+    mockFlowEdges.current = [mockFlowEdges.current[0], { ...mockFlowEdges.current[1], selected: true }];
+    openCorrespondences();
+    expect(screen.getByRole('combobox', { name: 'Related meta-models' })).toHaveDisplayValue('families ↔ uml');
+  });
+
+  it('does not open without related meta models', () => {
+    mockFlowEdges.current = [];
+    deleteVsumDetailsStore(VSUM_ID);
+    expect(openCorrespondences()).toBe(false);
+    expect(screen.queryByTestId('correspondence-diagram')).not.toBeInTheDocument();
   });
 });
