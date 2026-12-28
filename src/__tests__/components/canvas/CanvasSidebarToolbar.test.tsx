@@ -10,6 +10,8 @@ const labels = {
   addMetaModels: 'Add meta-models. Open the meta-model drawer to add models to the canvas',
   utilityMethods: 'Utility Methods. Define utility methods for reactions',
   utilityMethodsReadOnly: 'Utility Methods. View the utility methods available to reactions',
+  scenarios: 'Change scenarios. Describe use cases as sequences of changes',
+  scenariosReadOnly: 'Change scenarios. View the change scenarios of this project',
   viewReaction: 'View reaction. Select a connection line, then click to open the code',
   undoAvailable: 'Undo. Undo the last action',
   undoUnavailable: 'Undo. Nothing to undo',
@@ -170,6 +172,29 @@ describe('CanvasSidebarToolbar', () => {
     render(<CanvasSidebarToolbar {...createProps()} readOnly onOpenUtilityMethods={vi.fn()} />);
 
     expect(screen.getByRole('button', { name: labels.utilityMethodsReadOnly })).toBeInTheDocument();
+  });
+
+  it('places the change scenarios button below the utility methods and opens the scenarios', () => {
+    const onOpenScenarios = vi.fn();
+    render(<CanvasSidebarToolbar {...createProps()} onOpenUtilityMethods={vi.fn()} onOpenScenarios={onOpenScenarios} />);
+
+    const labelsInOrder = screen.getAllByRole('button').map(button => button.getAttribute('aria-label'));
+    expect(labelsInOrder[labelsInOrder.indexOf(labels.utilityMethods) + 1]).toBe(labels.scenarios);
+
+    fireEvent.click(screen.getByRole('button', { name: labels.scenarios }));
+    expect(onOpenScenarios).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the change scenarios to view-only members', () => {
+    render(<CanvasSidebarToolbar {...createProps()} readOnly onOpenScenarios={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: labels.scenariosReadOnly })).toBeInTheDocument();
+  });
+
+  it('has no change scenarios button without a project', () => {
+    render(<CanvasSidebarToolbar {...createProps()} />);
+
+    expect(screen.queryByRole('button', { name: labels.scenarios })).not.toBeInTheDocument();
   });
 
   it('Select exits only active reaction mode', () => {

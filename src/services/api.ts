@@ -1022,6 +1022,36 @@ class ApiService {
     });
   }
 
+  // ── Change scenarios ──────────────────────────────────────────────────────
+
+  /** The change scenarios of a VSUM, oldest first. */
+  getScenarios(vsumId: number): Promise<ScenarioResponse[]> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/scenarios`);
+  }
+
+  createScenario(vsumId: number, body: ScenarioRequest): Promise<ScenarioResponse> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/scenarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Replaces the name and all steps of a scenario. */
+  updateScenario(vsumId: number, scenarioId: number, body: ScenarioRequest): Promise<ScenarioResponse> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/scenarios/${scenarioId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  deleteScenario(vsumId: number, scenarioId: number): Promise<void> {
+    return this.authenticatedRequest(`/api/v1/vsums/${vsumId}/scenarios/${scenarioId}`, {
+      method: 'DELETE',
+    });
+  }
+
   // ── Utility methods ───────────────────────────────────────────────────────────────
 
   getUtilityMethods(vsumId: number): Promise<UtilityMethodResponse[]> {
@@ -1110,6 +1140,44 @@ export interface RuleSetPutRequest {
   color?: string;
   description?: string;
   oclContent?: string;
+}
+
+/** The kinds of change of a scenario step, as in the Reactions trigger language. */
+export type ChangeKind =
+  | 'CREATED'
+  | 'DELETED'
+  | 'INSERTED_AS_ROOT'
+  | 'REMOVED_AS_ROOT'
+  | 'INSERTED_IN'
+  | 'REMOVED_FROM'
+  | 'REPLACED_AT'
+  | 'ATTRIBUTE_INSERTED'
+  | 'ATTRIBUTE_REMOVED'
+  | 'ATTRIBUTE_REPLACED';
+
+/** One step of a change scenario. */
+export interface ScenarioStep {
+  /** nsURI of the metamodel's root package. */
+  metamodel: string;
+  /** `nsURI#Class`, with the nsURI of the package that directly contains the class. */
+  eClass: string;
+  /** `nsURI#DeclaringClass.feature`; null for the element kinds. */
+  feature: string | null;
+  kind: ChangeKind;
+}
+
+export interface ScenarioRequest {
+  name: string;
+  steps: ScenarioStep[];
+}
+
+export interface ScenarioResponse {
+  id: number;
+  vsumId: number;
+  name: string;
+  steps: ScenarioStep[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UtilityMethodParameter {

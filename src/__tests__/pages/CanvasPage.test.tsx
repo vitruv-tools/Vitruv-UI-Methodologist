@@ -117,6 +117,7 @@ vi.mock('../../services/api', () => ({
     getVsumsPaginated: vi.fn(),
     findMetaModels: vi.fn(),
     getRuleSets: vi.fn().mockResolvedValue([]),
+    getScenarios: vi.fn(),
     getFile: vi.fn(),
     removeVsumMember: vi.fn(),
     requestVsumBuild: vi.fn(),
@@ -947,5 +948,31 @@ describe('CanvasPage leaving while a project loads', () => {
     } finally {
       globalThis.removeEventListener('vitruv.addFileToWorkspace', onAdd);
     }
+  });
+});
+
+describe('CanvasPage change scenarios', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRouteId = '10';
+    (apiService.findMetaModels as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumMembers as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsum as Mock).mockResolvedValue({ data: {} });
+    (apiService.getVsumsPaginated as Mock).mockResolvedValue({ data: [] });
+    (apiService.getVsumDetails as Mock).mockResolvedValue(vsumDetails(10, 'Project A'));
+    (apiService.getScenarios as Mock).mockResolvedValue([]);
+  });
+
+  it('opens the change scenarios of the project from the toolbar and closes them', async () => {
+    render(<CanvasPage />);
+    await waitForProject('Project A');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Change scenarios\./ }));
+    expect(await screen.findByRole('heading', { name: 'Change scenarios' })).toBeInTheDocument();
+    expect(apiService.getScenarios).toHaveBeenCalledWith(10);
+    expect(await screen.findByText('No change scenarios yet')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close change scenarios' }));
+    expect(screen.queryByRole('heading', { name: 'Change scenarios' })).not.toBeInTheDocument();
   });
 });

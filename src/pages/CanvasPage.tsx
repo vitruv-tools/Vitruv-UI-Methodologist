@@ -28,6 +28,7 @@ import { extractApiErrorMessage } from '../utils/apiErrorMessage';
 import { describeBuildFailure, describeBuildSuccess } from '../utils/buildCheckMessages';
 import { CanvasSidebarToolbar } from '../components/canvas/CanvasSidebarToolbar';
 import { UtilityMethodsModal } from '../components/utilitymethods/UtilityMethodsModal';
+import { ScenariosModal } from '../components/scenarios/ScenariosModal';
 import { BuildProblemsDialog } from '../components/canvas/BuildProblemsDialog';
 import { ValidationProblemsDialog } from '../components/canvas/ValidationProblemsDialog';
 import type { BuildFailure, BuildProblem } from '../types/vsumBuild';
@@ -390,6 +391,8 @@ export const CanvasPage: React.FC = () => {
   const [loadingProject, setLoadingProject] = useState(true);
   const [showDrawer, setShowDrawer] = useState(false);
   const [showUtilityMethods, setShowUtilityMethods] = useState(false);
+  /** The canvas nodes when the change scenarios were opened; null while they are closed. */
+  const [scenarioNodes, setScenarioNodes] = useState<Node[] | null>(null);
 
   const panelZBase = MODAL_Z_INDEX;
 
@@ -514,6 +517,11 @@ export const CanvasPage: React.FC = () => {
 
   const activeTab = openTabs.find(t => t.instanceId === activeInstanceId);
   const activeProjectId = activeTab?.projectId ?? (id ? Number(id) : undefined);
+  /** Opens the change scenarios with the current canvas nodes; there is nothing to open without a project. */
+  const openScenarios = useMemo(
+    () => (activeProjectId ? () => setScenarioNodes(flowCanvasRef.current?.getNodes?.() ?? []) : undefined),
+    [activeProjectId],
+  );
 
   // Without collaboration, every change of the groups is saved right away (#794); with it, the
   // collaboration server saves the groups the canvas shares.
@@ -1945,6 +1953,14 @@ export const CanvasPage: React.FC = () => {
         onClose={() => setShowUtilityMethods(false)}
       />
 
+      <ScenariosModal
+        isOpen={scenarioNodes !== null}
+        vsumId={activeProjectId ?? null}
+        canvasNodes={scenarioNodes ?? []}
+        readOnly={isViewOnly}
+        onClose={() => setScenarioNodes(null)}
+      />
+
       <CanvasConstraintsOverlay
         projectId={activeProjectId}
         visible={canvasMode === 'constraints' && !isViewOnly}
@@ -1973,6 +1989,7 @@ export const CanvasPage: React.FC = () => {
         onOpenCorrespondences={handleOpenCorrespondences}
         onToggleModelDrawer={() => setShowDrawer(d => !d)}
         onOpenUtilityMethods={activeProjectId ? () => setShowUtilityMethods(true) : undefined}
+        onOpenScenarios={openScenarios}
         onDownloadProject={handleDownloadProject}
         onDownloadJar={handleDownloadJar}
         onDownloadBundle={handleDownloadBundle}
